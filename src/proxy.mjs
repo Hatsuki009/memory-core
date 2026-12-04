@@ -1,0 +1,1051 @@
+// src/proxy.mjs —— 透明 OpenAI 反代（任意支持「自定义 Base URL」的客户端零改动接入）
+//
+// 用户的用法只有一步：把客户端的 Base URL 从
+//   https://api.deepseek.com/v1
+// 改成
+//   http://127.0.0.1:3739/v1
+// 别的一个字都不用动。代理在中间做三件事：
+//   ① 请求出去前，把记忆块悄悄append进 messages（受会话 inject 开关约束，关了就一字不改）；
+//   ② 回复回来时，把这一轮对话悄悄记进本地 raw/（受会话 collect 开关约束，关了一条不落）；
+//   ③ 用户的 API Key 原样透传 —— 代理**不留、不写、不记**，连前缀都不进日志。
+//
+// ───────────────────── 三条不许破的性质（契约逐条验） ─────────────────────
+// 1. **Key 原样透传**：客户端发什么 Authorization，上游就收到什么。见 forwardHeaders()。
+//    这里刻意不读、不解析 Authorization：不 split、不截断、不存变量、不进 meta，
+//    于是「零落盘」不是靠事后擦除，而是代码里根本没有那条数据流。
+// 2. **流式零首字延迟**：SSE 边读边写（见 pipeSse），绝不攒完再发。
+//    「旁路拼完整回复」与「实时透传」是两条独立的路：拼装只为落盘，不参与发送。
+// 3. **关闭即隐身**：双开关一关，messages 一字不改、raw/ 一条不落。
+//    注入侧挡两道（proxy 自己 injectAllowed 一次 + assembleContext 内部再一次），
+//    采集侧挡一道（collectAllowed）。
+//
+// ───────────────────── 隐私底线：只绑本机回环 ─────────────────────
+// host 缺省 127.0.0.1，**严禁默认 0.0.0.0**。代理手里有用户的明文 API Key，
+// 也有本地记忆库的读写权；绑到 0.0.0.0 等于把这两样一起放到局域网里。
+// 同时**不发 CORS 头**（见 sendHeaders 上方注释）：任何网页都要能读到代理的响应，
+// 才能把本地记忆读出去；不发 CORS 是浏览器层面最省事也最有效的一道锁。
+//
+// 设计边界（刻意不做）：不做鉴权、不做限流、不做多上游负载均衡、不做模型名改写。
+// 这是个透明管道，多一件事就多一处「无感」会漏的地方。
+
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, join, resolve as resolvePath } from 'node:path';
+
+import { buildMemoryExtractionPrompt, parseMemoryExtraction, validateCandidates } from '../plugin/lib/extract.js';
+import { VERDICT, classify } from '../plugin/lib/policy.js';
+import { consumeLastInjection, detectReferencedIds } from './attribution.mjs';
+import { listPersonas, normalizePersonaId, personaTagOf, readPersona } from './personas.mjs';
+import { appendRawTurn } from './raw.mjs';
+import { collectAllowed, injectAllowed, normalizeSessionId } from './session-flags.mjs';
+import { writeNode } from './store.mjs';
+import { assembleContext } from './studio.mjs';
+import { markReferenced } from './usegate.mjs';
+
+/** 缺省端口。3739 是 P6 契约里钉住的号，改它会打断所有已写好的客户端配置。 */
+const DEFAULT_PORT = 3739;
+
+/**
+ * 缺省绑定地址。**只有本机回环**，绝不是 0.0.0.0。
+ * 要改请想清楚：改成 0.0.0.0 意味着同网段任何人都能用你的 Key、读你的记忆。
+ */
+const DEFAULT_HOST = '127.0.0.1';
+
+/** 缺省归属：没有 x-fishmem-session 也没有 body.user 时，所有匿名请求共用一个会话桶。 */
+const DEFAULT_SESSION_ID = 'proxy-default';
+
+/** 缺省角色。 */
+const DEFAULT_PERSONA_ID = 'default';
+
+/** 自动蒸馏的缺省攒批轮数：满 4 轮抽一次。填 1 就是每轮都抽（更贵、写得更碎）。 */
+const DEFAULT_EXTRACT_EVERY = 4;
+
+/** 抽取请求的超时。上游卡住时不能让一个后台任务一直悬着。 */
+const EXTRACT_TIMEOUT_MS = 20_000;
+
+/** 自动蒸馏写进来的节点打这个来源标记：事后一眼分得清「我自己记的」和「代理替我记的」。 */
+const AUTO_EXTRACT_SOURCE = 'proxy:auto-extract';
+
+/** 请求体上限。聊天请求正常远低于此；设上限只为别让一个错误请求把内存吃穿。 */
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+/** 防双注守卫：上游链路里已经有注入方时，看到这两个标记就不再重复塞一遍。 */
+const DUP_MARK_PINNED = '【永久档】';
+const DUP_MARK_RECALL = '【想起】';
+
+/** 逐跳头：不该由代理再转发出去（每跳都要重新协商）。 */
+const HOP_BY_HOP = new Set([
+  'host',
+  'content-length',
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]);
+
+/** 回写客户端时不该照抄的响应头：正文已经是 fetch 解压后的明文，长度和编码都对不上了。 */
+const RES_STRIP = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection']);
+
+/** 去尾部斜杠。 */
+function trimSlash(u) {
+  return String(u ?? '').trim().replace(/\/+$/, '');
+}
+
+/**
+ * 算聊天补全的上游地址。
+ *
+ * 兼容两种写法，是「用户填什么都别让他踩坑」的那部分：
+ *   - 已含 `/v1`（`http://127.0.0.1:3738/v1`）→ `.../v1/chat/completions`
+ *   - 只有域名（`https://api.deepseek.com`）→ `.../v1/chat/completions`
+ *
+ * @param {string} upstream 上游基址
+ * @returns {string} 空输入返回空串（调用方据此报人话错误）
+ */
+export function resolveUpstreamChatUrl(upstream) {
+  const base = trimSlash(upstream);
+  if (!base) return '';
+  return /\/v1$/i.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+}
+
+/**
+ * 上游的「站根」：去掉尾部的 `/v1`。
+ *
+ * 透明透传要拼 `${站根}${pathname}` 而不是 `${upstream}${pathname}`：
+ * upstream 已经带 `/v1` 时，后者会拼出 `/v1/v1/models` 这种不存在的路径。
+ */
+function upstreamOrigin(upstream) {
+  return trimSlash(upstream).replace(/\/v1$/i, '');
+}
+
+/** 把 OpenAI 的 content 归一成纯文本（字符串 / 多模态数组两种形态）。 */
+function contentToText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && typeof part.text === 'string') return part.text;
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
+/** 取最后一条 user 消息的正文。取不到就是空串 —— 后续每一步都要能容忍空。 */
+function lastUserText(messages) {
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m && m.role === 'user') return contentToText(m.content);
+  }
+  return '';
+}
+
+/** 已有的 system 里是不是已经有两个注入标记（说明上游链路上已经有别的注入方）。 */
+function alreadyInjected(text) {
+  const s = typeof text === 'string' ? text : '';
+  return s.includes(DUP_MARK_PINNED) && s.includes(DUP_MARK_RECALL);
+}
+
+/**
+ * 把记忆块塞进 messages。
+ *
+ * 规则（与任务书一致）：
+ *   - 已有首条 system → 追加到末尾，用 `\n\n` 接（保住客户端自己的系统提示）；
+ *   - 没有 system → 在**最前面**插一条；
+ *   - 防双注守卫命中 → 一条不动。
+ *
+ * @returns {{messages: Array, injected: boolean, reason: string}}
+ */
+function injectIntoMessages(messages, memText) {
+  const list = Array.isArray(messages) ? messages.slice() : [];
+  const idx = list.findIndex((m) => m && m.role === 'system');
+
+  if (idx < 0) {
+    return { messages: [{ role: 'system', content: memText }, ...list], injected: true, reason: 'inserted' };
+  }
+
+  const existing = contentToText(list[idx].content);
+  if (alreadyInjected(existing)) {
+    return { messages: list, injected: false, reason: 'already-injected' };
+  }
+  list[idx] = { ...list[idx], content: existing ? `${existing}\n\n${memText}` : memText };
+  return { messages: list, injected: true, reason: 'appended' };
+}
+
+/**
+ * 透传用的请求头：去掉逐跳头，其余原样搬。
+ *
+ * Authorization 在这里**只是被搬**，从没被读出来看过 —— 见文件头「性质 1」。
+ * accept-encoding 也去掉：让上游回明文，SSE 解析才不用跟压缩流打交道。
+ */
+function forwardHeaders(reqHeaders) {
+  const out = {};
+  for (const [k, v] of Object.entries(reqHeaders || {})) {
+    const key = k.toLowerCase();
+    if (HOP_BY_HOP.has(key)) continue;
+    if (key === 'accept-encoding') continue;
+    if (v !== undefined) out[key] = v;
+  }
+  return out;
+}
+
+/** 回写给客户端的响应头：去掉长度/编码相关，其余照抄（含上游的 content-type）。 */
+function responseHeaders(upstreamHeaders) {
+  const out = {};
+  for (const [k, v] of upstreamHeaders.entries()) {
+    const key = k.toLowerCase();
+    if (RES_STRIP.has(key)) continue;
+    out[key] = v;
+  }
+  return out;
+}
+
+/** 读完整请求体，超上限就抛（由调用方转成 413）。 */
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+    size += buf.length;
+    if (size > limit) {
+      const e = new Error('请求体过大');
+      e.code = 'BODY_TOO_LARGE';
+      throw e;
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * SSE 旁路解析器：把流式增量拼成完整回复正文。
+ *
+ * 只做拼装、**不参与发送** —— 所以它慢一点、错一点，都不会影响用户看到的字。
+ *
+ * 三处必须小心的地方：
+ *   - **chunk 边界会切在半个 JSON 行中间**：所以维护行缓冲，只用 `\n` 切完整的行；
+ *   - **多字节汉字也会被切**：所以 TextDecoder 用 `{ stream: true }`；
+ *   - `data: [DONE]` 不是 JSON，不能拿去 parse。
+ */
+function createSseCollector() {
+  const decoder = new TextDecoder('utf-8');
+  const parts = [];
+  let buf = '';
+
+  function consumeLine(rawLine) {
+    const line = rawLine.replace(/\r$/, '').trim();
+    if (!line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') return;
+    let json;
+    try {
+      json = JSON.parse(payload);
+    } catch {
+      return; // 半个 JSON 不该打断透传，也不该污染正文
+    }
+    const choice = json?.choices?.[0];
+    if (!choice) return;
+    if (choice.delta && typeof choice.delta.content === 'string') {
+      parts.push(choice.delta.content);
+    } else if (choice.delta === undefined && choice.message && typeof choice.message.content === 'string') {
+      // 少数上游在流式里直接给整条 message，兼容一下
+      parts.push(choice.message.content);
+    }
+  }
+
+  return {
+    feed(chunk) {
+      buf += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+      for (;;) {
+        const i = buf.indexOf('\n');
+        if (i < 0) break;
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        consumeLine(line);
+      }
+    },
+    finish() {
+      buf += decoder.decode();
+      if (buf.trim()) {
+        consumeLine(buf);
+        buf = '';
+      }
+      return parts.join('');
+    },
+  };
+}
+
+/** 发一个 JSON 响应（错误路径用）。 */
+function sendJson(res, status, obj) {
+  if (res.writableEnded) return;
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+/**
+ * 解析聊天框里的 `/persona` 热切指令（精准匹配整条用户消息，绝不误伤正常聊天）。
+ *
+ * 支持：
+ *   - `/persona` / `/persona list` / `/persona ?` → 查看当前角色与可用列表
+ *   - `/persona reset`                            → 清除本会话热切绑定，回到代理缺省角色
+ *   - `/persona <id>`                             → 切换本会话的角色
+ *
+ * @param {string} text
+ * @returns {{action: 'list'|'reset'|'set', rawId?: string} | null}
+ */
+function parsePersonaCommand(text) {
+  const s = String(text ?? '').trim();
+  if (!s.startsWith('/persona')) return null;
+  if (/^\/persona(?:\s+(?:list|\?))?$/i.test(s)) return { action: 'list' };
+  if (/^\/persona\s+reset$/i.test(s)) return { action: 'reset' };
+  const m = s.match(/^\/persona\s+(\S+)$/i);
+  if (m) return { action: 'set', rawId: m[1] };
+  return null;
+}
+
+/**
+ * 原地合成一个标准 OpenAI 聊天响应（0 上游请求、0 Token），兼容非流式与 SSE 流式。
+ */
+function sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId, command }) {
+  if (res.writableEnded) return;
+  const id = `chatcmpl-fishmem-${Date.now()}`;
+  const created = Math.floor(Date.now() / 1000);
+  const modelName = String(model || 'fishmem-proxy');
+  const commonHeaders = {
+    'x-fishmem-injected': '0',
+    'x-fishmem-session': sessionId,
+    'x-fishmem-persona': personaId,
+    ...(command ? { 'x-fishmem-command': command } : {}),
+  };
+
+  if (stream) {
+    const c1 = JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model: modelName,
+      choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }],
+    });
+    const c2 = JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model: modelName,
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+    });
+    const payload = `data: ${c1}\n\ndata: ${c2}\n\ndata: [DONE]\n\n`;
+    res.writeHead(200, {
+      ...commonHeaders,
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache',
+    });
+    res.end(payload);
+    return;
+  }
+
+  const body = JSON.stringify({
+    id,
+    object: 'chat.completion',
+    created,
+    model: modelName,
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+  });
+  res.writeHead(200, {
+    ...commonHeaders,
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+/** 原子写文本文件（旁路用，失败静默返回 false）。 */
+function writeFileAtomicQuiet(filePath, content) {
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    mkdirSync(dirname(filePath), { recursive: true });
+    writeFileSync(tmp, content, 'utf8');
+    renameSync(tmp, filePath);
+    return true;
+  } catch {
+    try {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+}
+
+/**
+ * 创建透明记忆反代。
+ *
+ * @param {object} opts
+ * @param {string} opts.root           记忆库根（必填）
+ * @param {string} opts.upstream       上游 OpenAI 兼容基址（必填）
+ * @param {string} [opts.host]         绑定地址，缺省 127.0.0.1（**绝不缺省 0.0.0.0**）
+ * @param {number} [opts.port]         端口，缺省 3739，支持 0 走随机口（测试用）
+ * @param {string} [opts.defaultSessionId] 归属会话，缺省 'proxy-default'
+ * @param {string} [opts.defaultPersonaId] 归属角色，缺省 'default'
+ * @param {Function} [opts.fetchFn]    注入 mock 便于单测
+ * @param {boolean} [opts.autoExtract] 满 N 轮自动旁路蒸馏。缺省 **true**（施工单口径：默认无感开）；<br>传 false 关闭。注意它会让代理替你写记忆，故 /health 与启动横幅如实自曝
+ * @param {number} [opts.extractEveryTurns] 每攒满几轮抽一次，缺省 4（≥1；填 1 = 每轮都抽）
+ * @param {string} [opts.extractModel] 抽取用的模型名，缺省沿用触发那一轮的模型
+ * @returns {{server: import('node:http').Server, root: string, host: string, port: number,
+ *            url: string, start: Function, stop: Function}}
+ */
+export function createMemoryProxy(opts = {}) {
+  const root = opts.root ? resolvePath(String(opts.root)) : '';
+  if (!root) throw new Error('createMemoryProxy 需要 root（记忆库根目录）');
+
+  const upstream = trimSlash(opts.upstream);
+  if (!upstream) throw new Error('createMemoryProxy 需要 upstream（上游基址，如 http://127.0.0.1:3738/v1）');
+
+  const host = String(opts.host || DEFAULT_HOST);
+  const port = Number.isInteger(opts.port) ? opts.port : DEFAULT_PORT;
+  const defaultSessionId = normalizeSessionId(opts.defaultSessionId) || DEFAULT_SESSION_ID;
+  const defaultPersonaId = String(opts.defaultPersonaId || DEFAULT_PERSONA_ID);
+  // 生产不传 fetchFn 时必须回退到 globalThis.fetch（Node 18+ 自带）
+  const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
+
+  // ─────────── 自动蒸馏（P7-1）：满 N 轮静默抽一次长期记忆 ───────────
+  //
+  // 三条不许破的性质：
+  //   ① **零阻塞**：抽取是事后整理，绝不在响应路径上 await —— 回复的时间点一字不动，
+  //      抽取在后台自己跑，跑失败也没人知道（与 sideChannel 同一条纪律）。
+  //   ② **采集闸门照样管用**：会话 collect:false 时连抽取请求都不许发出去，
+  //      否则用户关掉了采集，却还在替代理花 token。
+  //   ③ **Key 只借不存**：抽取请求复用触发那一轮的 headers 对象，跟着那次调用一起消失；
+  //      这里不 split、不截断、不进 Map、不进日志，与主链路同一条纪律。
+  //   ④ **缺省开**：施工单 L37 定的就是默认 true —— "彻底无感"是这条短板的立项理由，
+  //      默认关等于没补。不想要的人在 CLI 敲 `--no-auto-extract`，库调用方传 `autoExtract: false`。
+  //      代价说清楚：默认开意味着代理会替你写记忆，所以启动横幅与 /health 都如实自曝。
+  const autoExtract = opts.autoExtract !== false;
+
+  const extractEveryTurns =
+    Number.isInteger(opts.extractEveryTurns) && opts.extractEveryTurns >= 1
+      ? opts.extractEveryTurns
+      : DEFAULT_EXTRACT_EVERY;
+
+  const extractModel = typeof opts.extractModel === 'string' ? opts.extractModel.trim() : '';
+
+  /** 攒批缓冲：`${sessionId}::${personaId}` → { turns, messages }。只在内存里，进程一退就没。 */
+  const extractBuffers = new Map();
+  /** 正在抽的 key。同一个会话不并发抽两份（否则同一段对话会被抽两遍、写两遍）。 */
+  const extractInflight = new Set();
+
+  /** 会话热切角色绑定文件路径：只在用户真的发 `/persona` 指令时才落盘。 */
+  const sessionPersonaFile = join(root, 'proxy-personas.json');
+  /** 内存缓存：sessionId → personaId（启动时懒加载磁盘已有绑定）。 */
+  const sessionPersonas = new Map();
+  try {
+    if (existsSync(sessionPersonaFile)) {
+      const saved = JSON.parse(readFileSync(sessionPersonaFile, 'utf8'));
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        for (const [sid, pid] of Object.entries(saved)) {
+          const cleanSid = normalizeSessionId(sid);
+          const cleanPid = normalizePersonaId(pid);
+          if (cleanSid && cleanPid) sessionPersonas.set(cleanSid, cleanPid);
+        }
+      }
+    }
+  } catch {
+    /* 旁路状态读坏了忽略，退回缺省角色 */
+  }
+
+  function persistSessionPersonas() {
+    const obj = {};
+    for (const [k, v] of sessionPersonas.entries()) obj[k] = v;
+    writeFileAtomicQuiet(sessionPersonaFile, `${JSON.stringify(obj, null, 2)}\n`);
+  }
+
+  function formatPersonaList(activePid) {
+    const all = listPersonas(root);
+    return all
+      .map((p) => {
+        const mark = p.id === activePid ? '▶ ' : '  ';
+        const mode = p.shareFacts === false ? '独立隔离' : '共享事实';
+        return `${mark}${p.id}（${p.name} · ${mode} · 永久档 ${p.pinnedChars} 字）`;
+      })
+      .join('\n');
+  }
+
+  /**
+   * 原地处理 `/persona` 聊天指令（不发上游，0 Token）。
+   * 优先级说明：若请求硬编码了 `x-fishmem-persona` 头，会提示该头覆盖会话绑定。
+   */
+  function handlePersonaCommand(cmd, { res, body, sessionId, effectivePersonaId, headerLocked }) {
+    const stream = body.stream === true;
+    const model = typeof body.model === 'string' ? body.model : 'fishmem-proxy';
+
+    if (cmd.action === 'list') {
+      const bound = sessionPersonas.get(sessionId);
+      const sourceNote = headerLocked
+        ? '来源：请求头 x-fishmem-persona（高于聊天热切）'
+        : bound
+          ? '来源：本会话 /persona 热切'
+          : '来源：代理缺省角色';
+      const content =
+        `[fishmem] 当前会话(${sessionId})生效角色：${effectivePersonaId}（${sourceNote}）\n`
+        + `可用角色：\n${formatPersonaList(effectivePersonaId)}\n`
+        + '用法：发 `/persona <id>` 切换角色，发 `/persona reset` 恢复缺省。';
+      sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId: effectivePersonaId, command: 'persona' });
+      return;
+    }
+
+    if (cmd.action === 'reset') {
+      sessionPersonas.delete(sessionId);
+      persistSessionPersonas();
+      const nextPid = headerLocked ? effectivePersonaId : defaultPersonaId;
+      const content = headerLocked
+        ? `[fishmem] 已清除本会话热切绑定，但请求头 x-fishmem-persona=${effectivePersonaId} 仍在生效。`
+        : `[fishmem] 已恢复缺省角色：${defaultPersonaId}（会话 ${sessionId}，0 Token）。`;
+      sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId: nextPid, command: 'persona' });
+      return;
+    }
+
+    const pid = normalizePersonaId(cmd.rawId);
+    const target = pid ? readPersona(root, pid) : null;
+    if (!pid || !target) {
+      const content =
+        `[fishmem] 找不到角色「${cmd.rawId}」。\n`
+        + `当前可用角色：\n${formatPersonaList(effectivePersonaId)}\n`
+        + '请发 `/persona <id>`（例如 `/persona default`）。';
+      sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId: effectivePersonaId, command: 'persona' });
+      return;
+    }
+
+    sessionPersonas.set(sessionId, pid);
+    persistSessionPersonas();
+    const mode = target.shareFacts === false ? '独立隔离' : '共享事实';
+    const nextPid = headerLocked ? effectivePersonaId : pid;
+    const headerNote = headerLocked
+      ? `\n注意：当前客户端请求带了固定头 x-fishmem-persona=${effectivePersonaId}，它优先级更高；去掉该请求头即可由热切接管。`
+      : '';
+    const content =
+      `[fishmem] 已切换本会话(${sessionId})角色 → ${pid}（${target.name} · ${mode}，0 Token 拦截）。下轮对话立即生效。${headerNote}`;
+    sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId: nextPid, command: 'persona' });
+  }
+
+  const chatUrl = resolveUpstreamChatUrl(upstream);
+  const origin = upstreamOrigin(upstream);
+
+  /**
+   * 旁路观测统一收口：无论里面发生什么，都不许影响主线。
+   * 这里尤其要吞掉的是「落盘失败」——磁盘满、权限、库根不存在，都只该是一次静默丢失。
+   */
+  function sideChannel(fn) {
+    try {
+      fn();
+    } catch {
+      /* 旁路观测永不抛、永不挡住用户 */
+    }
+  }
+
+  /**
+   * 记这一轮：用户原文 → 助手原文 → 引用归因。
+   *
+   * 顺序是刻意的（用户在前）：契约在拿到响应正文后会**立刻**去 raw/ 查，
+   * 所以调用点必须在 res.end() 之前完成落盘（见 handleChat 的调用位置）。
+   *
+   * `ctx` 只带三样短命的东西：personaId、那一刻的 headers 副本、当轮模型名 ——
+   * 自动蒸馏要用它们去发抽取请求，但**不复制、不缓存、不落盘**（Key 的边界见 runAutoExtract）。
+   */
+  function recordTurn(sessionId, userText, assistantText, injected, ctx = null) {
+    sideChannel(() => {
+      if (!collectAllowed(root, sessionId)) return;
+      if (userText && userText.trim()) {
+        appendRawTurn(root, { sessionId, role: 'user', text: userText, source: 'proxy' });
+      }
+      if (assistantText && assistantText.trim()) {
+        appendRawTurn(root, { sessionId, role: 'assistant', text: assistantText, source: 'proxy' });
+      }
+      if (injected && assistantText && assistantText.trim()) {
+        // consumeLastInjection 是消费语义：同一次注入只归因一次
+        const last = consumeLastInjection(sessionId);
+        if (last) {
+          const ids = detectReferencedIds(assistantText, last.items || []);
+          if (ids.length) markReferenced(root, last.refId, ids);
+        }
+      }
+      // 攒够 N 轮就在这儿静默抽一批 —— 同步只做加法，抽取在后台（见 noteTurnForExtraction）
+      noteTurnForExtraction(
+        sessionId,
+        String(ctx?.personaId || DEFAULT_PERSONA_ID),
+        userText,
+        assistantText,
+        ctx,
+      );
+    });
+  }
+
+  /**
+   * 攒一轮、必要时触发一次抽取。
+   *
+   * **这个函数是同步的**：只往缓冲里加两条消息、可能 `void` 一个后台任务就返回。
+   * 于是「记这一轮」的耗时与不开自动蒸馏时完全一样，响应路径上一毫秒都没多。
+   */
+  function noteTurnForExtraction(sessionId, personaId, userText, assistantText, ctx) {
+    if (!autoExtract) return;
+    const key = `${sessionId}::${personaId}`;
+
+    // 采集关掉的会话：连缓冲里之前攒的那些也一起丢掉（用户不想被记，就别留半截）
+    if (!collectAllowed(root, sessionId)) {
+      extractBuffers.delete(key);
+      return;
+    }
+
+    const slot = extractBuffers.get(key) || { turns: 0, messages: [] };
+    if (userText && userText.trim()) {
+      slot.messages.push({ role: 'user', text: String(userText) });
+      slot.turns += 1;
+    }
+    if (assistantText && assistantText.trim()) {
+      slot.messages.push({ role: 'assistant', text: String(assistantText) });
+    }
+    if (!slot.messages.length) return;
+    extractBuffers.set(key, slot);
+
+    if (slot.turns < extractEveryTurns) return;
+    if (extractInflight.has(key)) return; // 上一批还没抽完：这批继续攒着，不叠着抽
+
+    // 取走这一批（先清零），再交给后台 —— 缓冲里不再留这段对话的副本
+    extractBuffers.delete(key);
+    extractInflight.add(key);
+    void runAutoExtract({ key, sessionId, personaId, messages: slot.messages, ctx });
+  }
+
+  /**
+   * 从上游的 chat.completion 信封里取出**正文**。
+   *
+   * 抽取请求是 stream:false 的普通补全，所以正文在 `choices[0].message.content` 里 ——
+   * 直接把整个信封喂给 parseMemoryExtraction 是抽不出东西的（它只认数组）。
+   * 少数本地端会直接回一段裸文本，那就原样用。
+   */
+  function completionTextOf(raw) {
+    const text = String(raw ?? '');
+    try {
+      const o = JSON.parse(text);
+      const c = Array.isArray(o?.choices) ? o.choices[0] : null;
+      const inner = c?.message?.content ?? c?.text ?? c?.delta?.content;
+      if (typeof inner === 'string' && inner.trim()) return inner;
+    } catch {
+      /* 不是 JSON：当裸文本处理 */
+    }
+    return text;
+  }
+
+  /**
+   * 后台抽一批已攒满的对话 → 质量闸 / 策略闸 / 四道闸 → writeNode。
+   *
+   * 全程不许抛：调用方是 `void`，抛出去就是 unhandledRejection，能把进程带走。
+   * **Key 的边界就在这个函数的参数里**：`ctx.headers` 是那次请求的转发头副本，
+   * 抽取结束后随栈一起回收；不存进任何长命结构，也不进日志或节点。
+   */
+  async function runAutoExtract({ key, sessionId, personaId, messages, ctx }) {
+    try {
+      if (!collectAllowed(root, sessionId)) return; // 二次确认：攒的过程中可能刚被关掉
+      if (!Array.isArray(messages) || messages.length < 2) return;
+
+      // 称呼取角色画像（抽出来的句子才像人话），取不到就退回中性的「用户 / 助手」
+      const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
+      const userTitle = String(persona?.userTitle ?? '').trim() || '用户';
+      const assistantTitle = String(persona?.assistantTitle ?? '').trim() || '助手';
+      const turns = messages.map((m) => ({
+        speaker: m.role === 'user' ? userTitle : assistantTitle,
+        text: m.text,
+      }));
+
+      const prompt = buildMemoryExtractionPrompt(turns, { userTitle, assistantTitle });
+      const headers = { ...(ctx?.headers || {}) };
+      headers['content-type'] = 'application/json';
+      // 抽取是廉价活：温度压低（同一批对话要给出稳定的表述），max_tokens 也别放开
+      const payload = {
+        model: extractModel || String(ctx?.model || ''),
+        temperature: 0.1,
+        stream: false,
+        messages: [{ role: 'user', content: prompt }],
+      };
+
+      let res;
+      try {
+        res = await fetchFn(chatUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          signal:
+            typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(EXTRACT_TIMEOUT_MS) : undefined,
+        });
+      } catch {
+        return; // 上游没通：这一批就当没抽过（不重试、不排队、不拖住任何东西）
+      }
+      if (!res || !res.ok) return;
+
+      let reply = '';
+      try {
+        reply = completionTextOf(await res.text());
+      } catch {
+        return;
+      }
+      if (!collectAllowed(root, sessionId)) return; // 等回复这段时间里可能又被关掉了
+
+      const { accepted } = validateCandidates(parseMemoryExtraction(reply), { maxItems: 24 });
+      // 非默认角色抽出来的记忆挂上 `persona:<id>`，否则下次这个角色读不回来
+      const personaTag = personaId === DEFAULT_PERSONA_ID ? '' : personaTagOf(personaId);
+
+      for (const c of accepted) {
+        // 策略闸：只有明确的 allow 才落盘。**review 也不写** —— 后台没人能替用户点这个头。
+        const v = classify(c);
+        if (v.verdict !== VERDICT.ALLOW) continue;
+
+        const rawTags = Array.isArray(c.tags) ? c.tags : [];
+        const tags = rawTags.map((t) => String(t).trim()).filter(Boolean);
+        if (personaTag && !tags.includes(personaTag)) tags.push(personaTag);
+
+        // 去重 / 近重复 / 威胁扫描在 writeNode 里；命中它不是错误，是这次抽取的正常结局
+        writeNode(root, {
+          text: c.text,
+          kind: c.kind || 'work',
+          tags,
+          source: AUTO_EXTRACT_SOURCE,
+        });
+      }
+    } catch {
+      /* 后台整理失败，对用户来说就是「什么都没发生」 */
+    } finally {
+      extractInflight.delete(key);
+    }
+  }
+
+  /** ① 健康检查：只说自己在哪儿，绝不出现 Key（连前缀都不给） */
+  function handleHealth(res) {
+    sendJson(res, 200, {
+      ok: true,
+      service: 'fishmem-proxy',
+      upstream,
+      defaultPersonaId,
+      defaultSessionId,
+      // 自动蒸馏的三个旋钮如实自曝：让人一眼看清这台代理会不会替自己写记忆
+      autoExtract,
+      extractEveryTurns,
+      extractModel: extractModel || null,
+    });
+  }
+
+  /** ② 非聊天路由的透明透传（/v1/models、/v1/embeddings…） */
+  async function handlePassthrough(req, res, pathname, search, reqBody) {
+    const target = `${origin}${pathname}${search}`;
+    const headers = forwardHeaders(req.headers);
+
+    let upstreamRes;
+    try {
+      upstreamRes = await fetchFn(target, {
+        method: req.method,
+        headers,
+        body: ['GET', 'HEAD'].includes(String(req.method || 'GET').toUpperCase()) || !reqBody?.length
+          ? undefined
+          : reqBody,
+      });
+    } catch (e) {
+      sendJson(res, 502, {
+        ok: false,
+        error: `上游没通，检查 --upstream 指得对不对（${upstream}）`,
+        detail: String(e?.message ?? e),
+      });
+      return;
+    }
+
+    const buf = Buffer.from(await upstreamRes.arrayBuffer());
+    if (res.writableEnded) return;
+    res.writeHead(upstreamRes.status, {
+      ...responseHeaders(upstreamRes.headers),
+      'content-length': buf.length,
+    });
+    res.end(buf);
+  }
+
+  /**
+   * 流式透传：边读边写。
+   *
+   * **零首字延迟的实现在这里**：拿到上游 chunk 立刻 `res.write`，
+   * 拼装完整回复是同一循环里的旁路动作。绝不能先 await 收完整个流再发。
+   */
+  async function pipeSse(upstreamRes, res, sessionId, personaId, userText, injected, extractCtx) {
+    const headers = {
+      ...responseHeaders(upstreamRes.headers),
+      'x-fishmem-injected': injected ? '1' : '0',
+      'x-fishmem-session': sessionId,
+      'x-fishmem-persona': personaId,
+    };
+    res.writeHead(upstreamRes.status, headers);
+    // 立刻把头发出去：客户端据此就能开始渲染，而不是等第一块正文
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    const collector = createSseCollector();
+    const reader = upstreamRes.body?.getReader?.();
+    if (!reader) {
+      res.end();
+      return;
+    }
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          // 先写给用户 —— 这一步不等任何旁路工作
+          if (!res.writableEnded) res.write(Buffer.from(value));
+          collector.feed(value);
+        }
+      }
+    } catch {
+      // 上游中途断了：把已经收到的字留着，正常收尾（客户端至少看到半句，好过挂住）
+    } finally {
+      try { reader.releaseLock?.(); } catch { /* ignore */ }
+    }
+
+    const assistantText = collector.finish();
+    // **先落盘，再 end**：契约在 res.text() 之后立刻查 raw/；仅上游 2xx 时落盘。
+    if (upstreamRes.ok) recordTurn(sessionId, userText, assistantText, injected, extractCtx);
+    if (!res.writableEnded) res.end();
+  }
+
+  /** ③ 核心无感附体通道 */
+  async function handleChat(req, res, reqBody) {
+    let body;
+    try {
+      body = JSON.parse(reqBody.toString('utf8') || '{}');
+    } catch {
+      sendJson(res, 400, { ok: false, error: '请求体不是合法 JSON —— 代理只做转发，请检查客户端发出的内容' });
+      return;
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      sendJson(res, 400, { ok: false, error: '请求体应是一个 JSON 对象' });
+      return;
+    }
+
+    // (b) 归属：会话取 头 > body.user > 缺省；角色取 头 > 会话 /persona 热切 > 缺省
+    const headerSid = req.headers['x-fishmem-session'];
+    const bodyUser = typeof body.user === 'string' ? body.user : '';
+    const sessionId = normalizeSessionId(
+      (typeof headerSid === 'string' ? headerSid : '') || bodyUser || defaultSessionId,
+    ) || defaultSessionId;
+    const headerPidRaw = typeof req.headers['x-fishmem-persona'] === 'string' ? req.headers['x-fishmem-persona'].trim() : '';
+    const headerLocked = Boolean(headerPidRaw);
+    const personaId = String(headerPidRaw || sessionPersonas.get(sessionId) || defaultPersonaId);
+
+    // (c) 本轮用户说了什么
+    const userText = lastUserText(body.messages);
+
+    // (c.1) 聊天框热切角色指令拦截：原地 0 Token 合成响应，不发上游、不记 raw/
+    const personaCmd = parsePersonaCommand(userText);
+    if (personaCmd) {
+      handlePersonaCommand(personaCmd, {
+        res,
+        body,
+        sessionId,
+        effectivePersonaId: personaId,
+        headerLocked,
+      });
+      return;
+    }
+
+    // (d) 无感注入。**第一道闸**：会话关注入 → messages 一字不改。
+    const mayInject = injectAllowed(root, sessionId);
+    let outMessages = Array.isArray(body.messages) ? body.messages : [];
+    let injected = false;
+    let injectReason = 'session-inject-off';
+
+    if (mayInject) {
+      // assembleContext 内部还有**第二道闸**（它自己也会返回 injected:false）
+      let injection = null;
+      try {
+        injection = assembleContext(root, userText, {
+          sessionId,
+          personaId,
+          recordUsegate: true,
+        });
+      } catch {
+        injection = null; // 记忆库读炸了不该让这一轮聊不下去
+      }
+      if (injection?.injected && injection.text) {
+        const applied = injectIntoMessages(outMessages, injection.text);
+        outMessages = applied.messages;
+        injected = applied.injected;
+        injectReason = applied.reason;
+      } else {
+        injectReason = injection?.reason || 'empty';
+      }
+    }
+
+    // (e) 转发上游
+    const payload = { ...body, messages: outMessages };
+    const headers = forwardHeaders(req.headers);
+    headers['content-type'] = 'application/json';
+
+    // 自动蒸馏要借这次调用的转发头（Key 只借不存，随这一轮结束消失）与当轮模型名 —— 都是短命引用
+    const extractCtx = {
+      personaId,
+      headers,
+      model: typeof body.model === 'string' ? body.model : '',
+    };
+
+    let upstreamRes;
+    try {
+      upstreamRes = await fetchFn(chatUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+    } catch (e) {
+      sendJson(res, 502, {
+        ok: false,
+        error: `上游没通，检查 --upstream 指得对不对（${upstream}）`,
+        detail: String(e?.message ?? e),
+      });
+      return;
+    }
+
+    const ctype = String(upstreamRes.headers.get('content-type') || '');
+    const isSse = ctype.includes('text/event-stream') && upstreamRes.body;
+
+    // (f) 流式
+    if (isSse) {
+      await pipeSse(upstreamRes, res, sessionId, personaId, userText, injected, extractCtx);
+      return;
+    }
+
+    // (f) 非流式：先读成文本再回写（要解析 assistantText），状态码与正文原样回
+    const text = await upstreamRes.text();
+    let assistantText = '';
+    try {
+      const json = JSON.parse(text);
+      const c = json?.choices?.[0]?.message?.content;
+      assistantText = typeof c === 'string' ? c : contentToText(c);
+    } catch {
+      assistantText = ''; // 上游给了非 JSON，那就没什么可采集的
+    }
+
+    if (upstreamRes.ok) recordTurn(sessionId, userText, assistantText, injected, extractCtx);
+
+    if (res.writableEnded) return;
+    res.writeHead(upstreamRes.status, {
+      ...responseHeaders(upstreamRes.headers),
+      'content-type': ctype || 'application/json; charset=utf-8',
+      'content-length': Buffer.byteLength(text),
+      'x-fishmem-injected': injected ? '1' : '0',
+      'x-fishmem-session': sessionId,
+      'x-fishmem-persona': personaId,
+    });
+    res.end(text);
+
+    // injectReason 目前只用于诊断语义清晰度，不外发（避免多一个客户端可能误读的头）
+    void injectReason;
+  }
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${host}`);
+      const pathname = url.pathname;
+      const search = url.search || '';
+      const method = String(req.method || 'GET').toUpperCase();
+
+      // ① 健康检查
+      if (pathname === '/health' && (method === 'GET' || method === 'HEAD')) {
+        handleHealth(res);
+        return;
+      }
+
+      // ③ 核心通道
+      if (pathname === '/v1/chat/completions' && method === 'POST') {
+        let raw;
+        try {
+          raw = await readBody(req, MAX_BODY_BYTES);
+        } catch (e) {
+          if (e?.code === 'BODY_TOO_LARGE') {
+            sendJson(res, 413, { ok: false, error: '请求体过大（超过 8MB），代理不接' });
+            return;
+          }
+          throw e;
+        }
+        await handleChat(req, res, raw);
+        return;
+      }
+
+      // ② 其余 /v1/* 一律透明透传
+      if (pathname.startsWith('/v1/')) {
+        let raw;
+        try {
+          raw = method === 'GET' || method === 'HEAD' ? null : await readBody(req, MAX_BODY_BYTES);
+        } catch (e) {
+          if (e?.code === 'BODY_TOO_LARGE') {
+            sendJson(res, 413, { ok: false, error: '请求体过大（超过 8MB），代理不接' });
+            return;
+          }
+          throw e;
+        }
+        await handlePassthrough(req, res, pathname, search, raw);
+        return;
+      }
+
+      sendJson(res, 404, {
+        ok: false,
+        error: `未知路由：${method} ${pathname}。可用的只有 /v1/*（Base URL 记得带 /v1）与 /health`,
+      });
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: `代理内部错误：${e?.message ?? String(e)}` });
+    }
+  });
+
+  let stopping = null;
+
+  return {
+    server,
+    root,
+    host,
+    port,
+    url: `http://${host}:${port}`,
+    /** 等真正 listen 到才返回（端口 0 时回真实端口）。 */
+    start() {
+      return new Promise((resStart, rejStart) => {
+        server.once('error', rejStart);
+        server.listen(port, host, () => {
+          server.removeListener('error', rejStart);
+          const addr = server.address();
+          const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+          resStart({ host, port: actualPort, url: `http://${host}:${actualPort}` });
+        });
+      });
+    },
+    /** 关服务。**可重复调用**：第二次直接返回同一个 Promise。 */
+    stop() {
+      if (stopping) return stopping;
+      stopping = new Promise((resStop) => {
+        // 攒了一半的对话不跨实例存活：缓冲纯内存，服务一停就作废（不落盘、不留残留）
+        extractBuffers.clear();
+        let timer = null;
+        server.close(() => {
+          if (timer) clearTimeout(timer);
+          resStop();
+        });
+        // keep-alive 连接会让 close() 一直等下去（fetch 的连接池就是），先把空闲的断掉
+        if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+        timer = setTimeout(() => {
+          if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        }, 1000);
+        if (typeof timer.unref === 'function') timer.unref();
+      });
+      return stopping;
+    },
+  };
+}

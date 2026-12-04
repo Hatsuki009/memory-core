@@ -1,0 +1,1624 @@
+// fishmem/src/studio.mjs —— 独立本地可视化工作台服务端（彻底脱离 qq-bridge / DSH）
+//
+// 职责：
+//   ① 直接连接任意 OpenAI 兼容模型接口（DeepSeek / GLM / Gemini 中转 / Ollama 等）
+//   ② 多会话独立控制【采集 collect（录入数据）】与【注入 inject（提取数据）】，
+//      与 DSH 插件 / MCP Server / CLI 共享同一份 `<库根>/session-flags.json`
+//   ③ 注入链路与插件 / MCP 逐条一致（永久档 → 言行示范 → 任务卡 → 想起 → 那时候）
+//   ④ 采集链路复用原版抽取 prompt / 质量闸 / 策略闸 / 四道闸（writeNode）+ 原文层（raw.mjs）
+//   ⑤ 零外部 npm 依赖，只绑本机 127.0.0.1，API Key 落本地 memory/studio/providers.json 且永不明文回传前端
+
+import { createServer } from 'node:http';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { mergeConfig, parseConfig, serializeConfig } from './config.mjs';
+import { KINDS, loadLibrary, writeNode } from './store.mjs';
+import { retrieve } from './retrieve.mjs';
+import { DEFAULT_QUOTA, applyQuota, dedupeItems, renderBlock, trimByChars } from './inject.mjs';
+import { recallNarrative, shouldRecallNarrative } from './narrative.mjs';
+import { detectTurnMode, isOpsText } from './mode.mjs';
+import { appendExemplar, listExemplars, recallExemplars } from './exemplars.mjs';
+import {
+  DEFAULT_PERSONA_ID,
+  VOICE_PRESETS,
+  buildPersonaPinnedBlock,
+  deletePersona,
+  filterByPersonaScope,
+  listPersonas,
+  normalizePersonaId,
+  personaTagOf,
+  readPersona,
+  readPersonaPinned,
+  resolveVoiceHint,
+  savePersona,
+} from './personas.mjs';
+import { appendRawTurn } from './raw.mjs';
+import { buildLedger } from './ledger.mjs';
+import { taskForInject, taskStale } from './task.mjs';
+import { markInjected, markReferenced, summarizeUsegate } from './usegate.mjs';
+import { buildWakeupBlock } from './wakeup.mjs';
+import { fmtBytes, listSnapshots, makeSnapshot, parseSnapshotName, restoreSnapshot, snapshotSummary } from './snapshot.mjs';
+import { healthOf } from './baseline.mjs';
+import { buildDigest } from './digest.mjs';
+import { checkLock, checkTask } from './doctor.mjs';
+import { staleReport } from './lock.mjs';
+import { consumeLastInjection, detectReferencedIds, rememberLastInjection } from './attribution.mjs';
+import {
+  clearSession,
+  collectAllowed,
+  flagsPath,
+  getFlagDefaults,
+  injectAllowed,
+  listSessions as listFlagSessions,
+  normalizeSessionId,
+  readSession,
+  setSession,
+} from './session-flags.mjs';
+import {
+  defaultWatchDirs,
+  discoverExternalSessions,
+  readExternalSessionMessages,
+  readRawSessionMessages,
+  readSyncConfig,
+  recallRecentCrossSession,
+  syncWatchedSessions,
+  writeSyncConfig,
+} from './sessions-sync.mjs';
+
+import { buildPinnedBlock, pinnedInfo } from '../plugin/lib/pinned.js';
+import { buildMemoryExtractionPrompt, parseMemoryExtraction, validateCandidates } from '../plugin/lib/extract.js';
+import { classify, VERDICT } from '../plugin/lib/policy.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const UI_HTML_PATH = resolve(HERE, '..', 'ui', 'index.html');
+
+/** 默认预置的模型档案骨架（无内置密钥，由用户在界面填入或改用本地 Ollama）。 */
+const DEFAULT_PROVIDERS = [
+  {
+    id: 'deepseek-direct',
+    name: 'DeepSeek 官方 / 中转',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    apiKey: '',
+    temperature: 0.7,
+    systemPrompt: '',
+  },
+  {
+    id: 'openai-compat',
+    name: '自定义 OpenAI 兼容接口（GLM / Gemini 等）',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    apiKey: '',
+    temperature: 0.7,
+    systemPrompt: '',
+  },
+  {
+    id: 'ollama-local',
+    name: '本机 Ollama（无需 Key）',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: 'qwen2.5:7b',
+    apiKey: 'ollama',
+    temperature: 0.7,
+    systemPrompt: '',
+  },
+];
+
+function localIsoNow(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  const hh = pad(Math.floor(Math.abs(off) / 60));
+  const mm = pad(Math.abs(off) % 60);
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T`
+    + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${hh}:${mm}`
+  );
+}
+
+function atomicWriteJson(filePath, obj) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, `${JSON.stringify(obj, null, 2)}\n`, 'utf8');
+  renameSync(tmp, filePath);
+}
+
+function safeReadJson(filePath, fallback) {
+  try {
+    if (!existsSync(filePath)) return fallback;
+    return JSON.parse(readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function readCfg(root) {
+  try {
+    const p = join(root, 'config.json');
+    if (!existsSync(p)) return mergeConfig({});
+    return parseConfig(readFileSync(p, 'utf8'));
+  } catch {
+    return mergeConfig({});
+  }
+}
+
+function readTaskBlock(root, cfg) {
+  const p = join(root, 'work', 'current-task.md');
+  try {
+    if (!existsSync(p)) return '';
+    let mtimeMs = null;
+    try { mtimeMs = statSync(p).mtimeMs; } catch { mtimeMs = null; }
+    return taskForInject(readFileSync(p, 'utf8'), { mtimeMs, staleHours: cfg.task?.staleHours }) || '';
+  } catch {
+    return '';
+  }
+}
+
+function maskKey(k) {
+  const s = String(k ?? '').trim();
+  if (!s) return '';
+  if (s.length <= 8) return '***';
+  return `${s.slice(0, 4)}…${s.slice(-4)}`;
+}
+
+function studioDir(root) {
+  return join(root, 'studio');
+}
+
+function providersPath(root) {
+  return join(studioDir(root), 'providers.json');
+}
+
+function sessionsDir(root) {
+  return join(studioDir(root), 'sessions');
+}
+
+function sessionFile(root, sid) {
+  // 只允许安全文件名字符，防止路径穿越
+  const clean = String(sid ?? '').replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!clean || clean === '.' || clean === '..') return '';
+  return join(sessionsDir(root), `${clean}.json`);
+}
+
+function loadProviders(root) {
+  const saved = safeReadJson(providersPath(root), null);
+  if (Array.isArray(saved) && saved.length) return saved;
+  return DEFAULT_PROVIDERS.map((p) => ({ ...p }));
+}
+
+function saveProviders(root, list) {
+  atomicWriteJson(providersPath(root), list);
+}
+
+function publicProvider(p) {
+  return {
+    id: p.id,
+    name: p.name,
+    baseUrl: p.baseUrl,
+    model: p.model,
+    temperature: Number.isFinite(Number(p.temperature)) ? Number(p.temperature) : 0.7,
+    systemPrompt: String(p.systemPrompt ?? ''),
+    hasKey: Boolean(String(p.apiKey ?? '').trim()),
+    apiKeyMasked: maskKey(p.apiKey),
+  };
+}
+
+function loadStudioSessions(root) {
+  const dir = sessionsDir(root);
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    const obj = safeReadJson(join(dir, name), null);
+    if (!obj || typeof obj.id !== 'string') continue;
+    out.push(obj);
+  }
+  out.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
+  return out;
+}
+
+function readStudioSession(root, sid) {
+  const fp = sessionFile(root, sid);
+  if (!fp || !existsSync(fp)) return null;
+  return safeReadJson(fp, null);
+}
+
+function saveStudioSession(root, sess) {
+  const fp = sessionFile(root, sess.id);
+  if (!fp) throw new Error('非法会话 id');
+  atomicWriteJson(fp, sess);
+}
+
+/** 状态快照里每个角色带多少字的永久档正文（只用于界面回显/编辑，不做注入）。 */
+const STATE_PINNED_CAP = 8000;
+
+/**
+ * 角色列表 + 各自的永久档正文（P4-5）。旁路不抛：读不出来就给空数组。
+ * @param {string} root
+ * @returns {Array<object>}
+ */
+function publicPersonas(root) {
+  let list;
+  try {
+    list = listPersonas(root);
+  } catch {
+    return [];
+  }
+  return (Array.isArray(list) ? list : []).map((p) => {
+    const id = normalizePersonaId(p?.id) || DEFAULT_PERSONA_ID;
+    let pinnedText = '';
+    try {
+      pinnedText = [...readPersonaPinned(root, id)].slice(0, STATE_PINNED_CAP).join('');
+    } catch {
+      pinnedText = '';
+    }
+    return { ...p, id, pinnedText };
+  });
+}
+
+/**
+ * 角色段（P4-3）：非默认角色才产出一段系统提示，内容是「角色的永久档 + 说话口吻」。
+ * 默认角色一律返回 ''，保证改造前的系统提示逐字不变。
+ *
+ * @param {string} root
+ * @param {string} personaId
+ * @param {{includePinned?: boolean, pinned?: string, memText?: string, turnMode?: 'chat'|'work'}} [opts]
+ *   includePinned=false 用于永久档已经出现在记忆块里的场合，避免同一段文字在系统提示里重复两遍。
+ */
+function buildPersonaSegment(root, personaId, opts = {}) {
+  const pid = normalizePersonaId(personaId) || DEFAULT_PERSONA_ID;
+  if (pid === DEFAULT_PERSONA_ID) return '';
+  let persona = null;
+  try {
+    persona = readPersona(root, pid);
+  } catch {
+    persona = null;
+  }
+  if (!persona) return '';
+  const includePinned = opts.includePinned !== false;
+  let pinned = String(opts.pinned ?? '');
+  if (includePinned && !pinned) {
+    try {
+      const cfg = readCfg(root);
+      pinned = buildPersonaPinnedBlock(root, pid, {
+        enabled: cfg.memory?.pinned !== false,
+        maxChars: cfg.memory?.pinnedMaxChars,
+        memText: opts.memText,
+        turnMode: opts.turnMode ?? 'chat',
+      });
+    } catch {
+      pinned = '';
+    }
+  }
+  let hint = '';
+  try {
+    hint = resolveVoiceHint(persona) || '';
+  } catch {
+    hint = '';
+  }
+  const lines = [`【角色】${String(persona.name || pid).trim() || pid}`];
+  if (pinned) lines.push(pinned);
+  if (hint) lines.push(`【角色口吻】\n（${hint}）`);
+  return lines.join('\n\n');
+}
+
+/**
+ * 组装单轮记忆核上下文（与 DSH 插件 / MCP 同一套流水线）。
+ * 会先检查 `injectAllowed(root, sessionId)`，关闭时零检索、零注入。
+ *
+ * @param {string} root
+ * @param {string} query
+ * @param {{sessionId?: string, turnMode?: 'auto'|'chat'|'work', recordUsegate?: boolean, personaId?: string}} [opts]
+ */
+export function assembleContext(root, query, opts = {}) {
+  const sid = normalizeSessionId(opts.sessionId);
+  const q = String(query ?? '').trim();
+  const modeInfo = opts.turnMode === 'chat' || opts.turnMode === 'work'
+    ? { mode: opts.turnMode, why: 'explicit' }
+    : detectTurnMode(q);
+  const mode = modeInfo.mode;
+  // 角色（P4-3）：缺省/非法 id 一律当默认角色，读不到画像也回落默认角色——
+  // 「没这个角色」不该让注入整轮断掉。
+  const personaId = normalizePersonaId(opts.personaId) || DEFAULT_PERSONA_ID;
+  const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
+
+  if (sid && !injectAllowed(root, sid)) {
+    return {
+      injected: false,
+      reason: 'session-inject-off',
+      turnMode: mode,
+      turnWhy: modeInfo.why,
+      chars: 0,
+      text: '',
+      blocks: { pinned: '', wakeup: '', exemplars: '', task: '', memory: '', recentCross: '', narrative: '' },
+      picked: [],
+      confidence: 'low',
+      personaId,
+    };
+  }
+
+  const cfg = readCfg(root);
+  const quota = { ...DEFAULT_QUOTA, ...(cfg.inject ?? {}) };
+
+  let picked = [];
+  let confidence = 'low';
+  let memBlock = '';
+  try {
+    const lib = loadLibrary(root);
+    if (lib.items?.length && q) {
+      // 检索进料先按角色收窄（P4-3）。**这不是「配额过滤」，是「可见性」**：
+      // retrieve 的置信度闸门是拿**参与打分的全部候选**算的（见 retrieve.mjs 文件头），
+      // 别的角色那几条同主题的候选会把 gap 压平、把 top1 拖到 minScore×2 以下，
+      // 于是一次本来有把握的检索被判 low，返回空数组 —— 下面那道隔离过滤根本没机会看见条目。
+      // 默认角色对无 persona: 标签的历史记忆全数放行，与改造前完全一致；但拦截他人专属 persona:<other> 条目。
+      const pool = filterByPersonaScope(lib.items, personaId, persona);
+      const r = retrieve(pool, q, cfg, {});
+      confidence = r.confidence;
+      const deduped = cfg.retrieve?.dedupeByHash === false ? r.items : dedupeItems(r.items);
+      // 记忆隔离（P4-3）：**紧接 dedupeItems 之后、applyQuota 之前**做，
+      // 被隔离掉的条目不该占用本轮的配额。
+      const isolated = filterByPersonaScope(deduped, personaId, persona);
+      const scoped = mode === 'chat'
+        ? isolated.filter((it) => it.kind !== 'work' && it.kind !== 'skill' && isOpsText(it.text) !== true)
+        : isolated;
+      picked = trimByChars(applyQuota(scoped, quota), quota.maxChars);
+      memBlock = renderBlock(picked, r.confidence, { tail: quota.tail }) || '';
+    }
+  } catch {
+    picked = [];
+    memBlock = '';
+  }
+
+  // 完全独立隔离角色（shareFacts: false）：除专属永久档/言行示范/带自己标签的节点外，
+  // 绝不把全局共享的叙事库、当前任务卡、跨会话 raw/ 摘录与醒来感知串进上下文。
+  const isolatedPersona = personaId !== DEFAULT_PERSONA_ID && persona?.shareFacts === false;
+
+  let narrativeBlock = '';
+  if (!isolatedPersona) {
+    try {
+      if (q && shouldRecallNarrative(q, picked.length)) {
+        const maxChars = Math.min(500, cfg.inject?.maxChars ?? DEFAULT_QUOTA.maxChars);
+        narrativeBlock = recallNarrative(root, q, { maxChars }).block || '';
+      }
+    } catch {
+      narrativeBlock = '';
+    }
+  }
+
+  let pinnedBlock = '';
+  try {
+    if (personaId === DEFAULT_PERSONA_ID) {
+      // 默认角色：逐字沿用原路径（含 FISHMEM_PINNED_FILE / memory.pinned / pinnedMaxChars 语义）
+      pinnedBlock = buildPinnedBlock(root, {
+        enabled: cfg.memory?.pinned !== false,
+        maxChars: cfg.memory?.pinnedMaxChars,
+        memText: memBlock,
+        turnMode: mode,
+      })?.text || '';
+    } else {
+      pinnedBlock = buildPersonaPinnedBlock(root, personaId, {
+        enabled: cfg.memory?.pinned !== false,
+        maxChars: cfg.memory?.pinnedMaxChars,
+        memText: memBlock,
+        turnMode: mode,
+      });
+    }
+  } catch {
+    pinnedBlock = '';
+  }
+
+  let exemplarBlock = '';
+  if (mode === 'chat') {
+    try {
+      // 默认角色**不传** personaId/rhythmHint，保证产出与改造前逐字一致（p1/p2 契约钉死了块头）。
+      const exOpts = { topK: 3, maxChars: 450, fallbackRecent: true };
+      if (personaId !== DEFAULT_PERSONA_ID) {
+        exOpts.personaId = personaId;
+        exOpts.rhythmHint = resolveVoiceHint(persona);
+      }
+      exemplarBlock = recallExemplars(root, q, exOpts)?.block || '';
+    } catch {
+      exemplarBlock = '';
+    }
+  }
+
+  const taskBlock = isolatedPersona ? '' : readTaskBlock(root, cfg);
+  let recentCrossBlock = '';
+  if (!isolatedPersona) {
+    try {
+      recentCrossBlock = recallRecentCrossSession(root, { currentSessionId: sid }).block || '';
+    } catch {
+      recentCrossBlock = '';
+    }
+  }
+  // 醒来感知（P5-3）：只做旁路信息，算不出来就当没有 —— 绝不挡住主流程。
+  // `opts.now` 必须透传：上层（测试、回放）注入固定时间才算得出「隔了多久」。
+  let wakeupBlock = '';
+  if (!isolatedPersona) {
+    try {
+      wakeupBlock = buildWakeupBlock(root, {
+        now: opts.now,
+        currentSessionId: sid,
+      }).text || '';
+    } catch {
+      wakeupBlock = '';
+    }
+  }
+  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, recentCrossBlock, narrativeBlock].filter(Boolean);
+  const text = parts.join('\n\n');
+
+  if (opts.recordUsegate && sid && picked.length) {
+    try {
+      const refId = markInjected(root, q, picked.map((it) => it.id));
+      if (refId) rememberLastInjection(sid, refId, picked);
+    } catch {
+      /* 旁路观测绝不挡住主流程 */
+    }
+  }
+
+  return {
+    injected: Boolean(text),
+    reason: text ? 'ok' : 'empty',
+    turnMode: mode,
+    turnWhy: modeInfo.why,
+    chars: [...text].length,
+    text,
+    personaId,
+    blocks: {
+      pinned: pinnedBlock,
+      wakeup: wakeupBlock,
+      exemplars: exemplarBlock,
+      task: taskBlock,
+      memory: memBlock,
+      recentCross: recentCrossBlock,
+      narrative: narrativeBlock,
+    },
+    picked: picked.map((it) => ({ id: it.id, kind: it.kind, score: Number(it.score ?? 0), text: it.text })),
+    confidence,
+  };
+}
+
+/** 调任意 OpenAI 兼容 Chat Completions 接口（支持注入自定义 fetchFn 便于单测 mock）。 */
+async function callOpenAiCompat(provider, messages, opts = {}) {
+  const fetchFn = opts.fetchFn || globalThis.fetch;
+  if (typeof fetchFn !== 'function') throw new Error('当前 Node 环境缺少 fetch');
+  const base = String(provider.baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!base) throw new Error('模型档案缺少 baseUrl');
+  const model = String(provider.model ?? '').trim();
+  if (!model) throw new Error('模型档案缺少 model');
+
+  const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+  const headers = { 'content-type': 'application/json' };
+  const key = String(provider.apiKey ?? '').trim();
+  if (key) headers.authorization = `Bearer ${key}`;
+  // 仅向本机网关（如 ModelHub 3738）附带工作区与会话上下文头，绝不向第三方云端外泄本地路径
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(base)) {
+    headers['x-modelhub-source'] = String(opts.source || 'fishmem-studio');
+    if (opts.workspace) headers['x-modelhub-workspace'] = encodeURIComponent(String(opts.workspace));
+    if (opts.sessionId) headers['x-modelhub-session'] = encodeURIComponent(String(opts.sessionId));
+  }
+
+  const body = {
+    model,
+    messages,
+    temperature: Number.isFinite(Number(opts.temperature))
+      ? Number(opts.temperature)
+      : (Number.isFinite(Number(provider.temperature)) ? Number(provider.temperature) : 0.7),
+    ...(Number.isFinite(Number(opts.maxTokens)) ? { max_tokens: Number(opts.maxTokens) } : {}),
+    stream: false,
+  };
+
+  const ctrl = new AbortController();
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 90_000;
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const resp = await fetchFn(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    const raw = await resp.text();
+    let json = null;
+    try { json = JSON.parse(raw); } catch { json = null; }
+    if (!resp.ok) {
+      const msg = json?.error?.message || json?.message || raw.slice(0, 240) || `HTTP ${resp.status}`;
+      throw new Error(`模型接口报错 (${resp.status})：${msg}`);
+    }
+    const choice = json?.choices?.[0];
+    const content = choice?.message?.content ?? choice?.text ?? '';
+    const reply = Array.isArray(content)
+      ? content.map((b) => (typeof b === 'string' ? b : b?.text ?? '')).join('')
+      : String(content ?? '');
+    return {
+      reply: reply.trim(),
+      usage: json?.usage ?? null,
+      model: json?.model ?? model,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 从一段会话消息里抽取长期事实，过质量闸 + 策略闸 + 四道闸（writeNode）。 */
+async function extractSessionMemories(root, sess, provider, opts = {}) {
+  if (!collectAllowed(root, sess.id)) {
+    return {
+      ok: false,
+      error: `会话 ${sess.id} 的「采集」开关已关闭，不允许录入数据。请先开启采集开关。`,
+    };
+  }
+  // 角色（P4-3）：称呼取会话绑定的角色画像，缺省就是中性的「用户 / 助手」。
+  const personaId = normalizePersonaId(opts.personaId ?? sess?.personaId) || DEFAULT_PERSONA_ID;
+  const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
+  const userTitle = String(persona?.userTitle ?? '').trim() || '用户';
+  const assistantTitle = String(persona?.assistantTitle ?? '').trim() || '助手';
+  const msgs = (sess.messages || [])
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && String(m.content || '').trim())
+    .slice(-40)
+    .map((m) => ({
+      speaker: m.role === 'user' ? userTitle : assistantTitle,
+      text: String(m.content),
+    }));
+  if (msgs.length < 2) {
+    return { ok: false, error: '当前对话至少需要 1 轮问答才能抽取记忆。' };
+  }
+
+  const prompt = buildMemoryExtractionPrompt(msgs, { userTitle, assistantTitle });
+  const res = await callOpenAiCompat(
+    provider,
+    [{ role: 'user', content: prompt }],
+    { temperature: 0.1, maxTokens: 1200, fetchFn: opts.fetchFn },
+  );
+  const parsed = parseMemoryExtraction(res.reply);
+  const { accepted, rejected } = validateCandidates(parsed, { maxItems: 24 });
+
+  const cfg = readCfg(root);
+  const written = [];
+  const refused = [];
+  // 非默认角色的会话里抽出来的记忆挂上 `persona:<id>`，否则下次它自己读不回来。
+  const personaTag = personaId === DEFAULT_PERSONA_ID ? '' : personaTagOf(personaId);
+  for (const c of accepted) {
+    const v = classify(c);
+    if (v.verdict !== VERDICT.ALLOW) {
+      refused.push({ text: String(c.text ?? '').slice(0, 50), reason: `policy-${v.verdict}(${v.why})` });
+      continue;
+    }
+    const rawTags = Array.isArray(c.tags)
+      ? c.tags
+      : typeof c.tags === 'string' && c.tags.trim()
+        ? c.tags.split(/[,，\s]+/)
+        : [];
+    const tags = rawTags.map((t) => String(t).trim()).filter(Boolean);
+    if (personaTag && !tags.includes(personaTag)) tags.push(personaTag);
+    const w = writeNode(
+      root,
+      { text: c.text, kind: c.kind ?? 'work', tags, source: `studio:${sess.id}` },
+      { guard: cfg.guard },
+    );
+    if (w.ok) written.push({ id: w.id, kind: w.item?.kind ?? c.kind, text: w.item?.text ?? c.text });
+    else refused.push({ text: String(c.text ?? '').slice(0, 50), reason: String(w.reason ?? 'rejected') });
+  }
+
+  return {
+    ok: true,
+    parsed: parsed.length,
+    accepted: accepted.length,
+    rejected: rejected.length,
+    written,
+    refused,
+    usage: res.usage,
+  };
+}
+
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolveBody, rejectBody) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) {
+        rejectBody(new Error('请求体过大'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      if (!text) return resolveBody({});
+      try {
+        resolveBody(JSON.parse(text));
+      } catch {
+        rejectBody(new Error('请求体不是合法 JSON'));
+      }
+    });
+    req.on('error', rejectBody);
+  });
+}
+
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(body);
+}
+
+function sendHtml(res, html) {
+  res.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(html);
+}
+
+/* ─────────────────────────── 记忆体检（P5-4） ─────────────────────────── */
+
+/**
+ * 体检报告。**一把尺子原则**：索引 / 孤儿 source / 重复 id / 坏行直接借
+ * `baseline.healthOf`（那也是 `mem doctor` 与闸三用的同一套 check 函数），
+ * 只在它上面补两件它**故意不数**的事：锁残留与任务卡。
+ *
+ * `healthOf` 不数锁和任务卡是有道理的（见 src/baseline.mjs 的注释：锁会被观测时机
+ * 干扰、任务卡 mtime 自己会过期，都会让闸三随机亮灯）。但工作台面板要的是
+ * 「人现在该不该动手」，这两项恰恰是人最该看见的，所以在这里补回来 ——
+ * 补的是**报告**，不是基线口径。
+ *
+ * 返回体形状是前端契约的一部分（`ui/index.html` 按它渲染），字段只增不改。
+ */
+function buildHealth(root) {
+  const cfg = readCfg(root);
+  const checks = [];
+
+  try {
+    checks.push(checkLock(staleReport(join(root, 'nodes'), { staleMs: cfg.lock?.staleMs })));
+  } catch (e) {
+    checks.push({ name: 'lock', status: 'warn', detail: `锁状态读不出来：${e?.message ?? e}` });
+  }
+
+  const h = healthOf(root);
+  for (const r of h?.results ?? []) checks.push(r);
+  if (!h?.ok) checks.push({ name: 'baseline', status: 'fail', detail: `体检跑不完：${h?.error ?? '未知原因'}` });
+
+  // 任务卡：存在性与过期分开报（过期只是提醒，不阻断）
+  const taskPath = join(root, 'work', 'current-task.md');
+  let taskExists = false;
+  let taskMtime = null;
+  try {
+    taskMtime = statSync(taskPath).mtimeMs;
+    taskExists = true;
+  } catch {
+    taskExists = false;
+  }
+  const now = Date.now();
+  checks.push(
+    checkTask(
+      taskExists,
+      taskMtime,
+      now,
+      cfg.task?.staleHours,
+      taskExists ? taskStale(taskMtime, now, cfg.task?.staleHours) : false,
+    ),
+  );
+
+  let items = [];
+  let live = [];
+  try {
+    const lib = loadLibrary(root);
+    items = Array.isArray(lib?.items) ? lib.items : [];
+    // loadLibrary 已经把 dead 过滤好了，别再自己按 dead 判一遍（两处口径会分叉）
+    live = Array.isArray(lib?.live) ? lib.live : items.filter((it) => !it?.dead);
+  } catch {
+    items = [];
+    live = [];
+  }
+  const byKind = {};
+  for (const it of live) {
+    const k = String(it?.kind ?? 'work');
+    byKind[k] = (byKind[k] ?? 0) + 1;
+  }
+
+  // 使用闸：注入过什么、被引用过什么、哪些一次都没被想起过
+  let usegate = {};
+  try {
+    usegate = summarizeUsegate(root) ?? {};
+  } catch (e) {
+    usegate = { error: e?.message ?? String(e) };
+  }
+
+  // 整理日报：只取条数与分类计数给面板用，明细留在 review/ 里不往这儿搬
+  let digest = { total: 0, counts: {} };
+  try {
+    const d = buildDigest(root, { now: new Date() });
+    const list = Array.isArray(d?.items) ? d.items : [];
+    const counts = {};
+    for (const it of list) {
+      const t = String(it?.type ?? 'other');
+      counts[t] = (counts[t] ?? 0) + 1;
+    }
+    digest = { total: list.length, counts, date: d?.date ?? null, auto: d?.stats?.auto ?? 0, review: d?.stats?.review ?? 0 };
+  } catch (e) {
+    digest = { total: 0, counts: {}, error: e?.message ?? String(e) };
+  }
+
+  let snapshots = [];
+  try {
+    snapshots = listSnapshots(root).map(publicSnapshot);
+  } catch {
+    snapshots = [];
+  }
+
+  const fails = checks.filter((c) => c.status === 'fail').length;
+  const warns = checks.filter((c) => c.status === 'warn').length;
+
+  return {
+    // 只有出现 fail 才算不 ok；warn 是"该看看"，不是"坏了"
+    ok: fails === 0,
+    stats: {
+      total: items.length,
+      alive: live.length,
+      dead: Math.max(0, items.length - live.length),
+      byKind,
+    },
+    checks: checks.map((c) => ({
+      name: String(c?.name ?? '?'),
+      level: String(c?.status ?? 'ok'),
+      detail: String(c?.detail ?? ''),
+    })),
+    summary: { total: checks.length, fails, warns },
+    usegate,
+    digest,
+    snapshots,
+    at: new Date(now).toISOString(),
+  };
+}
+
+/** 快照 → 前端用的扁平面孔。`why` 是 MANIFEST 里唯一留下来的"人话"字段（来自 suffix）。 */
+function publicSnapshot(s) {
+  const sum = snapshotSummary(s);
+  return {
+    name: sum.name,
+    at: sum.at,
+    why: sum.why,
+    suffix: s?.suffix ?? null,
+    bytes: sum.bytes,
+    sizeText: fmtBytes(sum.bytes),
+    nodes: sum.nodes,
+    dead: sum.dead,
+    top1: sum.top1,
+    ...(s?.error ? { error: String(s.error) } : {}),
+  };
+}
+
+/**
+ * 用户写的备注 → 合法的快照名后缀。
+ *
+ * 为什么不能原样用 `note` 当 suffix：快照目录名有形状约束
+ * （`YYYYMMDD-HHMMSS(-suffix)`，`suffix` 只认 `[a-z0-9-]`），而中文备注一进去
+ * 名字就不合法 —— `listSnapshots` 会**跳过**那个目录，于是"我明明打过一份"变成查无此事，
+ * 连回滚都找不到它。所以只放行能被形状接受的字符，其余一律退化成不带后缀。
+ */
+function noteSuffix(note) {
+  const s = String(note ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24)
+    .replace(/-+$/, '');
+  return s || null;
+}
+
+/**
+ * 创建独立本地工作台 HTTP 服务。
+ *
+ * @param {{root: string, host?: string, port?: number, fetchFn?: Function}} opts
+ */
+export function createStudioServer(opts = {}) {
+  const root = resolve(String(opts.root || join(HERE, '..', 'memory')));
+  const host = String(opts.host || '127.0.0.1');
+  const port = Number.isInteger(opts.port) ? opts.port : 3737;
+  // 生产环境不传 opts.fetchFn 时必须回退到 globalThis.fetch，否则 sync-modelhub 会报 fetchFn is not a function
+  const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
+  const overrideWatchDirs = Array.isArray(opts.watchDirs) ? opts.watchDirs : null;
+  const enableBgSync = opts.autoSync !== false;
+  const startedAt = Date.now();
+  let lastSyncSummary = null;
+  let syncTimer = null;
+
+  function activeWatchDirs() {
+    if (overrideWatchDirs) return overrideWatchDirs;
+    return readSyncConfig(root).watchDirs;
+  }
+
+  function runSyncNow() {
+    try {
+      lastSyncSummary = syncWatchedSessions(root, { watchDirs: activeWatchDirs() });
+    } catch { /* 后台同步旁路永不抛 */ }
+    return lastSyncSummary;
+  }
+
+  function scheduleAutoSync() {
+    if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+    if (!enableBgSync) return;
+    const sc = readSyncConfig(root);
+    if (!sc.autoSync) return;
+    const ms = Math.max(15, sc.intervalSec) * 1000;
+    syncTimer = setInterval(() => { runSyncNow(); }, ms);
+    if (typeof syncTimer.unref === 'function') syncTimer.unref();
+  }
+
+  function buildState() {
+    const defaults = getFlagDefaults(root);
+    const providers = loadProviders(root).map(publicProvider);
+    const studioSessions = loadStudioSessions(root);
+    const studioIdSet = new Set(studioSessions.map((s) => s.id));
+    const sessions = studioSessions.map((s) => {
+      const f = readSession(root, s.id);
+      return {
+        id: s.id,
+        title: s.title || '新对话',
+        providerId: s.providerId || providers[0]?.id || '',
+        personaId: normalizePersonaId(s.personaId) || DEFAULT_PERSONA_ID,
+        createdAt: s.createdAt,
+        updatedAt: s.updatedAt,
+        messageCount: Array.isArray(s.messages) ? s.messages.length : 0,
+        collect: f.collect,
+        inject: f.inject,
+        flagsKnown: f.known,
+      };
+    });
+
+    // 合并自动发现的本机外部会话（DSH / JSONL）与 session-flags.json 里登记过的会话
+    const discovered = discoverExternalSessions(root, { watchDirs: activeWatchDirs(), limit: 40 });
+    const extMap = new Map();
+    for (const d of discovered) {
+      if (studioIdSet.has(d.sessionId)) continue;
+      extMap.set(d.sessionId, d);
+    }
+    for (const r of listFlagSessions(root)) {
+      if (studioIdSet.has(r.sessionId) || extMap.has(r.sessionId)) continue;
+      extMap.set(r.sessionId, {
+        sessionId: r.sessionId,
+        source: 'flags',
+        workspace: '',
+        filePath: '',
+        title: r.sessionId,
+        preview: '',
+        messageCount: 0,
+        collect: r.collect,
+        inject: r.inject,
+        updatedAt: r.updatedAt,
+        flagsKnown: true,
+      });
+    }
+    const externalSessions = [...extMap.values()].sort((a, b) =>
+      String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')),
+    );
+
+    const syncConfig = {
+      ...readSyncConfig(root),
+      defaultDirs: defaultWatchDirs(),
+    };
+    let ledger = null;
+    try { ledger = buildLedger(root); } catch { ledger = null; }
+    let pinned = null;
+    try { pinned = pinnedInfo(root); } catch { pinned = null; }
+    // 角色（P4-5）：列表带上各角色永久档正文（截到 STATE_PINNED_CAP），供界面直接编辑。
+    let personas = [];
+    try { personas = publicPersonas(root); } catch { personas = []; }
+    return {
+      ok: true,
+      root,
+      flagsFile: flagsPath(root),
+      defaults,
+      providers,
+      sessions,
+      externalSessions,
+      syncConfig,
+      lastSync: lastSyncSummary,
+      ledger,
+      pinned,
+      personas,
+      voicePresets: VOICE_PRESETS,
+    };
+  }
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${host}`);
+      const pathname = url.pathname;
+      const method = (req.method || 'GET').toUpperCase();
+
+      // 首页 UI
+      if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
+        if (!existsSync(UI_HTML_PATH)) {
+          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end(`未找到前端页面：${UI_HTML_PATH}`);
+          return;
+        }
+        sendHtml(res, readFileSync(UI_HTML_PATH, 'utf8'));
+        return;
+      }
+
+      // 轻量探活接口（用于静默后台确保运行器毫秒级探活，避免与下方记忆库体检 /api/health 冲突）
+      if (method === 'GET' && pathname === '/api/ping') {
+        const addr = server.address();
+        const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+        sendJson(res, 200, {
+          ok: true,
+          service: 'fishmem-studio',
+          host,
+          port: actualPort,
+          url: `http://${host}:${actualPort}`,
+          uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+          root,
+        });
+        return;
+      }
+
+      // 整体状态快照
+      if (method === 'GET' && pathname === '/api/state') {
+        sendJson(res, 200, buildState());
+        return;
+      }
+
+      // 修改新会话默认开关策略（持久化到 config.json）
+      if (method === 'POST' && pathname === '/api/defaults') {
+        const body = await readJsonBody(req);
+        const cur = readCfg(root);
+        const nextUser = existsSync(join(root, 'config.json'))
+          ? safeReadJson(join(root, 'config.json'), {})
+          : {};
+        nextUser.sessionFlags = {
+          defaultCollect: typeof body.defaultCollect === 'boolean'
+            ? body.defaultCollect
+            : cur.sessionFlags.defaultCollect,
+          defaultInject: typeof body.defaultInject === 'boolean'
+            ? body.defaultInject
+            : cur.sessionFlags.defaultInject,
+        };
+        const merged = mergeConfig(nextUser);
+        mkdirSync(root, { recursive: true });
+        writeFileSync(join(root, 'config.json'), serializeConfig(nextUser), 'utf8');
+        sendJson(res, 200, {
+          ok: true,
+          defaults: {
+            collect: merged.sessionFlags.defaultCollect,
+            inject: merged.sessionFlags.defaultInject,
+          },
+        });
+        return;
+      }
+
+      // 模型档案管理
+      if (method === 'GET' && pathname === '/api/providers') {
+        sendJson(res, 200, { ok: true, providers: loadProviders(root).map(publicProvider) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/providers') {
+        const body = await readJsonBody(req);
+        const list = loadProviders(root);
+        const id = String(body.id || `prov-${randomUUID().slice(0, 8)}`).trim();
+        const idx = list.findIndex((p) => p.id === id);
+        const prev = idx >= 0 ? list[idx] : {};
+        const item = {
+          id,
+          name: String(body.name || prev.name || '未命名模型').trim(),
+          baseUrl: String(body.baseUrl ?? prev.baseUrl ?? '').trim(),
+          model: String(body.model ?? prev.model ?? '').trim(),
+          // 留空保留旧 Key；显式传 "__CLEAR__" 才清空
+          apiKey: body.apiKey === '__CLEAR__'
+            ? ''
+            : (typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : String(prev.apiKey ?? '')),
+          temperature: Number.isFinite(Number(body.temperature)) ? Number(body.temperature) : (prev.temperature ?? 0.7),
+          systemPrompt: typeof body.systemPrompt === 'string' ? body.systemPrompt : String(prev.systemPrompt ?? ''),
+        };
+        if (!item.baseUrl || !item.model) {
+          sendJson(res, 400, { ok: false, error: 'baseUrl 和 model 必填' });
+          return;
+        }
+        if (idx >= 0) list[idx] = item;
+        else list.push(item);
+        saveProviders(root, list);
+        sendJson(res, 200, { ok: true, provider: publicProvider(item), providers: list.map(publicProvider) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/providers/sync-modelhub') {
+        const body = await readJsonBody(req);
+        const hubBase = String(body.hubUrl || 'http://127.0.0.1:3738').trim().replace(/\/+$/, '');
+        if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(hubBase)) {
+          sendJson(res, 400, { ok: false, error: '仅允许对接本机 ModelHub 地址（如 http://127.0.0.1:3738）' });
+          return;
+        }
+        let catData = null;
+        try {
+          const r = await fetchFn(`${hubBase}/api/catalog`, { signal: AbortSignal.timeout(4000) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          catData = await r.json();
+        } catch (err) {
+          sendJson(res, 502, {
+            ok: false,
+            error: `未能连接本地 ModelHub（${hubBase}）：${err?.message || err}。请先启动桌面「ModelHub 网关」快捷方式。`,
+          });
+          return;
+        }
+        const aliases = Array.isArray(catData?.aliases)
+          ? catData.aliases.filter((a) => a && a.enabled !== false && a.id)
+          : [];
+        const gatewayUrl = String(catData?.gatewayUrl || `${hubBase}/v1`);
+        const list = loadProviders(root);
+        const synced = [];
+        const targetAliases = aliases.length
+          ? aliases
+          : [{ id: 'chat-fast', name: '日常快聊' }];
+        for (const a of targetAliases) {
+          const id = `modelhub-${a.id}`;
+          const idx = list.findIndex((p) => p.id === id);
+          const prev = idx >= 0 ? list[idx] : {};
+          const item = {
+            id,
+            name: `ModelHub · ${a.name || a.id}`,
+            baseUrl: gatewayUrl,
+            model: a.id,
+            apiKey: 'mh-fishmem-studio',
+            temperature: prev.temperature ?? 0.7,
+            systemPrompt: prev.systemPrompt ?? '',
+          };
+          if (idx >= 0) list[idx] = item;
+          else list.unshift(item);
+          synced.push(item.id);
+        }
+        saveProviders(root, list);
+        sendJson(res, 200, {
+          ok: true,
+          hubUrl: hubBase,
+          gatewayUrl,
+          synced,
+          providers: list.map(publicProvider),
+        });
+        return;
+      }
+      const provDelMatch = pathname.match(/^\/api\/providers\/([^/]+)$/);
+      if (method === 'DELETE' && provDelMatch) {
+        const id = decodeURIComponent(provDelMatch[1]);
+        const list = loadProviders(root).filter((p) => p.id !== id);
+        saveProviders(root, list);
+        sendJson(res, 200, { ok: true, providers: list.map(publicProvider) });
+        return;
+      }
+      const provTestMatch = pathname.match(/^\/api\/providers\/([^/]+)\/test$/);
+      if (method === 'POST' && provTestMatch) {
+        const id = decodeURIComponent(provTestMatch[1]);
+        const prov = loadProviders(root).find((p) => p.id === id);
+        if (!prov) return sendJson(res, 404, { ok: false, error: '找不到该模型档案' });
+        const t0 = Date.now();
+        const r = await callOpenAiCompat(
+          prov,
+          [{ role: 'user', content: '只回复两个字：连通' }],
+          { maxTokens: 16, temperature: 0, timeoutMs: 25_000, fetchFn },
+        );
+        sendJson(res, 200, { ok: true, reply: r.reply, model: r.model, durMs: Date.now() - t0 });
+        return;
+      }
+
+      // 会话级【采集 / 注入】开关（支持任意会话：Studio / DSH / MCP）
+      if (method === 'POST' && pathname === '/api/flags') {
+        const body = await readJsonBody(req);
+        const sid = normalizeSessionId(body.sessionId);
+        if (!sid) return sendJson(res, 400, { ok: false, error: '缺少有效的 sessionId' });
+        const out = setSession(root, sid, {
+          ...(typeof body.collect === 'boolean' ? { collect: body.collect } : {}),
+          ...(typeof body.inject === 'boolean' ? { inject: body.inject } : {}),
+        });
+        if (!out.ok) return sendJson(res, 400, out);
+        sendJson(res, 200, { ok: true, sessionId: sid, ...out.state });
+        return;
+      }
+      const flagDelMatch = pathname.match(/^\/api\/flags\/([^/]+)$/);
+      if (method === 'DELETE' && flagDelMatch) {
+        const sid = decodeURIComponent(flagDelMatch[1]);
+        const out = clearSession(root, sid);
+        if (!out.ok) return sendJson(res, 400, out);
+        sendJson(res, 200, { ok: true, sessionId: sid, ...out.state });
+        return;
+      }
+
+      // 创建新对话
+      if (method === 'POST' && pathname === '/api/sessions') {
+        const body = await readJsonBody(req);
+        const providers = loadProviders(root);
+        const id = normalizeSessionId(body.id) || `studio-${randomUUID().slice(0, 12)}`;
+        const now = localIsoNow();
+        const sess = {
+          id,
+          title: String(body.title || '新对话').trim().slice(0, 60),
+          providerId: String(body.providerId || providers[0]?.id || ''),
+          personaId: normalizePersonaId(body.personaId) || DEFAULT_PERSONA_ID,
+          createdAt: now,
+          updatedAt: now,
+          messages: [],
+        };
+        saveStudioSession(root, sess);
+        if (typeof body.collect === 'boolean' || typeof body.inject === 'boolean') {
+          setSession(root, id, {
+            ...(typeof body.collect === 'boolean' ? { collect: body.collect } : {}),
+            ...(typeof body.inject === 'boolean' ? { inject: body.inject } : {}),
+          });
+        }
+        const f = readSession(root, id);
+        sendJson(res, 200, { ok: true, session: { ...sess, collect: f.collect, inject: f.inject, flagsKnown: f.known } });
+        return;
+      }
+
+      // 单个会话：读 / 改 / 删 / 发消息 / 抽取
+      const sessMatch = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(chat|extract))?$/);
+      if (sessMatch) {
+        const sid = decodeURIComponent(sessMatch[1]);
+        const sub = sessMatch[2] || '';
+
+        if (!sub && method === 'GET') {
+          const sess = readStudioSession(root, sid);
+          if (!sess) return sendJson(res, 404, { ok: false, error: '会话不存在' });
+          const f = readSession(root, sid);
+          sendJson(res, 200, { ok: true, session: { ...sess, collect: f.collect, inject: f.inject, flagsKnown: f.known } });
+          return;
+        }
+        if (!sub && method === 'PATCH') {
+          const sess = readStudioSession(root, sid);
+          if (!sess) return sendJson(res, 404, { ok: false, error: '会话不存在' });
+          const body = await readJsonBody(req);
+          if (typeof body.title === 'string' && body.title.trim()) sess.title = body.title.trim().slice(0, 60);
+          if (typeof body.providerId === 'string' && body.providerId.trim()) sess.providerId = body.providerId.trim();
+          const pidNext = normalizePersonaId(body.personaId);
+          if (pidNext) sess.personaId = pidNext;
+          sess.updatedAt = localIsoNow();
+          saveStudioSession(root, sess);
+          const f = readSession(root, sid);
+          sendJson(res, 200, { ok: true, session: { ...sess, collect: f.collect, inject: f.inject, flagsKnown: f.known } });
+          return;
+        }
+        if (!sub && method === 'DELETE') {
+          const fp = sessionFile(root, sid);
+          if (fp && existsSync(fp)) unlinkSync(fp);
+          clearSession(root, sid);
+          sendJson(res, 200, { ok: true, deleted: sid });
+          return;
+        }
+
+        // 发一轮消息：按会话开关分别执行【注入】与【采集】
+        if (sub === 'chat' && method === 'POST') {
+          const sess = readStudioSession(root, sid);
+          if (!sess) return sendJson(res, 404, { ok: false, error: '会话不存在' });
+          const body = await readJsonBody(req);
+          const userText = String(body.text ?? '').trim();
+          if (!userText) return sendJson(res, 400, { ok: false, error: '消息不能为空' });
+
+          const providers = loadProviders(root);
+          const pid = String(body.providerId || sess.providerId || providers[0]?.id || '');
+          const prov = providers.find((p) => p.id === pid);
+          if (!prov) return sendJson(res, 400, { ok: false, error: '请先在左侧/顶栏配置一个可用的模型接口' });
+          sess.providerId = prov.id;
+
+          // ① 【注入】提取数据（受 session-flags.inject 控制）
+          const personaId = normalizePersonaId(body.personaId) || normalizePersonaId(sess.personaId) || DEFAULT_PERSONA_ID;
+          const injection = assembleContext(root, userText, {
+            sessionId: sid,
+            turnMode: body.turnMode || 'auto',
+            recordUsegate: true,
+            personaId,
+          });
+
+          // ② 【采集】原文落盘 · 用户侧（受 session-flags.collect 控制）
+          const canCollect = collectAllowed(root, sid);
+          let rawUserOk = false;
+          if (canCollect) {
+            const r = appendRawTurn(root, { sessionId: sid, role: 'user', text: userText, source: 'studio' });
+            rawUserOk = Boolean(r?.ok);
+          }
+
+          // 组装发给大模型的 messages
+          const sysParts = [];
+          if (prov.systemPrompt && prov.systemPrompt.trim()) sysParts.push(prov.systemPrompt.trim());
+          // 角色卡（P4-3）：仅非默认角色、且本轮确实在注入时加一段——默认角色维持原样（p3 契约钉死 sys2 === ''）。
+          // 永久档已经随 injection.text 注入过时不再重复一遍，只补角色名与口吻。
+          const personaSeg = injection.injected && injection.text
+            ? buildPersonaSegment(root, personaId, { includePinned: !injection.blocks?.pinned })
+            : '';
+          if (personaSeg) sysParts.push(personaSeg);
+          if (injection.injected && injection.text) {
+            sysParts.push(
+              `${injection.text}\n\n（以上来自你的本地记忆核 fishmem，请自然融入对话，不要背诵或解释记忆块本身。）`,
+            );
+          }
+          const history = (sess.messages || []).slice(-20).map((m) => ({
+            role: m.role,
+            content: m.content,
+          }));
+          const apiMessages = [
+            ...(sysParts.length ? [{ role: 'system', content: sysParts.join('\n\n') }] : []),
+            ...history,
+            { role: 'user', content: userText },
+          ];
+
+          const t0 = Date.now();
+          const llmRes = await callOpenAiCompat(prov, apiMessages, {
+            fetchFn,
+            source: 'fishmem-studio',
+            workspace: root,
+            sessionId: sid,
+          });
+          const durMs = Date.now() - t0;
+
+          // ③ 【采集】原文落盘 · 助手侧（受 session-flags.collect 控制）
+          let rawAsstOk = false;
+          if (canCollect && llmRes.reply) {
+            const r = appendRawTurn(root, { sessionId: sid, role: 'assistant', text: llmRes.reply, source: 'studio' });
+            rawAsstOk = Boolean(r?.ok);
+          }
+
+          // ④ 注入归因（旁路观测，只归因注入过的条目）
+          let referencedIds = [];
+          if (injection.injected && llmRes.reply) {
+            try {
+              const last = consumeLastInjection(sid);
+              if (last) {
+                referencedIds = detectReferencedIds(llmRes.reply, last.items || []);
+                if (referencedIds.length) markReferenced(root, last.refId, referencedIds);
+              }
+            } catch { /* ignore */ }
+          }
+
+          const now = localIsoNow();
+          if (sess.messages.length === 0 && (!sess.title || sess.title === '新对话')) {
+            sess.title = [...userText].slice(0, 18).join('');
+          }
+          sess.messages.push({ role: 'user', content: userText, at: now });
+          const asstMsg = {
+            role: 'assistant',
+            content: llmRes.reply,
+            at: localIsoNow(),
+            meta: {
+              providerId: prov.id,
+              model: llmRes.model,
+              durMs,
+              usage: llmRes.usage,
+              injected: injection.injected,
+              injectReason: injection.reason,
+              turnMode: injection.turnMode,
+              injectChars: injection.chars,
+              pickedIds: injection.picked.map((x) => x.id),
+              collectedRaw: rawUserOk || rawAsstOk,
+              referencedIds,
+            },
+          };
+          sess.messages.push(asstMsg);
+          sess.updatedAt = asstMsg.at;
+          saveStudioSession(root, sess);
+
+          sendJson(res, 200, {
+            ok: true,
+            reply: llmRes.reply,
+            message: asstMsg,
+            injection,
+            collected: { allowed: canCollect, rawUserOk, rawAsstOk },
+            referencedIds,
+            sessionTitle: sess.title,
+          });
+          return;
+        }
+
+        // 手动触发从当前会话抽取记忆
+        if (sub === 'extract' && method === 'POST') {
+          const sess = readStudioSession(root, sid);
+          if (!sess) return sendJson(res, 404, { ok: false, error: '会话不存在' });
+          const body = await readJsonBody(req);
+          const providers = loadProviders(root);
+          const pid = String(body.providerId || sess.providerId || providers[0]?.id || '');
+          const prov = providers.find((p) => p.id === pid);
+          if (!prov) return sendJson(res, 400, { ok: false, error: '找不到可用模型档案' });
+          const out = await extractSessionMemories(root, sess, prov, {
+            fetchFn,
+            personaId: normalizePersonaId(body.personaId) || normalizePersonaId(sess.personaId) || DEFAULT_PERSONA_ID,
+          });
+          sendJson(res, out.ok ? 200 : 400, out);
+          return;
+        }
+      }
+
+      // 实时预览记忆核注入块（不调模型，纯本地零成本）
+      if (method === 'POST' && pathname === '/api/memory/preview') {
+        const body = await readJsonBody(req);
+        const sidPrev = normalizeSessionId(body.sessionId);
+        const sessPrev = sidPrev ? readStudioSession(root, sidPrev) : null;
+        const out = assembleContext(root, String(body.query || ''), {
+          sessionId: body.sessionId,
+          turnMode: body.turnMode || 'auto',
+          recordUsegate: false,
+          personaId: normalizePersonaId(body.personaId) || normalizePersonaId(sessPrev?.personaId) || DEFAULT_PERSONA_ID,
+        });
+        sendJson(res, 200, { ok: true, ...out });
+        return;
+      }
+
+      // 手动记一条记忆（传入 sessionId 时受采集开关控制）
+      if (method === 'POST' && pathname === '/api/memory/remember') {
+        const body = await readJsonBody(req);
+        const sid = normalizeSessionId(body.sessionId);
+        if (sid && !collectAllowed(root, sid)) {
+          return sendJson(res, 403, { ok: false, error: `会话 ${sid} 的「采集」开关已关闭，不录入数据。请先打开采集开关。` });
+        }
+        const text = String(body.text ?? '').trim();
+        if (!text) return sendJson(res, 400, { ok: false, error: '正文不能为空' });
+        const kind = KINDS.includes(body.kind) ? body.kind : 'work';
+        const tags = Array.isArray(body.tags)
+          ? body.tags.map((t) => String(t).trim()).filter(Boolean)
+          : String(body.tags ?? '').split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean);
+        // 角色（P4-3）：显式 personaId 或该会话绑定的角色，非默认一律补 `persona:<id>` 标签。
+        const sidPersona = sid ? normalizePersonaId(readStudioSession(root, sid)?.personaId) : '';
+        const pid = normalizePersonaId(body.personaId) || sidPersona || DEFAULT_PERSONA_ID;
+        if (pid !== DEFAULT_PERSONA_ID) {
+          const tag = personaTagOf(pid);
+          if (!tags.includes(tag)) tags.push(tag);
+        }
+        const cfg = readCfg(root);
+        const w = writeNode(root, { text, kind, tags, source: sid ? `studio:manual:${sid}` : 'studio:manual' }, { guard: cfg.guard });
+        if (!w.ok) return sendJson(res, 400, { ok: false, reason: w.reason, error: `未写入（${w.reason}）`, nearest: w.nearest });
+        sendJson(res, 200, { ok: true, id: w.id, item: w.item, warn: w.warn || null });
+        return;
+      }
+
+      // 言行示范锚点
+      if (method === 'GET' && pathname === '/api/exemplars') {
+        const pidQ = normalizePersonaId(url.searchParams.get('personaId')) || DEFAULT_PERSONA_ID;
+        sendJson(res, 200, { ok: true, personaId: pidQ, items: listExemplars(root, { personaId: pidQ }) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/exemplars') {
+        const body = await readJsonBody(req);
+        const scene = String(body.scene ?? '').trim();
+        const user = String(body.user ?? '').trim();
+        const reply = String(body.reply ?? '').trim();
+        if (!scene || !user || !reply) return sendJson(res, 400, { ok: false, error: 'scene / user / reply 必填' });
+        const tags = Array.isArray(body.tags) ? body.tags : ['studio'];
+        const pidEx = normalizePersonaId(body.personaId) || DEFAULT_PERSONA_ID;
+        const added = appendExemplar(root, { scene, user, reply, tags }, { personaId: pidEx });
+        sendJson(res, 200, {
+          ok: true,
+          personaId: pidEx,
+          item: added,
+          items: listExemplars(root, { personaId: pidEx }),
+        });
+        return;
+      }
+
+      // 实时账本
+      if (method === 'GET' && pathname === '/api/ledger') {
+        sendJson(res, 200, { ok: true, ledger: buildLedger(root), pinned: pinnedInfo(root) });
+        return;
+      }
+
+      // 外部会话自动发现、增量同步与跨会话设置
+      if (method === 'GET' && pathname === '/api/sync/config') {
+        sendJson(res, 200, { ok: true, syncConfig: readSyncConfig(root), lastSync: lastSyncSummary });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/sync/config') {
+        const body = await readJsonBody(req);
+        const next = writeSyncConfig(root, body);
+        scheduleAutoSync();
+        sendJson(res, 200, { ok: true, syncConfig: next });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/sync/run') {
+        const summary = runSyncNow();
+        sendJson(res, 200, { ok: true, summary });
+        return;
+      }
+
+      // 预览或抽取任意已发现的外部会话（DSH / JSONL，找不到源文件时兜底读 memory/raw/）
+      const extMatch = pathname.match(/^\/api\/external-sessions\/([^/]+)\/(messages|extract)$/);
+      if (extMatch) {
+        const sid = decodeURIComponent(extMatch[1]);
+        const sub = extMatch[2];
+        const discovered = discoverExternalSessions(root, { watchDirs: activeWatchDirs(), limit: 200 });
+        const hit = discovered.find((x) => x.sessionId === sid);
+        const rawFallback = (!hit || !hit.filePath) ? readRawSessionMessages(root, sid, { limit: 120 }) : null;
+        const hasSource = Boolean(hit?.filePath) || Boolean(rawFallback?.messages?.length);
+
+        if (sub === 'messages' && method === 'GET') {
+          const f = readSession(root, sid);
+          if (hit?.filePath) {
+            const parsed = readExternalSessionMessages(hit.filePath, { limit: 120 });
+            sendJson(res, 200, {
+              ok: true,
+              session: {
+                ...hit,
+                collect: f.collect,
+                inject: f.inject,
+                messages: parsed.messages.map((m) => ({ role: m.role, content: m.text, at: m.ts })),
+              },
+            });
+            return;
+          }
+          if (rawFallback?.messages?.length) {
+            sendJson(res, 200, {
+              ok: true,
+              session: {
+                sessionId: sid,
+                source: 'raw',
+                workspace: 'memory/raw 原文归档',
+                title: sid,
+                collect: f.collect,
+                inject: f.inject,
+                messages: rawFallback.messages.map((m) => ({ role: m.role, content: m.text, at: m.ts })),
+              },
+            });
+            return;
+          }
+          return sendJson(res, 404, {
+            ok: false,
+            error: '未在监控目录或 memory/raw 中找到该会话的对话记录。请确认监控目录包含本机 ~/.dsh/sessions。',
+          });
+        }
+        if (sub === 'extract' && method === 'POST') {
+          if (!hasSource) {
+            return sendJson(res, 404, { ok: false, error: '未找到该外部会话的对话内容，无法抽取' });
+          }
+          const body = await readJsonBody(req);
+          const providers = loadProviders(root);
+          const pid = String(body.providerId || providers[0]?.id || '');
+          const prov = providers.find((p) => p.id === pid);
+          if (!prov) return sendJson(res, 400, { ok: false, error: '请先配置一个可用模型档案用于抽取' });
+          const msgs = hit?.filePath
+            ? readExternalSessionMessages(hit.filePath, { limit: 80 }).messages
+            : rawFallback.messages.slice(-80);
+          const pseudoSess = {
+            id: sid,
+            messages: msgs.map((m) => ({ role: m.role, content: m.text })),
+          };
+          const out = await extractSessionMemories(root, pseudoSess, prov, { fetchFn });
+          sendJson(res, out.ok ? 200 : 400, out);
+          return;
+        }
+      }
+
+      // 多角色（P4-5）：列表 / 保存 / 删除
+      if (method === 'GET' && pathname === '/api/personas') {
+        sendJson(res, 200, { ok: true, personas: publicPersonas(root), voicePresets: VOICE_PRESETS });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/personas') {
+        const body = await readJsonBody(req);
+        const out = savePersona(root, body && typeof body === 'object' ? body : {});
+        if (!out?.ok) {
+          return sendJson(res, 400, { ok: false, error: String(out?.error ?? '角色保存失败') });
+        }
+        sendJson(res, 200, { ok: true, persona: out.persona, personas: publicPersonas(root) });
+        return;
+      }
+      const personaDelMatch = pathname.match(/^\/api\/personas\/([^/]+)$/);
+      if (method === 'DELETE' && personaDelMatch) {
+        const pidDel = decodeURIComponent(personaDelMatch[1]);
+        const out = deletePersona(root, pidDel);
+        if (!out?.ok) return sendJson(res, 400, { ok: false, error: String(out?.error ?? '角色删除失败') });
+        sendJson(res, 200, { ok: true, deleted: pidDel, personas: publicPersonas(root) });
+        return;
+      }
+
+      // ── 记忆体检 + 快照（P5-4）────────────────────────────────────────────
+      // 体检报告：**永远是 200** —— 这是一份报告，不是一次失败的请求。
+      // 有问题要说的是响应体里的 ok，不是 HTTP 状态（前端按状态码分支会把黄灯当断网）。
+      if (method === 'GET' && pathname === '/api/health') {
+        sendJson(res, 200, buildHealth(root));
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/snapshots') {
+        let snapshots = [];
+        try {
+          snapshots = listSnapshots(root).map(publicSnapshot);
+        } catch (e) {
+          return sendJson(res, 200, { ok: false, snapshots: [], error: e?.message ?? String(e) });
+        }
+        sendJson(res, 200, { ok: true, snapshots });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/snapshots') {
+        const body = await readJsonBody(req);
+        const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 200) : '';
+        // force：用户按了"一键快照"就是此刻真想要一份，不参与 24 小时去重
+        // （去重是给自动触发路径省磁盘的，不该拦人）。
+        const out = makeSnapshot(root, { force: true, suffix: noteSuffix(note) ?? undefined });
+        if (!out?.ok) return sendJson(res, 400, { ok: false, error: String(out?.error ?? '快照失败') });
+        const name = out?.name ?? null;
+        let snapshot = name
+          ? publicSnapshot(
+              listSnapshots(root).find((s) => s.name === name) ?? {
+                name,
+                dir: out?.dir,
+                manifest: out?.manifest ?? null,
+                bytes: out?.manifest?.totalBytes ?? 0,
+                suffix: noteSuffix(note),
+              },
+            )
+          : null;
+        if (snapshot && note && !snapshot.why) snapshot.why = note;
+        sendJson(res, 200, { ok: true, snapshot, note, snapshots: listSnapshots(root).map(publicSnapshot) });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/snapshots/restore') {
+        const body = await readJsonBody(req);
+        const name = body?.name;
+        // 严格校验：非串 / 空 / 路径穿越 / 形状不对，一律 400 ——
+        // 原始字符串**绝不**拼进任何路径（parseSnapshotName 只做形状校验，但它认的形状
+        // 天然排除了 `/`、`\`、`..`、`:`，所以照它来比手写黑名单更不容易漏）。
+        if (typeof name !== 'string' || !name.trim()) {
+          return sendJson(res, 400, { ok: false, error: 'name 必须是非空字符串' });
+        }
+        const clean = name.trim();
+        if (/[\\/:]/.test(clean) || clean.includes('..') || !parseSnapshotName(clean)) {
+          return sendJson(res, 400, { ok: false, error: `不是合法的快照名：${clean}` });
+        }
+        // yes:true 才是真恢复 —— 不传只 dry run，一个字节都不写，前端会以为成功。
+        const out = restoreSnapshot(root, clean, { yes: true });
+        if (!out?.ok) return sendJson(res, 400, { ok: false, error: String(out?.error ?? '回滚失败') });
+        sendJson(res, 200, {
+          ok: true,
+          restored: clean,
+          dryRun: Boolean(out.dryRun),
+          written: out.written ?? [],
+          verify: out.verify ?? null,
+          beforeSnapshot: out.beforeSnapshot ?? null,
+          health: out.health ?? null,
+          baseline: out.baseline ?? null,
+          snapshots: listSnapshots(root).map(publicSnapshot),
+        });
+        return;
+      }
+
+      sendJson(res, 404, { ok: false, error: `未知路由：${method} ${pathname}` });
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: e?.message ?? String(e) });
+    }
+  });
+
+  return {
+    server,
+    root,
+    host,
+    port,
+    start() {
+      return new Promise((resStart, rejStart) => {
+        server.once('error', rejStart);
+        server.listen(port, host, () => {
+          server.removeListener('error', rejStart);
+          scheduleAutoSync();
+          const addr = server.address();
+          const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+          resStart({ host, port: actualPort, url: `http://${host}:${actualPort}` });
+        });
+      });
+    },
+    stop() {
+      if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+      return new Promise((resStop) => {
+        server.close(() => resStop());
+      });
+    },
+  };
+}

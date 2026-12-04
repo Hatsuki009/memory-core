@@ -1,0 +1,17 @@
+{
+  "madeAt": "2026-11-28T14:43:40.072Z",
+  "basis": "自召回基线 1102 条",
+  "fitness": "hit5×0.6 + hit1×0.4",
+  "rounds": 2,
+  "result": {
+    "hit1": 0.8303085299455535,
+    "hit5": 0.9727767695099818,
+    "fitness": 0.9157894736842105,
+    "overrides": {
+      "retrieve.minScoreLexical": 0.22,
+      "retrieve.strongScore": 0.6,
+      "retrieve.noiseMargin": 0.08,
+      "retrieve.cooccurBoost": 0.05
+    }
+  }
+}
