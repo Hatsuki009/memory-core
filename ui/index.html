@@ -139,9 +139,32 @@
   .preset-card.on { border-color: var(--accent); background: var(--accent-soft); }
   .preset-card .p-label { font-size: 12px; font-weight: 600; }
   .preset-card .p-desc { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+
+  /* 习惯层（P9）：每轮必带的行为硬约束；超限用琥珀色提示，不改任何一条 */
+  .habit-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 12px; line-height: 1.5; }
+  .habit-row:last-child { border-bottom: 0; }
+  .habit-scope { flex: 0 0 auto; font-family: var(--mono); font-size: 10px; color: #7dd3fc; border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 5px; margin-top: 1px; }
+  .habit-text { flex: 1 1 auto; word-break: break-word; }
+  .habit-warn { margin: 6px 0 4px; padding: 6px 9px; border-radius: 8px; font-size: 11.5px; line-height: 1.5; color: #fde68a; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.45); }
   .field textarea.mono { font-family: var(--mono); font-size: 11.5px; line-height: 1.55; }
   .row-flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .persona-note { font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+  /* tobs Bot 无感同步与 ModelHub 接管提示 */
+  .tobs-banner { display: none; padding: 9px 14px; border-bottom: 1px solid rgba(56,189,248,.32); background: linear-gradient(90deg, rgba(56,189,248,.13), rgba(52,211,153,.09)); align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+  .tobs-banner.show { display: flex; }
+  .tobs-banner .tb-msg { flex: 1 1 260px; line-height: 1.5; color: #e0f2fe; }
+  .tobs-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--muted); vertical-align: middle; }
+  .tobs-dot.warn { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+  .tobs-dot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .tobs-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(15,23,42,.55); margin-bottom: 8px; flex-wrap: wrap; }
+  .tobs-row .tr-main { flex: 1 1 240px; min-width: 0; }
+  .tobs-row .tr-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tobs-row .tr-meta { font-size: 11px; color: var(--muted); margin-top: 3px; font-family: var(--mono); word-break: break-all; }
+  .tobs-badge { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--muted); }
+  .tobs-badge.ok { color: #6ee7b7; border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.1); }
+  .tobs-badge.warn { color: #fde68a; border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.1); }
+  .tobs-badge.info { color: #7dd3fc; border-color: rgba(56,189,248,.45); background: rgba(56,189,248,.1); }
 </style>
 </head>
 <body>
@@ -184,6 +207,7 @@
         <span style="width:1px;height:18px;background:var(--border-strong);"></span>
         <select class="compact" id="personaSel" title="切换当前对话绑定的角色（独立人格 · 独立永久档）"></select>
         <button class="btn btn-xs" id="btnPersonas">角色设置</button>
+        <button class="btn btn-xs" id="btnTobs" title="自动扫描本机 tobs Bot 并一键开启 ModelHub 接管"><span class="tobs-dot" id="tobsDot"></span><span id="tobsBtnText">tobs Bot</span></button>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" id="activeSwitches">
         <button class="sw-pill collect" id="swCollect" role="switch" aria-checked="true" title="采集：决定本对话是否录入原文与抽取记忆">
@@ -192,6 +216,15 @@
         <button class="sw-pill inject" id="swInject" role="switch" aria-checked="true" title="注入：决定本对话是否从记忆核提取上下文">
           <span class="dot"></span><span>注入 · 提取数据</span>
         </button>
+      </div>
+    </div>
+
+    <div class="tobs-banner" id="tobsBanner">
+      <div class="tb-msg" id="tobsBannerMsg"></div>
+      <div class="row-flex">
+        <button class="btn btn-primary btn-xs" id="btnTobsQuickAll">一键同步并开启 ModelHub 接管</button>
+        <button class="btn btn-xs" id="btnTobsOpen">查看 Bot</button>
+        <button class="btn btn-xs" id="btnTobsDismiss" title="本次打开暂不提示">暂不提示</button>
       </div>
     </div>
 
@@ -307,6 +340,25 @@
         </div>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- tobs Bot 同步与 ModelHub 接管弹窗 -->
+<div class="modal-bg" id="tobsModal">
+  <div class="modal modal-lg">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+      <div>
+        <strong style="font-size:14px;">tobs Bot 自动同步 & ModelHub 接管</strong>
+        <div class="persona-note" id="tobsModalSub">零改动 tobs 插件与原 SOUL.md；开启接管后只需在 tobs 中选用 modelhub 下的对应别名即可生效，反代关闭时自动直连云端降级。</div>
+      </div>
+      <div class="row-flex">
+        <button class="btn btn-xs" id="btnTobsRescan">重新扫描</button>
+        <button class="btn btn-primary btn-xs" id="btnTobsModalAll">全部一键同步并接管</button>
+        <button class="btn btn-xs" id="btnCloseTobs">关闭</button>
+      </div>
+    </div>
+    <div id="tobsModelHubBar" class="persona-note" style="margin-bottom:10px;"></div>
+    <div id="tobsBotList"></div>
   </div>
 </div>
 
@@ -736,6 +788,7 @@ function renderChat() {
 let healthCache = null;
 let healthError = '';
 let healthBusy = false;
+let enhancerCache = null;
 
 function levelWord(level) {
   if (level === 'fail') return '严重';
@@ -807,7 +860,43 @@ function renderHealthPane() {
         </div>`).join('')
     : `<div class="sub">还没有任何快照。</div>`;
 
+  const enh = enhancerCache;
+  const enhRunning = Boolean(enh && (enh.embedding?.ok || enh.rerank?.ok || enh.expand?.ok));
+  const px = enh?.proxy || null;
+  const proxyLine = px
+    ? (px.degraded
+      ? `<div style="padding:8px;margin-bottom:8px;border-radius:6px;background:rgba(245,158,11,0.14);border:1px solid var(--amber);font-size:12px;color:var(--amber);">⚠️ ${esc(px.fallbackHint || '伴随反代启动失败，已自动降级')}</div>`
+      : px.status === 'running' || px.status === 'reused'
+        ? `<div style="margin-bottom:6px;font-size:12px;">透明反代： <span style="color:var(--green);font-weight:700;">● 运行中</span> <span class="sub">${esc(px.url)} → ${esc(px.upstream)}</span></div>`
+        : `<div class="sub" style="margin-bottom:6px;">透明反代：未启用（${esc(px.status)}）</div>`)
+    : '';
+  const enhDot = (item) => !item?.configured
+    ? `<span class="sub">未配置</span>`
+    : item.ok
+      ? `<span style="color:var(--green);font-weight:700;">● 在线 (${item.ms}ms)</span>`
+      : `<span style="color:var(--amber);">○ 离线（自动降级 BM25）</span>`;
+  const enhCard = `
+    <div class="card">
+      <h4>⚡ 透明反代与本地向量增强 <span class="sub">${enh ? (enhRunning ? 'GPU 加速中' : 'BM25 模式') : '检测中…'}</span></h4>
+      ${enh ? `
+        ${proxyLine}
+        <div style="display:flex;flex-direction:column;gap:4px;font-size:12px;margin-bottom:10px;">
+          <div>Embedding (B 路)：${enhDot(enh.embedding)}</div>
+          <div>Rerank (A2 精排)：${enhDot(enh.rerank)}</div>
+          <div>Expand (A1 扩词/LoRA)：${enhDot(enh.expand)}</div>
+          <div class="sub" style="margin-top:4px;">本地向量缓存：${enh.vectors?.ok ? `${enh.vectors.count} 条 · ${enh.vectors.dim} 维 · ${esc(enh.vectors.model)}` : '尚未生成 vectors.f32'}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${enh.canControl
+            ? `<button class="btn ${enhRunning ? '' : 'btn-primary'} btn-xs" id="eToggle" style="flex:1;justify-content:center;">${enhRunning ? '⏹ 停止本地向量加速' : '▶ 启动本地向量加速'}</button>`
+            : `<span class="sub">在 memory/enhancer-control.json 配置脚本后可一键启停</span>`}
+          <button class="btn btn-xs" id="eSync" ${enh.embedding?.ok ? '' : 'disabled'}>🔄 同步向量</button>
+        </div>
+      ` : '<div class="sub">正在探活本地接口…</div>'}
+    </div>`;
+
   return `
+    ${enhCard}
     <div class="card">
       <h4>记忆体检 <span class="sub">${esc(String(h.at || '').replace('T', ' ').slice(0, 19))}</span></h4>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
@@ -847,11 +936,15 @@ async function loadHealth() {
   healthBusy = true;
   healthError = '';
   try {
-    const r = await fetch('/api/health');
+    const [r, re] = await Promise.all([
+      fetch('/api/health'),
+      fetch('/api/enhancer').catch(() => null),
+    ]);
     const data = await r.json().catch(() => null);
     if (!data) throw new Error('HTTP ' + r.status + '（返回体不是 JSON）');
     healthCache = data;
     if (data.ok === false && data.error) healthError = String(data.error);
+    if (re && re.ok) enhancerCache = await re.json().catch(() => null);
   } catch (e) {
     healthError = String(e?.message ?? e);
   } finally {
@@ -866,6 +959,45 @@ async function loadHealth() {
 function wireHealthPane() {
   const bRefresh = $('hRefresh');
   if (bRefresh) bRefresh.onclick = async () => { await loadHealth(); toast('已重新体检'); };
+
+  const bToggle = $('eToggle');
+  if (bToggle) bToggle.onclick = async () => {
+    bToggle.disabled = true;
+    const prev = bToggle.textContent;
+    bToggle.textContent = '切换中…';
+    try {
+      const r = await fetch('/api/enhancer/toggle', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle' }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || d.detail || ('HTTP ' + r.status));
+      toast(d.action === 'start' ? '已启动本地向量加速' : '已停止本地向量并释放显存');
+      await loadHealth();
+    } catch (e) {
+      toast('切换失败：' + (e?.message || e), true);
+      bToggle.disabled = false;
+      bToggle.textContent = prev;
+    }
+  };
+
+  const bSync = $('eSync');
+  if (bSync) bSync.onclick = async () => {
+    bSync.disabled = true;
+    bSync.textContent = '同步中…';
+    try {
+      const r = await fetch('/api/enhancer/sync-vectors', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+      toast(`已同步 ${d.total} 条向量（复用 ${d.reused} / 新增 ${d.computed}）`);
+      await loadHealth();
+    } catch (e) {
+      toast('同步失败：' + (e?.message || e), true);
+      bSync.disabled = false;
+      bSync.textContent = '🔄 同步向量';
+    }
+  };
 
   const bSnap = $('hSnap');
   if (bSnap) bSnap.onclick = async () => {
@@ -919,6 +1051,48 @@ function wireHealthPane() {
   });
 }
 
+// ===== 习惯层（P9）=====
+// 每轮必带的硬约束：读 / 加 / 删都走 /api/habits，判定全在后端（src/habits.mjs），
+// 前端只负责把「超限 / 重复」的原因原样显示出来 —— 界面上永远不该出现"悄悄少了一条"。
+let habitsCache = null;
+
+async function loadHabits() {
+  const box = $('habitList');
+  if (!box) return;
+  try {
+    habitsCache = await api('/api/habits?personaId=' + encodeURIComponent(currentPersonaId()));
+    renderHabits();
+  } catch (e) {
+    box.innerHTML = `<span style="color:var(--amber);">习惯层读不出来：${esc(e.message)}</span>`;
+  }
+}
+
+function renderHabits() {
+  const box = $('habitList'), sub = $('habitSub'), warnBox = $('habitWarn');
+  const h = habitsCache;
+  if (!box || !h) return;
+  if (sub) sub.textContent = `${h.count}/${h.maxItems} 条 · ${h.chars}/${h.maxChars} 字 · 每轮必带`;
+  if (warnBox) warnBox.innerHTML = h.warn ? `<div class="habit-warn">${esc(h.warn)}</div>` : '';
+  box.innerHTML = (h.items || []).map((it) => `
+    <div class="habit-row">
+      <span class="habit-scope">${esc(it.scope)}</span>
+      <span class="habit-text">${esc(it.text)}</span>
+      <button class="btn btn-xs btn-danger" data-habit-index="${it.index}" title="删掉这一条">删</button>
+    </div>`).join('') || '<span class="sub">这个角色还没有习惯 —— 没有习惯层就不占一个字、不留噪音。</span>';
+  box.querySelectorAll('[data-habit-index]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api('/api/habits', {
+          method: 'DELETE',
+          body: JSON.stringify({ personaId: currentPersonaId(), index: Number(b.dataset.habitIndex) }),
+        });
+        toast('已删掉一条习惯');
+        await loadHabits();
+      } catch (e) { toast(e.message, true); await loadHabits(); }
+    };
+  });
+}
+
 function renderRightPane() {
   const pane = $('rightPane');
   if (rightTab === 'inspect') {
@@ -954,6 +1128,7 @@ function renderRightPane() {
         ['memory', '【想起】'],
         ['recentCross', '【刚聊过·跨会话】'],
         ['narrative', '【那时候】'],
+        ['habits', '【执行习惯 · 出话前逐条照做】'],
       ];
       for (const [k, label] of names) {
         if (blocks[k]) {
@@ -969,6 +1144,19 @@ function renderRightPane() {
     const canCol = activeSession ? activeSession.collect !== false : true;
     const pid = currentPersonaId();
     pane.innerHTML = `
+      <div class="card">
+        <h4>习惯层 <span class="sub" id="habitSub">每轮必带 · 硬上限 20 条 / 600 字</span></h4>
+        <div id="habitWarn"></div>
+        <div id="habitList" class="sub">加载中…</div>
+        <div class="field" style="margin-top:10px;">
+          <label>新习惯（触发条件 → 动作，一行说完）</label>
+          <div class="row-flex">
+            <select class="compact" id="habitScope" style="width:88px;"><option value="all">all</option><option value="chat">chat</option><option value="work">work</option></select>
+            <input id="habitText" placeholder="例如：跟主人日常聊天 → 一行说完，不用句号" />
+            <button class="btn btn-primary btn-xs" id="btnHabitAdd">添加</button>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <h4>当前角色 <span class="sub">示范锚点与记忆按角色隔离</span></h4>
         <div class="row-flex">
@@ -1022,6 +1210,23 @@ function renderRightPane() {
         renderRightPane();
       } catch (e) { toast(e.message, true); }
     };
+    $('btnHabitAdd').onclick = async () => {
+      const text = $('habitText').value.trim();
+      if (!text) return toast('先写一条习惯再添加', true);
+      try {
+        await api('/api/habits', {
+          method: 'POST',
+          body: JSON.stringify({ personaId: pid, scope: $('habitScope').value, text }),
+        });
+        $('habitText').value = '';
+        toast('已加入习惯层');
+      } catch (e) {
+        // 重复 / 超限都是 400，原因由后端给，这里只负责说人话并保持列表是最新的
+        toast(e.message, true);
+      }
+      await loadHabits();
+    };
+    loadHabits();
   } else if (rightTab === 'health') {
     pane.innerHTML = renderHealthPane();
     wireHealthPane();
@@ -1465,7 +1670,187 @@ $('inputBox').addEventListener('keydown', (e) => {
   }
 });
 
-refreshState().catch((e) => toast('初始化失败：' + e.message, true));
+// ── tobs Bot 自动扫描、无感提示与 ModelHub 一键接管 ──
+let tobsScanCache = null;
+let tobsBannerDismissed = false;
+
+function renderTobsBanner() {
+  const data = tobsScanCache;
+  const dot = $('tobsDot');
+  const btnText = $('tobsBtnText');
+  const banner = $('tobsBanner');
+  if (!data || !data.found) {
+    dot.className = 'tobs-dot';
+    btnText.textContent = 'tobs Bot';
+    banner.classList.remove('show');
+    return;
+  }
+  const s = data.summary || {};
+  const mhOnline = Boolean(data.modelhub?.online);
+  btnText.textContent = `tobs (${s.takeoverCount || 0}/${s.total || 0})`;
+  if (s.shouldPrompt) {
+    dot.className = 'tobs-dot warn';
+    if (!tobsBannerDismissed) {
+      const parts = [];
+      if (s.needsSyncCount > 0) parts.push(`${s.needsSyncCount} 个待同步`);
+      if (s.needsTakeoverCount > 0) parts.push(`${s.needsTakeoverCount} 个未开启 ModelHub 接管`);
+      const mhHint = mhOnline ? 'ModelHub 在线，可一键接管' : 'ModelHub 暂未启动（可先同步角色）';
+      $('tobsBannerMsg').innerHTML = `<strong>发现 ${s.total} 个 tobs Bot</strong> · ${parts.join('，')}（${mhHint}，零改动插件与原文件）`;
+      $('btnTobsQuickAll').textContent = mhOnline ? '一键同步并开启 ModelHub 接管' : '一键同步全部角色';
+      banner.classList.add('show');
+    } else {
+      banner.classList.remove('show');
+    }
+  } else {
+    dot.className = 'tobs-dot ok';
+    banner.classList.remove('show');
+  }
+}
+
+function renderTobsModal() {
+  const data = tobsScanCache;
+  const listEl = $('tobsBotList');
+  const mhBar = $('tobsModelHubBar');
+  if (!data) {
+    mhBar.textContent = '正在扫描本机 tobs Bot…';
+    listEl.innerHTML = '';
+    return;
+  }
+  const mhOnline = Boolean(data.modelhub?.online);
+  mhBar.innerHTML = `扫描目录：<span class="mono">${esc(data.tobsDir || '')}</span> ｜ ModelHub：<strong style="color:${mhOnline ? '#6ee7b7' : '#fde68a'};">${mhOnline ? '在线 (' + esc(data.modelhub.url) + ')' : '未运行 (' + esc(data.modelhub?.url || '') + ')'}</strong>`;
+  $('btnTobsModalAll').textContent = mhOnline ? '全部一键同步并接管' : '全部一键同步角色';
+  if (!data.bots || !data.bots.length) {
+    listEl.innerHTML = '<div class="persona-note" style="padding:16px 0;">未在本机检测到 tobs Bot。</div>';
+    return;
+  }
+  listEl.innerHTML = data.bots.map((b) => {
+    const syncBadge = b.syncStatus === 'synced'
+      ? '<span class="tobs-badge ok">已同步</span>'
+      : b.syncStatus === 'outdated'
+        ? '<span class="tobs-badge warn">SOUL 有更新</span>'
+        : '<span class="tobs-badge">未同步</span>';
+    const mhBadge = b.takeover?.enabled
+      ? `<span class="tobs-badge ok">ModelHub 已接管 · ${esc(b.takeover.aliasId)}</span>`
+      : '<span class="tobs-badge info">未接管</span>';
+    const syncBtnText = b.syncStatus === 'synced' ? '重新同步' : '同步角色';
+    const tkBtn = b.takeover?.enabled
+      ? `<button class="btn btn-xs" data-tobs-off="${esc(b.slug)}">关闭接管</button>`
+      : `<button class="btn btn-primary btn-xs" data-tobs-on="${esc(b.slug)}" ${mhOnline ? '' : 'disabled title="请先启动 ModelHub"'}>开启 ModelHub 接管</button>`;
+    const copyBtn = b.takeover?.enabled
+      ? `<button class="btn btn-xs" data-tobs-copy="${esc(b.takeover.aliasId)}" title="复制 ModelHub 别名">复制别名</button>`
+      : '';
+    return `<div class="tobs-row">
+      <div class="tr-main">
+        <div class="tr-name">${esc(b.displayName)} ${syncBadge} ${mhBadge}</div>
+        <div class="tr-meta">角色：${esc(b.personaId)} ｜ 原 SOUL.md：${b.soulChars || 0} 字 ｜ 别名：modelhub / ${esc(b.takeover?.aliasId || '')}</div>
+      </div>
+      <div class="row-flex">
+        <button class="btn btn-xs" data-tobs-sync="${esc(b.slug)}">${syncBtnText}</button>
+        ${tkBtn}
+        ${copyBtn}
+      </div>
+    </div>`;
+  }).join('');
+
+  listEl.querySelectorAll('[data-tobs-sync]').forEach((btn) => {
+    btn.onclick = async () => {
+      const slug = btn.dataset.tobsSync;
+      btn.disabled = true;
+      try {
+        const r = await api('/api/tobs/sync', { method: 'POST', body: JSON.stringify({ slug, takeover: false }) });
+        tobsScanCache = r.scan || tobsScanCache;
+        renderTobsBanner();
+        renderTobsModal();
+        await refreshPersonas();
+        renderPersonaSelect();
+        toast(`已同步「${r.displayName}」→ ${r.personaId}`);
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; }
+    };
+  });
+  listEl.querySelectorAll('[data-tobs-on]').forEach((btn) => {
+    btn.onclick = async () => {
+      const slug = btn.dataset.tobsOn;
+      btn.disabled = true;
+      try {
+        const r = await api('/api/tobs/takeover', { method: 'POST', body: JSON.stringify({ slug, enable: true }) });
+        tobsScanCache = r.scan || tobsScanCache;
+        renderTobsBanner();
+        renderTobsModal();
+        await refreshPersonas();
+        renderPersonaSelect();
+        toast(r.tip || `已开启接管（别名 ${r.aliasId}）`);
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; }
+    };
+  });
+  listEl.querySelectorAll('[data-tobs-off]').forEach((btn) => {
+    btn.onclick = async () => {
+      const slug = btn.dataset.tobsOff;
+      btn.disabled = true;
+      try {
+        const r = await api('/api/tobs/takeover', { method: 'POST', body: JSON.stringify({ slug, enable: false }) });
+        tobsScanCache = r.scan || tobsScanCache;
+        renderTobsBanner();
+        renderTobsModal();
+        toast(r.tip || '已关闭接管');
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; }
+    };
+  });
+  listEl.querySelectorAll('[data-tobs-copy]').forEach((btn) => {
+    btn.onclick = async () => {
+      const val = btn.dataset.tobsCopy;
+      try {
+        await navigator.clipboard.writeText(val);
+        toast(`已复制 ModelHub 别名：${val}`);
+      } catch {
+        toast(`ModelHub 别名：${val}`);
+      }
+    };
+  });
+}
+
+async function scanTobsQuiet(openAfter = false) {
+  try {
+    tobsScanCache = await api('/api/tobs/scan');
+    renderTobsBanner();
+    if (openAfter || $('tobsModal').classList.contains('open')) renderTobsModal();
+  } catch {
+    /* 自动扫描旁路失败绝不打扰用户 */
+  }
+}
+
+async function runTobsSyncAll(btnEl) {
+  const mhOnline = Boolean(tobsScanCache?.modelhub?.online);
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const r = await api('/api/tobs/sync', { method: 'POST', body: JSON.stringify({ all: true, takeover: mhOnline }) });
+    tobsScanCache = r.scan || tobsScanCache;
+    renderTobsBanner();
+    if ($('tobsModal').classList.contains('open')) renderTobsModal();
+    await refreshPersonas();
+    renderPersonaSelect();
+    toast(`完成：同步 ${r.synced} 个角色，ModelHub 接管 ${r.takenOver} 个（已在 tobs 的 modelhub 下生效）`);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+$('btnTobs').onclick = () => { $('tobsModal').classList.add('open'); renderTobsModal(); scanTobsQuiet(true); };
+$('btnTobsOpen').onclick = () => { $('tobsModal').classList.add('open'); renderTobsModal(); };
+$('btnCloseTobs').onclick = () => $('tobsModal').classList.remove('open');
+$('btnTobsDismiss').onclick = () => { tobsBannerDismissed = true; $('tobsBanner').classList.remove('show'); };
+$('btnTobsRescan').onclick = () => scanTobsQuiet(true).then(() => toast('重新扫描完成'));
+$('btnTobsQuickAll').onclick = () => runTobsSyncAll($('btnTobsQuickAll'));
+$('btnTobsModalAll').onclick = () => runTobsSyncAll($('btnTobsModalAll'));
+$('tobsModal').addEventListener('click', (e) => { if (e.target === $('tobsModal')) $('tobsModal').classList.remove('open'); });
+
+refreshState()
+  .then(() => scanTobsQuiet(false))
+  .catch((e) => toast('初始化失败：' + e.message, true));
 </script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "name": "dsh-fishmem",
-  "version": "1.0.0",
-  "description": "fishmem 本地独立记忆核：纯文件可 git、零向量零数据库，含透明 OpenAI 反代（/persona 0 Token 热切）、标准 MCP Server（8 工具）、超长角色卡三层拆卡与本机 Studio 工作台",
+  "version": "1.1.0",
+  "description": "fishmem 本地独立记忆核：纯文件可 git、默认零向量可插拔本地 A+B 语义增强、P9 习惯层、伴随透明反代（路径硬隔离 + /persona 0 Token 热切）、标准 MCP Server（9 工具 + --lock-persona 硬锁）、超长角色卡拆卡、tobs Bot 自动同步接管与本机 Studio 工作台",
   "license": "MIT",
   "type": "module",
   "main": "plugin/lib/index.js",

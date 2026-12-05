@@ -71,6 +71,9 @@ import {
   resolveVoiceHint,
   savePersona,
 } from '../src/personas.mjs';
+// 习惯层（P9）：「触发条件 → 动作」的硬规矩，每轮必带。
+// 路径、20 条 / 600 字上限、角色分居、原子写全在 src/habits.mjs —— MCP 是第三个入口，同样不自己判断。
+import { addHabit, listHabits, removeHabit } from '../src/habits.mjs';
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER_INFO = { name: 'fishmem-mcp', version: '0.1.0' };
@@ -172,27 +175,49 @@ function diag(msg) {
   }
 }
 
-/** 库根：`--dir` > `FISHMEM_DIR` > `<包根>/memory`。与 plugin/lib/index.js 的 memoryRoot() 同义。 */
-function resolveRoot(argv) {
+/**
+ * 解析启动参数：
+ *   --dir <库根>       库根优先级：--dir > FISHMEM_DIR > <包根>/memory
+ *   --persona <id>     工具侧默认角色（模型调用工具时无需传 personaId，彻底消除 prompt 软约束遗忘）
+ *   --lock-persona     硬锁角色：禁止模型越权传入其他 personaId，错在明处防串号
+ */
+function resolveStartupOptions(argv) {
   let dir = null;
+  let persona = null;
+  let lockPersona = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dir') dir = argv[++i] ?? null;
     else if (a.startsWith('--dir=')) dir = a.slice('--dir='.length);
+    else if (a === '--persona') persona = argv[++i] ?? null;
+    else if (a.startsWith('--persona=')) persona = a.slice('--persona='.length);
+    else if (a === '--lock-persona') lockPersona = true;
     else if (a === '--help' || a === '-h') {
       // 帮助也走 stderr：这个进程的 stdout 只认 JSON-RPC
-      diag('用法: mem-mcp [--dir <库根>]   （库根优先级：--dir > FISHMEM_DIR > <包根>/memory）');
+      diag('用法: mem-mcp [--dir <库根>] [--persona <角色id>] [--lock-persona]');
       process.exit(0);
     }
   }
   const fromArg = String(dir ?? '').trim();
-  if (fromArg) return resolve(fromArg);
   const fromEnv = String(process.env.FISHMEM_DIR ?? '').trim();
-  if (fromEnv) return resolve(fromEnv);
-  return join(PKG_ROOT, 'memory');
+  const root = fromArg ? resolve(fromArg) : (fromEnv ? resolve(fromEnv) : join(PKG_ROOT, 'memory'));
+
+  const rawPersona = String(persona ?? process.env.FISHMEM_PERSONA ?? '').trim();
+  const cleanPersona = rawPersona ? normalizePersonaId(rawPersona) : '';
+  const locked = lockPersona || /^(1|true|yes|on)$/i.test(String(process.env.FISHMEM_LOCK_PERSONA ?? '').trim());
+  return { root, rawPersona, defaultPersonaId: cleanPersona || DEFAULT_PERSONA_ID, hasExplicitPersona: Boolean(rawPersona), lockPersona: locked };
 }
 
-const ROOT = resolveRoot(process.argv.slice(2));
+const STARTUP = resolveStartupOptions(process.argv.slice(2));
+const ROOT = STARTUP.root;
+const SERVER_DEFAULT_PERSONA = STARTUP.defaultPersonaId;
+const SERVER_LOCK_PERSONA = STARTUP.lockPersona;
+if (STARTUP.hasExplicitPersona) {
+  const validTarget = STARTUP.defaultPersonaId && (STARTUP.defaultPersonaId === DEFAULT_PERSONA_ID || readPersona(ROOT, STARTUP.defaultPersonaId));
+  if (!validTarget) {
+    diag(`警告：--persona "${STARTUP.rawPersona}" 无效或不存在（拒绝静默回落 default，工具调用将明确报错）`);
+  }
+}
 
 // ══════════════════════════════════════════════════════════════
 // 二、可选模块（同一批施工里别处在建）—— 缺失只降级，不崩
@@ -680,6 +705,22 @@ const TOOLS = [
     description: '记忆库体检账本：注入成本（平均/最大字数）、库健康（活/死条数）、原文归档、引用归因。',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'fishmem_habit',
+    description: '习惯层：每轮必带的「触发条件 → 动作」硬规矩（列 / 加 / 删）。默认角色写 <库根>/habits.md，其他角色 personas/<id>/habits.md；硬上限 20 条 / 600 字，超了**写入会被拒并说明原因**，不会静默截尾。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'add', 'remove'], description: '操作类型：list / add / remove' },
+        personaId: { type: 'string', description: '角色 id（省略 = default）' },
+        scope: { type: 'string', enum: ['all', 'chat', 'work'], description: 'action=add 时可选：生效场景，默认 all' },
+        text: { type: 'string', description: 'action=add 时必填：习惯正文（一句话，不能换行）' },
+        index: { type: 'number', description: 'action=remove：删第几条（从 1 起）' },
+        match: { type: 'string', description: 'action=remove：删掉正文里含这个词的所有条' },
+      },
+      required: ['action'],
+    },
+  },
 ];
 
 /**
@@ -913,6 +954,66 @@ const HANDLERS = {
     throw new Error(`action 必须是 list / get / save / delete / presets 之一，收到：${action}`);
   },
 
+  /**
+   * 习惯层（P9）：四个入口里的第三个，判定照样全在 src/habits.mjs（上限、隔离、原子写）。
+   *
+   * 两条与别处一致的口径：
+   *   · 角色 id 给了但不合法 —— **throw**，不回落默认角色（读错库少几条规矩，写错库是改错别人的库）；
+   *   · 超限在**读**这里照原样全给 + 末尾一句 ⚠；写入被拒由 addHabit 自己给原因，我这里只负责抛。
+   */
+  fishmem_habit(args = {}) {
+    const action = needString(args.action, 'action');
+    const rawPid = typeof args.personaId === 'string' ? args.personaId.trim() : '';
+    if (rawPid && !normalizePersonaId(rawPid)) {
+      throw new Error(`角色 id 不合法：只允许小写字母数字开头，含 _ - ，最长 40 位（收到：${rawPid}）`);
+    }
+    const pid = normalizePersonaId(rawPid) || DEFAULT_PERSONA_ID;
+
+    if (action === 'list') {
+      const list = listHabits(ROOT, { personaId: pid });
+      if (!list.ok) throw new Error(`习惯层读不出来：${list.error}`);
+      // 结构化回给模型（scope / index / overLimit / warn 都在里面），别让人从排版里猜
+      return JSON.stringify(
+        {
+          personaId: pid,
+          path: list.path,
+          count: list.count,
+          chars: list.chars,
+          maxItems: list.maxItems,
+          maxChars: list.maxChars,
+          overLimit: list.overLimit,
+          warn: list.warn,
+          items: list.items.map((it) => ({ index: it.index, scope: it.scope, text: it.text })),
+        },
+        null,
+        2,
+      );
+    }
+
+    if (action === 'add') {
+      const text = needString(args.text, 'text');
+      const r = addHabit(ROOT, { text, scope: args.scope, personaId: pid });
+      if (!r.ok) throw new Error(r.error);
+      return `已加入习惯（${r.personaId} 第 ${r.item.index} 条）：${r.item.text}　现 ${r.count}/${r.maxItems} 条 / ${r.chars}/${r.maxChars} 字`;
+    }
+
+    if (action === 'remove') {
+      const hasIdx = args.index != null && String(args.index).trim() !== '';
+      const hasMatch = typeof args.match === 'string' && args.match.trim() !== '';
+      if (!hasIdx && !hasMatch) throw new Error('action=remove 时必须提供 index（第几条，从 1 起）或 match（正文关键词）');
+      const r = removeHabit(ROOT, {
+        index: hasIdx ? args.index : undefined,
+        match: hasMatch ? args.match : undefined,
+        personaId: pid,
+      });
+      if (!r.ok) throw new Error(r.error);
+      const gone = r.removedItems.map((it) => `[${it.scope}] ${it.text}`).join('；');
+      return `已删除 ${r.removed} 条习惯：${gone}　现剩 ${r.count} 条 / ${r.chars} 字`;
+    }
+
+    throw new Error(`action 必须是 list / add / remove 之一，收到：${action}`);
+  },
+
   fishmem_session_flags(args = {}) {
     const action = needString(args.action, 'action');
     const defs = getFlagDefaults(ROOT);
@@ -1016,15 +1117,19 @@ async function dispatch(msg) {
 
   try {
     switch (method) {
-      case 'initialize':
+      case 'initialize': {
+        const personaHint = STARTUP.hasExplicitPersona
+          ? `\n当前 MCP 服务端已绑定默认角色：${SERVER_DEFAULT_PERSONA}${SERVER_LOCK_PERSONA ? '（硬锁定，不可切换）' : ''}，调用各记忆工具时无需再传 personaId。`
+          : '';
         return isNotification ? null : ok(id, {
           protocolVersion: params.protocolVersion || PROTOCOL_VERSION,
           // prompts 也一并声明：宿主看到它才会去列提示词，人才能在菜单里点到
           // 「无感协作」和「开场醒来」这两个动作。
           capabilities: { tools: {}, prompts: {} },
           serverInfo: SERVER_INFO,
-          instructions: INSTRUCTIONS,
+          instructions: `${INSTRUCTIONS}${personaHint}`,
         });
+      }
 
       case 'ping':
         return isNotification ? null : ok(id, {});
@@ -1058,12 +1163,39 @@ async function dispatch(msg) {
 
       case 'tools/call': {
         const name = typeof params.name === 'string' ? params.name : '';
-        const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+        const rawArgs = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
         const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : null;
         if (!handler) {
           const text = `未知工具：${name || '(空)'}。可用：${TOOLS.map((t) => t.name).join(', ')}`;
           return isNotification ? null : ok(id, toolError(text));
         }
+
+        // 工具侧角色默认值与硬锁定（消除长上下文中靠 prompt 软约束记 personaId 的遗忘隐患）
+        let args = rawArgs;
+        if (STARTUP.hasExplicitPersona) {
+          const existsNow =
+            STARTUP.defaultPersonaId === DEFAULT_PERSONA_ID || Boolean(readPersona(ROOT, STARTUP.defaultPersonaId));
+          if (!existsNow) {
+            return isNotification
+              ? null
+              : ok(id, toolError(`MCP 服务端绑定的 --persona "${STARTUP.rawPersona}" 不存在，拒绝静默回落 default`));
+          }
+          const callerPid = typeof rawArgs.personaId === 'string' ? rawArgs.personaId.trim() : '';
+          if (SERVER_LOCK_PERSONA && callerPid && normalizePersonaId(callerPid) !== SERVER_DEFAULT_PERSONA) {
+            return isNotification
+              ? null
+              : ok(
+                  id,
+                  toolError(
+                    `当前 MCP 实例已锁定角色 "${SERVER_DEFAULT_PERSONA}"（--lock-persona），拒绝越权访问 "${callerPid}"`,
+                  ),
+                );
+          }
+          if (!callerPid) {
+            args = { ...rawArgs, personaId: SERVER_DEFAULT_PERSONA };
+          }
+        }
+
         try {
           const text = await handler(args);
           return isNotification ? null : ok(id, toolText(text));

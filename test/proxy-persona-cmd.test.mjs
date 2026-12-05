@@ -173,3 +173,117 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ── 桥接元数据（2026-12-04 真机实测形状）────────────────────────────
+// QQ 桥接每轮把元数据垫在用户消息前后，到代理手上是这样（节选）：
+//   【当前时间】2026/12/4 12:01:55（Asia/Shanghai）
+//   【表情】想甩表情时…
+//   【管理员】/persona list
+//   【想起】
+//   · …记忆碎片…
+// 命令既不在开头也不在结尾，所以识别必须按「整行独占」来判，见 src/proxy.mjs
+// personaCommandCandidate 的注释。
+const BRIDGE_META_PREFIX =
+  '【当前时间】2026/12/4 12:01:55（Asia/Shanghai）\n\n' +
+  '【表情】想甩表情时在回复文字里写 [sticker:情绪或名字]（例：[sticker:摸鱼]）；' +
+  '系统会把它换成一张真的表情动图发出去，标记本身不会出现在别人看到的消息里。\n\n';
+const BRIDGE_RECALL_SUFFIX =
+  '\n\n【想起】\n· ConvertFrom-Json 读 config.json 会报「传入的数组无效」\n' +
+  '· 这个 shell 工具是 Windows PowerShell 5.1 不是 7\n' +
+  '（细节在 memory/ 分册，要展开就去翻；这些是顺着话头想起来的，不是全部）';
+
+function bridgeWrapped(command, suffix = BRIDGE_RECALL_SUFFIX) {
+  return `${BRIDGE_META_PREFIX}【管理员】${command}${suffix}`;
+}
+
+test('mem-proxy /persona：桥接元数据垫在前后时照样命中（0 上游），正文随口提到 /persona 绝不误伤', async () => {
+  const root = makeTempRoot();
+  const upstreamCalls = [];
+
+  const mockFetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    upstreamCalls.push({ url, body });
+    return new Response(
+      JSON.stringify({
+        id: 'mock-upstream-meta-1',
+        object: 'chat.completion',
+        choices: [{ index: 0, message: { role: 'assistant', content: '收到啦' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  const proxy = createMemoryProxy({
+    root,
+    upstream: 'http://mock-upstream.local/v1',
+    port: 0,
+    fetchFn: mockFetch,
+    autoExtract: false,
+  });
+
+  try {
+    const info = await proxy.start();
+    const endpoint = `${info.url}/v1/chat/completions`;
+    const post = (content, extra = {}) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer sk-test-only',
+          'x-fishmem-session': 'sess-bridge-meta',
+        },
+        body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content }], ...extra }),
+      });
+
+    // 1. 元数据 + 【管理员】/persona list + 【想起】尾巴 → 命中，0 上游
+    const rList = await post(bridgeWrapped('/persona list'));
+    assert.equal(rList.status, 200);
+    assert.equal(rList.headers.get('x-fishmem-command'), 'persona');
+    const jList = await rList.json();
+    assert.equal(jList.usage.total_tokens, 0);
+    assert.match(jList.choices[0].message.content, /cat-ops/);
+    assert.equal(upstreamCalls.length, 0);
+
+    // 2. 元数据 + 【管理员】/persona cat-ops（后面没有【想起】）→ 切成功
+    const rSet = await post(bridgeWrapped('/persona cat-ops', ''));
+    assert.equal(rSet.status, 200);
+    assert.equal(rSet.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.match((await rSet.json()).choices[0].message.content, /已切换本会话/);
+    assert.equal(upstreamCalls.length, 0);
+
+    // 指令轮一次都不许落盘 raw/（只有真的发过上游的轮次才写）
+    assert.equal(existsSync(join(root, 'raw')), false);
+
+    // 3. 正文随口提到 /persona（单行，无桥接标记）→ 不许命中，必须发上游
+    const rMention = await post('我在看 /persona 的实现，这块正则怎么写的？');
+    assert.equal(rMention.status, 200);
+    assert.equal(rMention.headers.get('x-fishmem-command'), null);
+    assert.equal(upstreamCalls.length, 1);
+
+    // 4. 桥接元数据里【想起】块恰好提到 `/persona list`，但用户正文是普通问题 → 不许命中
+    const rRecallHit = await post(
+      '【当前时间】2026/12/4 12:09:31（Asia/Shanghai）\n\n' +
+        '【表情】想甩表情时…\n\n' +
+        '【管理员】帮我看看这条正则是不是写错了\n\n' +
+        '【想起】\n· 发 `/persona list` 验一下，该显示 private-whale 了\n' +
+        '（细节在 memory/ 分册，要展开就去翻）',
+    );
+    assert.equal(rRecallHit.status, 200);
+    assert.equal(rRecallHit.headers.get('x-fishmem-command'), null);
+    assert.equal(upstreamCalls.length, 2);
+
+    // 5. 命令藏在【管理员】那一行里、但不是整行独占 → 不命中
+    const rInline = await post(bridgeWrapped('先 /persona list 看看再说'));
+    assert.equal(rInline.headers.get('x-fishmem-command'), null);
+    assert.equal(upstreamCalls.length, 3);
+
+    // 6. 无元数据的纯命令（CLI / 直连）照旧命中，不影响老用法
+    const rBare = await post('/persona ?');
+    assert.equal(rBare.headers.get('x-fishmem-command'), 'persona');
+    assert.equal(upstreamCalls.length, 3);
+  } finally {
+    await proxy.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -74,7 +74,7 @@ test('K3. mem config 打印生效配置；库根里那份会覆盖默认', (t) =
   // 预留键必须自报家门，但**只许走 stderr** —— stdout 是纯 JSON，
   // 混一行人话进去 `mem config | jq` 就崩了。
   assert.match(base.stderr, /预留/, '预留键要在 stderr 里标出来，不许让人以为它在工作');
-  assert.match(base.stderr, /embedding\.model/);
+  assert.match(base.stderr, /raw\.autoExport/);
 
   const p = join(dir, 'config.json');
   const cfg = JSON.parse(readFileSync(p, 'utf8'));
@@ -104,7 +104,7 @@ test('K4. USAGE 里列出的每个子命令都真的接线了（文档不许比�
   // 防火墙：正则失效时会安静地返回空集，那样下面的循环一条都不跑 —— 测试"全绿"却什么也没验
   assert.ok(
     cmds.length >= 20,
-    `USAGE 里只认出 ${cmds.length} 个子命令（当下应为 22 个），正则或排版可能变了：${cmds.join(' ') || '(空)'}`,
+    `USAGE 里只认出 ${cmds.length} 个子命令（当下应为 23 个），正则或排版可能变了：${cmds.join(' ') || '(空)'}`,
   );
 
   // ② 静态见证：bin/mem.mjs 里 dispatch 的 case 标签（与运行时那份互为交叉验证）

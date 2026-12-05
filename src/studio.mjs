@@ -8,6 +8,7 @@
 //   ④ 采集链路复用原版抽取 prompt / 质量闸 / 策略闸 / 四道闸（writeNode）+ 原文层（raw.mjs）
 //   ⑤ 零外部 npm 依赖，只绑本机 127.0.0.1，API Key 落本地 memory/studio/providers.json 且永不明文回传前端
 
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import {
   existsSync,
@@ -26,10 +27,26 @@ import { fileURLToPath } from 'node:url';
 import { mergeConfig, parseConfig, serializeConfig } from './config.mjs';
 import { KINDS, loadLibrary, writeNode } from './store.mjs';
 import { retrieve } from './retrieve.mjs';
+import { retrieveEnhanced } from './retrieve-enhanced.mjs';
+import { checkEnhancer, embedTexts } from './enhancer.mjs';
+import { loadVectors, syncVectors } from './vectors.mjs';
+import { readBotRouteConfig, resolveBotRoute, writeBotRouteConfig } from './bot-route.mjs';
+import {
+  defaultTobsDir,
+  disableModelHubTakeover,
+  enableModelHubTakeover,
+  readTobsSyncState,
+  scanTobsBots,
+  syncAllTobsBots,
+  syncTobsBot,
+} from './tobs-sync.mjs';
 import { DEFAULT_QUOTA, applyQuota, dedupeItems, renderBlock, trimByChars } from './inject.mjs';
 import { recallNarrative, shouldRecallNarrative } from './narrative.mjs';
 import { detectTurnMode, isOpsText } from './mode.mjs';
 import { appendExemplar, listExemplars, recallExemplars } from './exemplars.mjs';
+// 习惯层（P9）：「触发条件 → 动作」那几条硬规矩，每轮必带、排在最后一块。
+// 路径/上限/隔离全部收在 habits.mjs 里 —— Studio、CLI、MCP 三个入口说的是同一份真源。
+import { addHabit, buildHabitsBlock, listHabits, removeHabit } from './habits.mjs';
 import {
   DEFAULT_PERSONA_ID,
   VOICE_PRESETS,
@@ -341,7 +358,7 @@ export function assembleContext(root, query, opts = {}) {
       turnWhy: modeInfo.why,
       chars: 0,
       text: '',
-      blocks: { pinned: '', wakeup: '', exemplars: '', task: '', memory: '', recentCross: '', narrative: '' },
+      blocks: { pinned: '', wakeup: '', exemplars: '', task: '', memory: '', recentCross: '', narrative: '', habits: '' },
       picked: [],
       confidence: 'low',
       personaId,
@@ -455,7 +472,18 @@ export function assembleContext(root, query, opts = {}) {
       wakeupBlock = '';
     }
   }
-  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, recentCrossBlock, narrativeBlock].filter(Boolean);
+  // 习惯层（P9）：拼装顺序的**最后一块**。它放最后不是为了优先级，恰恰是"出话前最后读到的"——
+  // 前面几块是"要你回想什么"，这一块是"不许怎么开口"，紧贴出口才压得住。
+  // 隔离是路径级的：非默认角色只读 personas/<id>/habits.md，那个文件不存在它就是没习惯，
+  // 绝不回落到默认库把别人的规矩安到它头上。手改超限 → 原样全注入 + ⚠ 行（不截尾、不抛）。
+  let habitsBlock = '';
+  try {
+    habitsBlock = buildHabitsBlock(root, { personaId, turnMode: mode }).block || '';
+  } catch {
+    habitsBlock = '';
+  }
+
+  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, recentCrossBlock, narrativeBlock, habitsBlock].filter(Boolean);
   const text = parts.join('\n\n');
 
   if (opts.recordUsegate && sid && picked.length) {
@@ -483,9 +511,92 @@ export function assembleContext(root, query, opts = {}) {
       memory: memBlock,
       recentCross: recentCrossBlock,
       narrative: narrativeBlock,
+      habits: habitsBlock,
     },
     picked: picked.map((it) => ({ id: it.id, kind: it.kind, score: Number(it.score ?? 0), text: it.text })),
     confidence,
+  };
+}
+
+/**
+ * 异步增强版上下文组装（P8：A 路扩词/精排 + B 路 Embedding）。
+ * 当 enhancer 与 embedding.endpoint 均未启用时，零毫秒直通同步 assembleContext()。
+ */
+export async function assembleContextAsync(root, query, opts = {}) {
+  const cfg = readCfg(root);
+  const hasEnh = Boolean(cfg.enhancer?.enabled && (cfg.enhancer?.expand?.enabled || cfg.enhancer?.rerank?.enabled));
+  const hasEmb = Boolean(cfg.retrieve?.mode !== 'lexical' && cfg.embedding?.mode !== 'lexical' && cfg.embedding?.endpoint);
+  if (!hasEnh && !hasEmb) {
+    return assembleContext(root, query, opts);
+  }
+
+  const base = assembleContext(root, query, { ...opts, recordUsegate: false });
+  if (base.reason === 'session-inject-off') return base;
+
+  const q = String(query ?? '').trim();
+  const sid = normalizeSessionId(opts.sessionId);
+  const personaId = normalizePersonaId(opts.personaId) || DEFAULT_PERSONA_ID;
+  const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
+  const quota = { ...DEFAULT_QUOTA, ...(cfg.inject ?? {}) };
+
+  let picked = [];
+  let confidence = base.confidence;
+  let memBlock = base.blocks.memory;
+  let trace = null;
+
+  try {
+    const lib = loadLibrary(root);
+    if (lib.items?.length && q) {
+      const pool = filterByPersonaScope(lib.items, personaId, persona);
+      const r = await retrieveEnhanced(root, pool, q, cfg, { fetchFn: opts.fetchFn });
+      confidence = r.confidence;
+      trace = r.trace;
+      const deduped = cfg.retrieve?.dedupeByHash === false ? r.items : dedupeItems(r.items);
+      const isolated = filterByPersonaScope(deduped, personaId, persona);
+      const scoped = base.turnMode === 'chat'
+        ? isolated.filter((it) => it.kind !== 'work' && it.kind !== 'skill' && isOpsText(it.text) !== true)
+        : isolated;
+      picked = trimByChars(applyQuota(scoped, quota), quota.maxChars);
+      memBlock = renderBlock(picked, r.confidence, { tail: quota.tail }) || '';
+    }
+  } catch {
+    return base;
+  }
+
+  const blocks = { ...base.blocks, memory: memBlock };
+  const parts = [
+    blocks.pinned,
+    blocks.wakeup,
+    blocks.exemplars,
+    blocks.task,
+    blocks.memory,
+    blocks.recentCross,
+    blocks.narrative,
+    // 习惯层永远最后一块：注意这里必须**显式列出** —— 上面用的是 `{ ...base.blocks }`，
+    // 展开只搬字段、不会重建 parts 数组，漏写这一行 = 异步路径静默丢习惯。
+    blocks.habits,
+  ].filter(Boolean);
+  const text = parts.join('\n\n');
+
+  if (opts.recordUsegate && sid && picked.length) {
+    try {
+      const refId = markInjected(root, q, picked.map((it) => it.id));
+      if (refId) rememberLastInjection(sid, refId, picked);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return {
+    ...base,
+    injected: Boolean(text),
+    reason: text ? 'ok' : 'empty',
+    chars: [...text].length,
+    text,
+    blocks,
+    picked: picked.map((it) => ({ id: it.id, kind: it.kind, score: Number(it.score ?? 0), text: it.text })),
+    confidence,
+    trace,
   };
 }
 
@@ -714,6 +825,27 @@ function buildHealth(root) {
     ),
   );
 
+  // 习惯层（P9）：**只在出问题时才出一笔**。缺文件/没习惯是常态，
+  // 这里不出绿色条目 —— 否则体检永远多一行没信息量的"习惯层 ok"。
+  // 超限时人只有在体检里才看得见"该精简了"（读侧照原样注入，不该由注入去催他）。
+  // 逐角色查：习惯是**分居**的，只看 default 会让 coach 名下被手改爆的清单一直隐形。
+  try {
+    const pids = [];
+    for (const p of listPersonas(root) ?? []) {
+      const pid = normalizePersonaId(p?.id) || DEFAULT_PERSONA_ID;
+      if (!pids.includes(pid)) pids.push(pid);
+    }
+    if (!pids.includes(DEFAULT_PERSONA_ID)) pids.unshift(DEFAULT_PERSONA_ID);
+    for (const pid of pids) {
+      const hb = listHabits(root, { personaId: pid });
+      const label = `habits:${pid}`;
+      if (!hb.ok) checks.push({ name: label, status: 'warn', detail: `习惯层读不出来：${hb.error}` });
+      else if (hb.overLimit) checks.push({ name: label, status: 'warn', detail: `${hb.warn}（${hb.path}）` });
+    }
+  } catch (e) {
+    checks.push({ name: 'habits', status: 'warn', detail: `习惯层读不出来：${e?.message ?? e}` });
+  }
+
   let items = [];
   let live = [];
   try {
@@ -832,6 +964,7 @@ export function createStudioServer(opts = {}) {
   const port = Number.isInteger(opts.port) ? opts.port : 3737;
   // 生产环境不传 opts.fetchFn 时必须回退到 globalThis.fetch，否则 sync-modelhub 会报 fetchFn is not a function
   const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
+  const getProxyStatus = typeof opts.getProxyStatus === 'function' ? opts.getProxyStatus : null;
   const overrideWatchDirs = Array.isArray(opts.watchDirs) ? opts.watchDirs : null;
   const enableBgSync = opts.autoSync !== false;
   const startedAt = Date.now();
@@ -1404,6 +1537,105 @@ export function createStudioServer(opts = {}) {
         return;
       }
 
+      // 习惯层（P9）：读 / 加 / 删。三个入口（Studio、CLI、MCP）都走 src/habits.mjs，
+      // 这里只做「取 personaId + 转发 + 把 ok:false 变成 4xx」——判定一律不在 HTTP 层重写。
+      // 400 而不是 409：超限、重复、非法作用域对前端来说是同一类"这条没进去"，
+      // 靠返回体里的 overLimit / duplicate 区分文案，别让人去记状态码。
+      if (method === 'GET' && pathname === '/api/habits') {
+        const pidQ = normalizePersonaId(url.searchParams.get('personaId')) || DEFAULT_PERSONA_ID;
+        const list = listHabits(root, { personaId: pidQ });
+        if (!list.ok) return sendJson(res, 200, { ok: false, personaId: pidQ, error: list.error, ...list });
+        sendJson(res, 200, {
+          ok: true,
+          personaId: pidQ,
+          path: list.path,
+          items: list.items,
+          count: list.count,
+          chars: list.chars,
+          overLimit: list.overLimit,
+          warn: list.warn,
+          maxItems: list.maxItems,
+          maxChars: list.maxChars,
+        });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/habits') {
+        const body = await readJsonBody(req);
+        const text = String(body.text ?? '').trim();
+        if (!text) return sendJson(res, 400, { ok: false, error: 'text 必填' });
+        // 非法 id **不回落默认**：写进别人名下比 rejects 更糟（改错了库还看不出来）
+        const rawPid = String(body.personaId ?? '').trim();
+        if (rawPid && !normalizePersonaId(rawPid)) {
+          return sendJson(res, 400, { ok: false, error: `角色 id 不合法：${rawPid}` });
+        }
+        const pidW = normalizePersonaId(rawPid) || DEFAULT_PERSONA_ID;
+        const added = addHabit(root, { text, scope: body.scope, personaId: pidW });
+        if (!added.ok) {
+          const list = listHabits(root, { personaId: pidW });
+          return sendJson(res, 400, {
+            ok: false,
+            personaId: pidW,
+            error: added.error,
+            overLimit: added.overLimit === true,
+            duplicate: added.duplicate === true,
+            items: list.items ?? [],
+            count: list.count ?? 0,
+            chars: list.chars ?? 0,
+            overLimitNow: list.overLimit === true,
+            warn: list.warn ?? null,
+            maxItems: list.maxItems,
+            maxChars: list.maxChars,
+          });
+        }
+        const afterW = listHabits(root, { personaId: pidW });
+        sendJson(res, 200, {
+          ok: true,
+          personaId: pidW,
+          path: added.path,
+          item: added.item,
+          items: added.items,
+          count: added.count,
+          chars: added.chars,
+          overLimit: added.overLimit,
+          warn: added.warn,
+          maxItems: afterW.maxItems,
+          maxChars: afterW.maxChars,
+        });
+        return;
+      }
+      if (method === 'DELETE' && pathname === '/api/habits') {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const rawPid = String(body.personaId ?? url.searchParams.get('personaId') ?? '').trim();
+        if (rawPid && !normalizePersonaId(rawPid)) {
+          return sendJson(res, 400, { ok: false, error: `角色 id 不合法：${rawPid}` });
+        }
+        const pidD = normalizePersonaId(rawPid) || DEFAULT_PERSONA_ID;
+        const idxRaw = body.index ?? url.searchParams.get('index');
+        const match = body.match ?? url.searchParams.get('match');
+        const rm = removeHabit(root, {
+          index: idxRaw ?? undefined,
+          match: typeof match === 'string' ? match : undefined,
+          personaId: pidD,
+        });
+        if (!rm.ok) {
+          const list = listHabits(root, { personaId: pidD });
+          return sendJson(res, 400, { ok: false, personaId: pidD, error: rm.error, items: list.items ?? [], count: list.count ?? 0 });
+        }
+        sendJson(res, 200, {
+          ok: true,
+          personaId: pidD,
+          path: rm.path,
+          removed: rm.removed,
+          removedItems: rm.removedItems,
+          items: rm.items,
+          count: rm.count,
+          chars: rm.chars,
+          overLimit: rm.overLimit,
+          warn: rm.warn,
+        });
+        return;
+      }
+
       // 实时账本
       if (method === 'GET' && pathname === '/api/ledger') {
         sendJson(res, 200, { ok: true, ledger: buildLedger(root), pinned: pinnedInfo(root) });
@@ -1526,6 +1758,98 @@ export function createStudioServer(opts = {}) {
         return;
       }
 
+      // ── 本地向量与检索增强 + 伴随反代状态面板（P8 Studio 集成）────────────────
+      if (method === 'GET' && pathname === '/api/enhancer') {
+        const cfg = readCfg(root);
+        const health = await checkEnhancer(cfg);
+        const vec = loadVectors(root);
+        const ctrl = safeReadJson(join(root, 'enhancer-control.json'), null);
+        const canControl = Boolean(Array.isArray(ctrl?.startCmd) && ctrl.startCmd.length && Array.isArray(ctrl?.stopCmd) && ctrl.stopCmd.length);
+        const proxyStatus = getProxyStatus ? getProxyStatus() : null;
+        sendJson(res, 200, {
+          ok: true,
+          ...health,
+          vectors: {
+            ok: vec.ok,
+            count: vec.entries?.length || 0,
+            dim: vec.dim || 0,
+            model: vec.model || '',
+          },
+          canControl,
+          proxy: proxyStatus,
+        });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/enhancer/toggle') {
+        const body = await readJsonBody(req);
+        const ctrl = safeReadJson(join(root, 'enhancer-control.json'), null);
+        if (!Array.isArray(ctrl?.startCmd) || !ctrl.startCmd.length || !Array.isArray(ctrl?.stopCmd) || !ctrl.stopCmd.length) {
+          return sendJson(res, 400, { ok: false, error: '未配置 memory/enhancer-control.json（需提供 startCmd / stopCmd）' });
+        }
+        const cfg = readCfg(root);
+        const cur = await checkEnhancer(cfg);
+        const isRunning = Boolean(cur.embedding.ok || cur.rerank.ok || cur.expand.ok);
+        const want = body?.action === 'start' || body?.action === 'stop' ? body.action : (isRunning ? 'stop' : 'start');
+        const cmdArr = want === 'start' ? ctrl.startCmd : ctrl.stopCmd;
+        const execResult = await new Promise((resolveExec) => {
+          execFile(cmdArr[0], cmdArr.slice(1), { timeout: 60000, windowsHide: true }, (err, stdout, stderr) => {
+            resolveExec({ ok: !err, error: err?.message || '', out: String(stdout || stderr || '').trim().slice(0, 300) });
+          });
+        });
+        const next = await checkEnhancer(cfg);
+        sendJson(res, execResult.ok ? 200 : 500, {
+          ok: execResult.ok,
+          action: want,
+          detail: execResult.out || execResult.error,
+          ...next,
+        });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/enhancer/sync-vectors') {
+        const cfg = readCfg(root);
+        if (!cfg.embedding?.endpoint) {
+          return sendJson(res, 400, { ok: false, error: '未配置 embedding.endpoint' });
+        }
+        const lib = loadLibrary(root);
+        const r = await syncVectors(
+          root,
+          lib.items || [],
+          (texts) => embedTexts(texts, cfg.embedding),
+          { model: cfg.embedding.model || 'default', batchSize: cfg.embedding.batchSize },
+        );
+        sendJson(res, r.ok ? 200 : 502, {
+          ok: r.ok,
+          reused: r.reused ?? 0,
+          computed: r.computed ?? 0,
+          total: r.total ?? 0,
+          dim: r.dim ?? 0,
+          model: r.model ?? '',
+          error: r.ok ? '' : (r.reason || 'sync-failed'),
+        });
+        return;
+      }
+
+      // ── Bot / 多客户端硬隔离路由模式开关（proxy / mcp / direct + 自动降级）────
+      if (method === 'GET' && pathname === '/api/route') {
+        const pid = url.searchParams.get('personaId') || 'default';
+        const sid = url.searchParams.get('sessionId') || '';
+        const cfg = readBotRouteConfig(root);
+        const resolved = await resolveBotRoute(root, { personaId: pid, sessionId: sid });
+        sendJson(res, 200, { ok: true, config: cfg, resolved });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/route') {
+        const body = await readJsonBody(req);
+        const r = writeBotRouteConfig(root, body || {});
+        if (!r.ok) return sendJson(res, 400, r);
+        const resolved = await resolveBotRoute(root, { personaId: body?.personaId || 'default' });
+        sendJson(res, 200, { ok: true, config: r.config, resolved });
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/snapshots') {
         let snapshots = [];
         try {
@@ -1588,6 +1912,77 @@ export function createStudioServer(opts = {}) {
           baseline: out.baseline ?? null,
           snapshots: listSnapshots(root).map(publicSnapshot),
         });
+        return;
+      }
+
+      // tobs (botharness) Bot 自动扫描、角色同步与 ModelHub 零侵入接管
+      if (method === 'GET' && pathname === '/api/tobs/scan') {
+        const tobsDir = url.searchParams.get('tobsDir') || defaultTobsDir();
+        const modelhubUrl = url.searchParams.get('modelhubUrl') || undefined;
+        const proxyUrl = url.searchParams.get('proxyUrl') || undefined;
+        const probeModelHub = url.searchParams.get('probeModelHub') !== '0';
+        const out = await scanTobsBots(root, { tobsDir, modelhubUrl, proxyUrl, probeModelHub });
+        sendJson(res, 200, { ...out, savedCount: Object.keys(readTobsSyncState(root).bots || {}).length });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/tobs/sync') {
+        const body = await readJsonBody(req);
+        const commonOpts = {
+          tobsDir: body?.tobsDir || undefined,
+          modelhubUrl: body?.modelhubUrl || undefined,
+          proxyUrl: body?.proxyUrl || undefined,
+          takeover: body?.takeover === true,
+          force: body?.force === true,
+          syncDsh: body?.syncDsh !== false,
+          profiles: Array.isArray(body?.profiles) ? body.profiles : undefined,
+        };
+        if (body?.all === true || !body?.slug) {
+          const out = await syncAllTobsBots(root, commonOpts);
+          sendJson(res, out.ok ? 200 : 207, out);
+          return;
+        }
+        const out = await syncTobsBot(root, String(body.slug), {
+          ...commonOpts,
+          personaId: body?.personaId || undefined,
+          aliasId: body?.aliasId || undefined,
+        });
+        if (!out.ok) return sendJson(res, 400, out);
+        const scan = await scanTobsBots(root, {
+          tobsDir: commonOpts.tobsDir,
+          modelhubUrl: commonOpts.modelhubUrl,
+          proxyUrl: commonOpts.proxyUrl,
+          probeModelHub: true,
+        });
+        sendJson(res, 200, { ...out, scan });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/tobs/takeover') {
+        const body = await readJsonBody(req);
+        const slug = String(body?.slug || '').trim();
+        if (!slug) return sendJson(res, 400, { ok: false, error: 'slug 必填' });
+        const enable = body?.enable !== false;
+        const commonOpts = {
+          tobsDir: body?.tobsDir || undefined,
+          modelhubUrl: body?.modelhubUrl || undefined,
+          proxyUrl: body?.proxyUrl || undefined,
+          personaId: body?.personaId || undefined,
+          aliasId: body?.aliasId || undefined,
+          syncDsh: body?.syncDsh !== false,
+          profiles: Array.isArray(body?.profiles) ? body.profiles : undefined,
+        };
+        const out = enable
+          ? await enableModelHubTakeover(root, slug, commonOpts)
+          : await disableModelHubTakeover(root, slug, commonOpts);
+        if (!out.ok) return sendJson(res, out.modelhubOffline ? 503 : 400, out);
+        const scan = await scanTobsBots(root, {
+          tobsDir: commonOpts.tobsDir,
+          modelhubUrl: commonOpts.modelhubUrl,
+          proxyUrl: commonOpts.proxyUrl,
+          probeModelHub: true,
+        });
+        sendJson(res, 200, { ...out, scan });
         return;
       }
 

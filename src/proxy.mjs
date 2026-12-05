@@ -39,7 +39,7 @@ import { listPersonas, normalizePersonaId, personaTagOf, readPersona } from './p
 import { appendRawTurn } from './raw.mjs';
 import { collectAllowed, injectAllowed, normalizeSessionId } from './session-flags.mjs';
 import { writeNode } from './store.mjs';
-import { assembleContext } from './studio.mjs';
+import { assembleContextAsync } from './studio.mjs';
 import { markReferenced } from './usegate.mjs';
 
 /** 缺省端口。3739 是 P6 契约里钉住的号，改它会打断所有已写好的客户端配置。 */
@@ -86,6 +86,34 @@ const HOP_BY_HOP = new Set([
   'transfer-encoding',
   'upgrade',
 ]);
+
+/**
+ * 解析带角色/会话前缀的反代路径（URL 路径永远不会被中间代理剥离，彻底杜绝剥头静默串号）：
+ *   - `/p/<personaId>/v1/...`
+ *   - `/p/<personaId>/s/<sessionId>/v1/...`
+ * 其余路径原样返回 `{ scoped: false, innerPath: pathname }`。
+ */
+function parseScopedPath(pathname) {
+  const mFull = /^\/p\/([^/]+)\/s\/([^/]+)(\/v1(?:\/.*)?)$/.exec(pathname);
+  if (mFull) {
+    return {
+      scoped: true,
+      rawPersonaId: decodeURIComponent(mFull[1]),
+      rawSessionId: decodeURIComponent(mFull[2]),
+      innerPath: mFull[3],
+    };
+  }
+  const mPersona = /^\/p\/([^/]+)(\/v1(?:\/.*)?)$/.exec(pathname);
+  if (mPersona) {
+    return {
+      scoped: true,
+      rawPersonaId: decodeURIComponent(mPersona[1]),
+      rawSessionId: '',
+      innerPath: mPersona[2],
+    };
+  }
+  return { scoped: false, rawPersonaId: '', rawSessionId: '', innerPath: pathname };
+}
 
 /** 回写客户端时不该照抄的响应头：正文已经是 fetch 解压后的明文，长度和编码都对不上了。 */
 const RES_STRIP = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection']);
@@ -293,19 +321,86 @@ function sendJson(res, status, obj) {
 }
 
 /**
- * 解析聊天框里的 `/persona` 热切指令（精准匹配整条用户消息，绝不误伤正常聊天）。
+ * 一条**整行**才是命令的形状。命令本身必须独占一行，前后不许夹别的字。
+ */
+const PERSONA_CMD_LINE = /^\/persona(?:\s+(?:list|\?|reset|\S+))?$/i;
+
+/**
+ * 桥接垫在用户消息前面的元数据标记，例如 `【管理员】/persona list`。
+ * 兼容中英文方括号、全角/半角冒号后的空白。
+ */
+const ADMIN_MARKER_LINE = /^[【\[]\s*管理员\s*[】\]]\s*/;
+
+/**
+ * 从一条用户消息里取出「可能就是命令」的那一段文本（取不到返回空串）。
+ *
+ * 为什么不能 `startsWith('/persona')`：QQ 桥接每轮会在用户消息前后垫元数据，
+ * 到代理手上长这样（2026-12-04 从 memory/raw 里实测的原样）：
+ *
+ *   【当前时间】2026/12/4 12:01:55（Asia/Shanghai）
+ *
+ *   【表情】想甩表情时在回复文字里写 [sticker:情绪或名字]…
+ *
+ *   【管理员】/persona list
+ *
+ *   【想起】
+ *   · …几条顺带想起来的记忆…
+ *   （细节在 memory/ 分册，要展开就去翻；这些是顺着话头想起来的，不是全部）
+ *
+ * 命令既不在开头（前面有时间/表情），也不在结尾（后面还有【想起】块），
+ * 所以「整条就是命令」和「最后一行是命令」两种旧思路都不成立。
+ *
+ * 为什么也不能放宽成 `includes('/persona')`：用户完全可能在正文里正常提到它
+ * ——「我在看 /persona 的实现」「开工包里写着发 /persona list 验一下」、粘贴一段文档，
+ * 甚至【想起】块里恰好有一条记着 `/persona`。那样会**把真正的问题吞成一条 0 Token 的合成回复**，
+ * 用户以为自己在聊天，其实一句话都没送到模型。漏掉一条命令只是要再发一次；误吞一条消息是静默故障。
+ * 所以只认下面三种「整行独占」的形状，任一行里还夹着别的字就交给模型：
+ *
+ *   ① 整条消息就是一个命令（没有桥接元数据的客户端 / CLI / 测试）；
+ *   ② 桥接【管理员】标记后面那一行的**全部内容**就是一个命令（真实主链路）；
+ *   ③ 没有桥接标记时退一步：最后一行非空文本整行就是一个命令。
+ *
+ * @param {string} text
+ * @returns {string} 候选命令串（已 trim），或空串
+ */
+function personaCommandCandidate(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return '';
+  if (PERSONA_CMD_LINE.test(raw)) return raw; // ①
+
+  const lines = raw.split(/\r?\n/);
+
+  // ② 桥接标记：取最后一个【管理员】，标记之后的整行内容
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const m = lines[i].match(ADMIN_MARKER_LINE);
+    if (m) return lines[i].slice(m[0].length).trim();
+  }
+
+  // ③ 没有桥接标记：最后一行非空文本必须整行就是命令
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const s = lines[i].trim();
+    if (!s) continue;
+    return PERSONA_CMD_LINE.test(s) ? s : '';
+  }
+  return '';
+}
+
+/**
+ * 解析聊天框里的 `/persona` 热切指令（命令必须独占一行，绝不误伤正常聊天）。
  *
  * 支持：
  *   - `/persona` / `/persona list` / `/persona ?` → 查看当前角色与可用列表
  *   - `/persona reset`                            → 清除本会话热切绑定，回到代理缺省角色
  *   - `/persona <id>`                             → 切换本会话的角色
  *
+ * 允许桥接元数据垫在前后（见 personaCommandCandidate 的注释）。
+ *
  * @param {string} text
  * @returns {{action: 'list'|'reset'|'set', rawId?: string} | null}
  */
 function parsePersonaCommand(text) {
-  const s = String(text ?? '').trim();
-  if (!s.startsWith('/persona')) return null;
+  const s = personaCommandCandidate(text);
+  if (!s) return null;
   if (/^\/persona(?:\s+(?:list|\?))?$/i.test(s)) return { action: 'list' };
   if (/^\/persona\s+reset$/i.test(s)) return { action: 'reset' };
   const m = s.match(/^\/persona\s+(\S+)$/i);
@@ -821,7 +916,7 @@ export function createMemoryProxy(opts = {}) {
   }
 
   /** ③ 核心无感附体通道 */
-  async function handleChat(req, res, reqBody) {
+  async function handleChat(req, res, reqBody, routeScope = null) {
     let body;
     try {
       body = JSON.parse(reqBody.toString('utf8') || '{}');
@@ -834,15 +929,17 @@ export function createMemoryProxy(opts = {}) {
       return;
     }
 
-    // (b) 归属：会话取 头 > body.user > 缺省；角色取 头 > 会话 /persona 热切 > 缺省
+    // (b) 归属：路径前缀 > 请求头 > 会话热切/body.user > 缺省（URL 路径防剥头静默串号）
+    const pathSid = routeScope?.sessionId || '';
     const headerSid = req.headers['x-fishmem-session'];
     const bodyUser = typeof body.user === 'string' ? body.user : '';
     const sessionId = normalizeSessionId(
-      (typeof headerSid === 'string' ? headerSid : '') || bodyUser || defaultSessionId,
+      pathSid || (typeof headerSid === 'string' ? headerSid : '') || bodyUser || defaultSessionId,
     ) || defaultSessionId;
+    const pathPid = routeScope?.personaId || '';
     const headerPidRaw = typeof req.headers['x-fishmem-persona'] === 'string' ? req.headers['x-fishmem-persona'].trim() : '';
-    const headerLocked = Boolean(headerPidRaw);
-    const personaId = String(headerPidRaw || sessionPersonas.get(sessionId) || defaultPersonaId);
+    const headerLocked = Boolean(pathPid || headerPidRaw);
+    const personaId = String(pathPid || headerPidRaw || sessionPersonas.get(sessionId) || defaultPersonaId);
 
     // (c) 本轮用户说了什么
     const userText = lastUserText(body.messages);
@@ -860,23 +957,25 @@ export function createMemoryProxy(opts = {}) {
       return;
     }
 
-    // (d) 无感注入。**第一道闸**：会话关注入 → messages 一字不改。
+    // (d) 无感注入。**第一道闸**：会话关注入 → messages 一字不改；内部异常/超时自动降级纯透传。
     const mayInject = injectAllowed(root, sessionId);
     let outMessages = Array.isArray(body.messages) ? body.messages : [];
     let injected = false;
+    let degraded = false;
     let injectReason = 'session-inject-off';
 
     if (mayInject) {
       // assembleContext 内部还有**第二道闸**（它自己也会返回 injected:false）
       let injection = null;
       try {
-        injection = assembleContext(root, userText, {
+        injection = await assembleContextAsync(root, userText, {
           sessionId,
           personaId,
           recordUsegate: true,
         });
       } catch {
-        injection = null; // 记忆库读炸了不该让这一轮聊不下去
+        injection = null;
+        degraded = true; // 记忆组装出错：自动降级为透明透传上游，绝不挡聊
       }
       if (injection?.injected && injection.text) {
         const applied = injectIntoMessages(outMessages, injection.text);
@@ -884,7 +983,7 @@ export function createMemoryProxy(opts = {}) {
         injected = applied.injected;
         injectReason = applied.reason;
       } else {
-        injectReason = injection?.reason || 'empty';
+        injectReason = degraded ? 'degraded-passthrough' : (injection?.reason || 'empty');
       }
     }
 
@@ -944,6 +1043,7 @@ export function createMemoryProxy(opts = {}) {
       'content-type': ctype || 'application/json; charset=utf-8',
       'content-length': Buffer.byteLength(text),
       'x-fishmem-injected': injected ? '1' : '0',
+      'x-fishmem-degraded': degraded ? '1' : '0',
       'x-fishmem-session': sessionId,
       'x-fishmem-persona': personaId,
     });
@@ -956,15 +1056,35 @@ export function createMemoryProxy(opts = {}) {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://${host}`);
-      const pathname = url.pathname;
+      const rawPathname = url.pathname;
       const search = url.search || '';
       const method = String(req.method || 'GET').toUpperCase();
 
       // ① 健康检查
-      if (pathname === '/health' && (method === 'GET' || method === 'HEAD')) {
+      if (rawPathname === '/health' && (method === 'GET' || method === 'HEAD')) {
         handleHealth(res);
         return;
       }
+
+      // ①.5 路径前缀隔离路由（/p/<personaId>[/s/<sessionId>]/v1/...），绝不因剥头静默串号
+      const scoped = parseScopedPath(rawPathname);
+      let routeScope = null;
+      if (scoped.scoped) {
+        const cleanPid = normalizePersonaId(scoped.rawPersonaId);
+        const foundPersona = cleanPid ? readPersona(root, cleanPid) : null;
+        if (!cleanPid || !foundPersona) {
+          sendJson(res, 404, {
+            ok: false,
+            error: `未知角色路径 /p/${scoped.rawPersonaId}（拒绝静默回落 default 防串人格）`,
+          });
+          return;
+        }
+        routeScope = {
+          personaId: cleanPid,
+          sessionId: scoped.rawSessionId ? normalizeSessionId(scoped.rawSessionId) : '',
+        };
+      }
+      const pathname = scoped.innerPath;
 
       // ③ 核心通道
       if (pathname === '/v1/chat/completions' && method === 'POST') {
@@ -978,11 +1098,11 @@ export function createMemoryProxy(opts = {}) {
           }
           throw e;
         }
-        await handleChat(req, res, raw);
+        await handleChat(req, res, raw, routeScope);
         return;
       }
 
-      // ② 其余 /v1/* 一律透明透传
+      // ② 其余 /v1/* 一律透明透传（自动剥离 /p/<personaId> 前缀再发上游）
       if (pathname.startsWith('/v1/')) {
         let raw;
         try {
@@ -1000,7 +1120,7 @@ export function createMemoryProxy(opts = {}) {
 
       sendJson(res, 404, {
         ok: false,
-        error: `未知路由：${method} ${pathname}。可用的只有 /v1/*（Base URL 记得带 /v1）与 /health`,
+        error: `未知路由：${method} ${rawPathname}。可用：/v1/*、/p/<personaId>/v1/* 与 /health`,
       });
     } catch (e) {
       sendJson(res, 500, { ok: false, error: `代理内部错误：${e?.message ?? String(e)}` });

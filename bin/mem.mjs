@@ -38,9 +38,13 @@ import { formatReport, runEval } from '../src/eval.mjs';
 // CLI 只负责取参数、调一次、按 --json 切换输出（与 usegate / doctor 同一个分工）。
 import { appendExemplar, listExemplars } from '../src/exemplars.mjs';
 import { buildLedger, formatLedger } from '../src/ledger.mjs';
+// 习惯层（P9）：「触发条件 → 动作」那几条硬规矩。CLI 同样是薄壳 ——
+// 路径、20 条 / 600 字上限、隔离、原子写全在 src/habits.mjs 里，与 Studio / MCP 同源。
+import { addHabit, habitsPathOf, listHabits, removeHabit } from '../src/habits.mjs';
 // 多角色（P4-3/P4-5）：画像、永久档、口吻提示、四套预设全在 src/personas.mjs 里。
 // CLI 只做「取参数 → 调一次 → 按 --json 切输出」，和 MCP 说的是同一份真源。
 import {
+  DEFAULT_PERSONA_ID,
   VOICE_PRESETS,
   deletePersona,
   listPersonas,
@@ -59,6 +63,15 @@ import {
   setSession,
 } from '../src/session-flags.mjs';
 import { syncWatchedSessions } from '../src/sessions-sync.mjs';
+import {
+  defaultTobsDir,
+  disableModelHubTakeover,
+  enableModelHubTakeover,
+  readTobsSyncState,
+  scanTobsBots,
+  syncAllTobsBots,
+  syncTobsBot,
+} from '../src/tobs-sync.mjs';
 // 原文层反查（P5）：旁路命令，只读 raw/，不进任何检索/注入链路。
 import { searchRaw } from '../src/raw.mjs';
 import { breakStaleLock, staleReport } from '../src/lock.mjs';
@@ -82,6 +95,11 @@ import { SUPPORTED_CLIENTS, checkMcpConnection, mergeMcpConfigFile, renderClient
 import { exportMarkdownView } from '../src/export-md.mjs';
 // 超长角色卡一键三层无损导入：拆成永久档 + 言行示范 + 原子细则节点。
 import { buildCardSplitPrompt, importCardToPersona } from '../src/import-card.mjs';
+// 标准化 A+B 检索增强（P8）：接口体检与纯文件增量向量同步。
+import { checkEnhancer, embedTexts } from '../src/enhancer.mjs';
+import { syncVectors } from '../src/vectors.mjs';
+// Bot / 多客户端硬隔离路由开关（默认 proxy 路径隔离，反代故障自动降级为 MCP 硬锁或直连）。
+import { readBotRouteConfig, resolveBotRoute, writeBotRouteConfig } from '../src/bot-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8'));
@@ -119,6 +137,14 @@ const USAGE = `mem ${PKG.version} —— 本地记忆核
                                       chat 态注入时摆几条当【说话的样子】，work 态不给
   mem exemplar add --scene <场景> --user <对方> --reply <回法> [--tags a,b] [--dir <库根>]
                                       追加一条言行示范锚点（纯 append，发号 e0001 起）
+  mem habit list [--persona <id>] [--dir <库根>] [--json]
+                                      列习惯层（触发条件 → 动作，每轮必带）：
+                                      默认 <库根>/habits.md，其他角色 personas/<id>/habits.md
+                                      硬上限 20 条 / 600 字；超限会明说，绝不静默截尾
+  mem habit add [--scope all|chat|work] [--persona <id>] [--dir <库根>] <text>
+                                      追加一条习惯（正文占一行；已在列表里的会拒收）
+  mem habit remove (--index <N> | --match <关键词>) [--persona <id>] [--dir <库根>]
+                                      删第 N 条（从 1 起）或含关键词的那几条
   mem ledger [--dir <库根>] [--json]  成本与有用率账本一段看完：每轮注入多少字 /
                                       库里活的有多少 / 原文占多大盘 / 注入的有没有被引用
   mem flags list [--dir <库根>] [--json]
@@ -139,6 +165,10 @@ const USAGE = `mem ${PKG.version} —— 本地记忆核
                                       删一个角色（连它的永久档与言行示范一起）—— default 不许删
   mem sync [--src <目录>] [--dir <库根>] [--json]
                                       增量扫描外部会话目录（默认 ~/.dsh/sessions），仅同步「采集=开」的会话到 raw/
+  mem tobs scan [--tobs-dir <目录>] [--dir <库根>] [--json]
+  mem tobs sync [<slug> | --all] [--takeover] [--dir <库根>] [--json]
+  mem tobs takeover <slug> [--off] [--dir <库根>] [--json]
+                                      自动扫描 tobs Bot、一键拆卡同步隔离角色并开启/关闭 ModelHub 零侵入接管
   mem raw-search <query> [--dir <库根>] [--limit 5] [--context 1] [--session ID] [--json]
                                       在原文层（raw/ 对话原文）里反查原话，按需用，不进常规检索
   mem threats <text> [--json]
@@ -210,6 +240,14 @@ const USAGE = `mem ${PKG.version} —— 本地记忆核
                   [--upstream <url> --model <模型> [--api-key <key>]] [--prompt-only] [--dry-run] [--json]
                                       把超长角色卡（Markdown/TXT/JSON）一键无损拆进三层：
                                       永久档(≤900字) + 言行示范 + 原子细则记忆（默认完全独立隔离）
+  mem enhancer check [--dir <库根>] [--json]
+                                      体检 A+B 外部检索增强接口（expand / embedding / rerank）连通性与耗时
+  mem enhancer sync-vectors [--dir <库根>] [--json]
+                                      按当前 embedding 配置增量同步本地 index/vectors.f32 纯文件向量缓存
+  mem route status [--dir <库根>] [--json]
+  mem route set --mode proxy|mcp|direct [--fallback mcp|direct] [--proxy-url <url>] [--upstream <url>] [--dir <库根>]
+  mem route resolve [--persona <id>] [--session <sid>] [--dir <库根>] [--json]
+                                      切换 Bot/客户端接入模式（默认走反代 /p/<id>/v1，反代异常自动降级到 MCP 硬锁或直连）
   mem snapshot --restore <名字> [--yes]
                                       恢复。不给 --yes 只显示会覆盖什么；
                                       给 --yes 会先把**当前**状态打一份 before-restore
@@ -227,7 +265,7 @@ function fail(code, msg) {
 /** 纯开关型 flag：后面跟的东西**不是**它的值，而是正文/位置参数。
  *  不列出来的话 `mem write --force "文本"` 会把文本当成 --force 的值吃掉，
  *  然后报「用法错误」—— 用户看着命令没写错，只能怀疑是自己不会用。 */
-const BOOL_FLAGS = new Set(['force', 'force-merge', 'json', 'no-task', 'full', 'vectors', 'help', 'version', 'fix', 'quiet', 'dry-run', 'status', 'reset', 'no-mark', 'no-threat-scan', 'share-facts', 'prompt-only',
+const BOOL_FLAGS = new Set(['force', 'force-merge', 'json', 'no-task', 'full', 'vectors', 'help', 'version', 'fix', 'quiet', 'dry-run', 'status', 'reset', 'no-mark', 'no-threat-scan', 'share-facts', 'prompt-only', 'lock-persona', 'unlock-persona',
   // 整理中间层与快照（2026-11-29）。这几个**必须是纯开关**：
   // `--show`、`--apply`、`--list`、`--yes` 后面跟的东西是另一个参数（--date、快照名），
   // 不列出来会把 `mem digest --show --date 20261128` 的 `--date` 吃成 --show 的值。
@@ -2030,6 +2068,90 @@ function cmdExemplar(argv) {
 }
 
 /**
+ * mem habit —— 习惯层（P9）：「触发条件 → 动作」的硬规矩，每轮必带。
+ *
+ * 与 exemplar 的分工：示范是「像这样说话」的样本对（可以被学歪），习惯是「不许这样」的规矩（照做）。
+ * 与 persona pinned 的分工：永久档是**人**写的、只读正文；习惯层是随时可加可删的短清单。
+ *
+ * 三个动作都只是 src/habits.mjs 的薄壳：20 条 / 600 字上限（写入拒收、读取照给 + ⚠）、
+ * 角色分居路径、原子写在那边 —— 这里**不许**再抄一遍判断，否则 CLI 与 Studio 会分叉。
+ * @returns {number} 退出码
+ */
+function cmdHabit(argv) {
+  const { cmd, flags, rest } = parseArgv(argv);
+  const sub = typeof cmd === 'string' ? cmd : '';
+  const root = resolveRoot(flags);
+  const usage = '用法：mem habit list [--persona <id>] [--dir <库根>] [--json]\n'
+    + '      mem habit add [--scope all|chat|work] [--persona <id>] [--dir <库根>] <text>\n'
+    + '      mem habit remove (--index <N> | --match <关键词>) [--persona <id>] [--dir <库根>]';
+
+  // 角色 id：**给了但不合法当场报错**，不像注入侧那样回落默认角色 ——
+  // 读错库顶多少几条规矩，写错库是"我以为记在 coach 名下，实际改了默认库"。
+  const pidRaw = typeof flags.persona === 'string' ? flags.persona.trim() : '';
+  const pid = normalizePersonaId(pidRaw) || DEFAULT_PERSONA_ID;
+  if (pidRaw && !normalizePersonaId(pidRaw)) {
+    return fail(EXIT.ARGS, `角色 id 不合法：${pidRaw}（只允许小写字母数字开头，含 _ - ，最长 40 位）\n${usage}`);
+  }
+
+  if (sub === 'list') {
+    const list = listHabits(root, { personaId: pid });
+    if (!list.ok) return fail(EXIT.CORRUPT, `习惯层读不出来：${list.error}`);
+    if (flags.json) {
+      // stdout 保持纯 JSON（`mem habit list --json | jq` 要能用），提示一律走 stderr
+      process.stdout.write(`${JSON.stringify({ ...list, personaId: pid }, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(`习惯层（${pid}）：${list.path}\n`);
+    if (!list.count) {
+      process.stdout.write('（空 —— 还没有任何习惯）\n');
+      process.stderr.write('加一条：mem habit add --scope chat "跟主人日常聊天 → 一行说完，不换行，不用句号"\n');
+      return EXIT.OK;
+    }
+    for (const it of list.items) {
+      const idx = String(it.index).padStart(2, ' ');
+      process.stdout.write(`${idx}. [${it.scope}] ${it.text}\n`);
+    }
+    process.stdout.write(`共 ${list.count}/${list.maxItems} 条，${list.chars}/${list.maxChars} 字\n`);
+    // 超限是**读侧**的事：原样全注入，但人要在这里被告知一次（写侧才是拒收）
+    if (list.overLimit && list.warn) process.stderr.write(`${list.warn}\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'add') {
+    // 正文走位置参数并拼回空格：`mem habit add 先给结论 再给过程`（没加引号）也不该只记头三个字
+    const text = rest.length
+      ? rest.join(' ').trim()
+      : (typeof flags.text === 'string' ? flags.text.trim() : '');
+    if (!text) return fail(EXIT.ARGS, `缺习惯正文（一条习惯 = 「触发条件 → 动作」一句话）\n${usage}`);
+    const r = addHabit(root, { text, scope: flags.scope, personaId: pid });
+    if (!r.ok) return fail(EXIT.ARGS, r.error);
+    process.stdout.write(`已加入习惯（${r.personaId} 第 ${r.item.index} 条）：${r.item.text}\n`);
+    process.stderr.write(`（落盘：${habitsPathOf(root, r.personaId)}；现 ${r.count}/${r.maxItems} 条，${r.chars}/${r.maxChars} 字）\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'remove') {
+    const hasIdx = typeof flags.index === 'string' && flags.index.trim() !== '';
+    const hasMatch = typeof flags.match === 'string' && flags.match.trim() !== '';
+    if (!hasIdx && !hasMatch) return fail(EXIT.ARGS, `缺 --index 或 --match\n${usage}`);
+    const r = removeHabit(root, {
+      index: hasIdx ? flags.index : undefined,
+      match: hasMatch ? flags.match : undefined,
+      personaId: pid,
+    });
+    if (!r.ok) return fail(EXIT.ARGS, r.error);
+    const gone = r.removedItems.map((it) => `[${it.scope}] ${it.text}`).join('；');
+    process.stdout.write(`已删除 ${r.removed} 条习惯：${gone}\n`);
+    process.stderr.write(`（现剩 ${r.count}/${r.maxItems} 条，${r.chars}/${r.maxChars} 字）\n`);
+    return EXIT.OK;
+  }
+
+  // 裸 `mem habit`：打用法退 1（K4 会拿 `mem habit --dir <tmp>` 探一次，
+  // 这里必须是一句用法，不能是「不认识子命令」，更不能是内部错误）。
+  return fail(EXIT.ARGS, usage);
+}
+
+/**
  * mem ledger —— 成本与有用率账本（P1-4）。
  *
  * 一条命令看完整条价值链：每轮注入多少字（代价）→ 库存多健康 → 原文占多大盘 → 注入的东西
@@ -2436,7 +2558,205 @@ async function cmdImportCard(argv) {
   return EXIT.OK;
 }
 
-  switch (cmd) {
+async function cmdEnhancer(argv) {
+  const { cmd: sub, flags } = parseArgv(argv);
+  const json = Boolean(flags.json);
+  const root = resolveRoot(flags);
+  const cfgPath = join(root, 'config.json');
+  const cfg = existsSync(cfgPath) ? parseConfig(readFileSync(cfgPath, 'utf8')) : mergeConfig({});
+
+  if (!sub || sub === 'check') {
+    const r = await checkEnhancer(cfg);
+    if (json) {
+      process.stdout.write(`${JSON.stringify({ ok: true, dir: root, ...r }, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    const fmt = (name, x) =>
+      `  ${name.padEnd(10)} ${x.configured ? (x.ok ? `✅ OK (${x.ms}ms)` : `❌ ${x.reason} (${x.ms}ms)`) : '— 未配置'}  [开关=${x.enabled ? '开' : '关'}]`;
+    process.stdout.write(
+      `fishmem 检索增强体检（总开关：${r.enabled ? '开' : '关'}）\n`
+      + `${fmt('expand', r.expand)}\n`
+      + `${fmt('embedding', r.embedding)}\n`
+      + `${fmt('rerank', r.rerank)}\n`,
+    );
+    return EXIT.OK;
+  }
+
+  if (sub === 'sync-vectors') {
+    if (!cfg.embedding?.endpoint) {
+      return fail(EXIT.ARGS, '尚未配置 embedding.endpoint（请在 memory/config.json 中填写本地 llama-server 或兼容 /v1/embeddings 地址）');
+    }
+    const lib = loadLibrary(root);
+    const r = await syncVectors(
+      root,
+      lib.items || [],
+      (texts) => embedTexts(texts, cfg.embedding),
+      { model: cfg.embedding.model || 'default', batchSize: cfg.embedding.batchSize },
+    );
+    if (!r.ok) {
+      if (json) {
+        process.stdout.write(`${JSON.stringify({ ok: false, reason: r.reason }, null, 2)}\n`);
+        return EXIT.UNAVAILABLE;
+      }
+      return fail(EXIT.UNAVAILABLE, `向量同步失败：${r.reason}`);
+    }
+    if (json) {
+      process.stdout.write(`${JSON.stringify({ ok: true, reused: r.reused, computed: r.computed, total: r.total, dim: r.dim, model: r.model }, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(`向量缓存同步完成：共 ${r.total} 条（复用 ${r.reused}，新增计算 ${r.computed}，维度 ${r.dim}，模型 ${r.model}）\n`);
+    return EXIT.OK;
+  }
+
+  return fail(EXIT.ARGS, `未知 enhancer 子命令：${sub}（可用：check / sync-vectors）`);
+}
+
+async function cmdRoute(argv) {
+  const { cmd: sub, flags } = parseArgv(argv);
+  const json = Boolean(flags.json);
+  const root = resolveRoot(flags);
+
+  if (!sub || sub === 'status') {
+    const cfg = readBotRouteConfig(root);
+    if (json) {
+      process.stdout.write(`${JSON.stringify({ ok: true, dir: root, config: cfg }, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(
+      `fishmem 接入路由配置（${root}）\n`
+      + `  主模式：${cfg.mode}（默认 proxy；可切 proxy / mcp / direct）\n`
+      + `  降级兜底：${cfg.fallbackMode}（反代不可用时自动切回）\n`
+      + `  反代基址：${cfg.proxyUrl}\n`
+      + `  直连上游：${cfg.upstreamUrl}\n`
+      + `  MCP 锁角色：${cfg.lockPersona ? '开（--lock-persona）' : '关'}\n`,
+    );
+    return EXIT.OK;
+  }
+
+  if (sub === 'set') {
+    const patch = {};
+    if (typeof flags.mode === 'string') patch.mode = flags.mode.trim();
+    if (typeof flags.fallback === 'string') patch.fallbackMode = flags.fallback.trim();
+    if (typeof flags['proxy-url'] === 'string') patch.proxyUrl = flags['proxy-url'].trim();
+    if (typeof flags.upstream === 'string') patch.upstreamUrl = flags.upstream.trim();
+    if (flags['unlock-persona']) patch.lockPersona = false;
+    if (flags['lock-persona']) patch.lockPersona = true;
+    const r = writeBotRouteConfig(root, patch);
+    if (!r.ok) return fail(EXIT.ARGS, `切换失败：${r.error}`);
+    if (json) {
+      process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(`已切换接入模式：mode=${r.config.mode}，fallback=${r.config.fallbackMode}，proxy=${r.config.proxyUrl}，upstream=${r.config.upstreamUrl}\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'resolve') {
+    const personaId = typeof flags.persona === 'string' ? flags.persona.trim() : 'default';
+    const sessionId = typeof flags.session === 'string' ? flags.session.trim() : '';
+    const r = await resolveBotRoute(root, { personaId, sessionId });
+    if (!r.ok) {
+      if (json) process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+      else process.stderr.write(`解析失败：${r.error}\n`);
+      return EXIT.ARGS;
+    }
+    if (json) {
+      process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(
+      `[${r.activeMode}${r.degraded ? ' · 已自动降级' : ''}] 角色 ${r.personaId}\n`
+      + `  baseURL：${r.baseURL}\n`
+      + (r.mcp ? `  MCP 命令：${r.mcp.command} ${r.mcp.args.join(' ')}\n` : '')
+      + `  说明：${r.notice}\n`,
+    );
+    return EXIT.OK;
+  }
+
+  return fail(EXIT.ARGS, `未知 route 子命令：${sub}（可用：status / set / resolve）`);
+}
+
+async function cmdTobs(argv) {
+  const { cmd, flags, rest } = parseArgv(argv);
+  const sub = typeof cmd === 'string' ? cmd.trim().toLowerCase() : '';
+  const root = resolveRoot(flags);
+  const asJson = Boolean(flags.json);
+  const tobsDir = (typeof flags['tobs-dir'] === 'string' && flags['tobs-dir'].trim()) || defaultTobsDir();
+  const modelhubUrl = (typeof flags.modelhub === 'string' && flags.modelhub.trim()) || undefined;
+  const proxyUrl = (typeof flags.proxy === 'string' && flags.proxy.trim()) || undefined;
+  const usage =
+    '用法：mem tobs scan [--tobs-dir <目录>] [--dir <库根>] [--json]\n' +
+    '      mem tobs sync [<slug> | --all] [--takeover] [--dir <库根>] [--json]\n' +
+    '      mem tobs takeover <slug> [--off] [--dir <库根>] [--json]';
+
+  if (!sub) return fail(EXIT.ARGS, usage);
+
+  if (sub === 'scan') {
+    const out = await scanTobsBots(root, { tobsDir, modelhubUrl, proxyUrl, probeModelHub: true });
+    const saved = readTobsSyncState(root);
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify({ ...out, savedCount: Object.keys(saved.bots || {}).length }, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    if (!out.found) {
+      process.stdout.write(`未发现 tobs Bot（扫描目录：${out.tobsDir}）\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(
+      `发现 ${out.summary.total} 个 tobs Bot（已同步 ${out.summary.syncedCount} / 待同步 ${out.summary.needsSyncCount} / ModelHub 已接管 ${out.summary.takeoverCount}，ModelHub=${out.modelhub.online ? '在线' : '未运行'}）\n`,
+    );
+    for (const b of out.bots) {
+      const syncLabel = b.syncStatus === 'synced' ? '已同步' : b.syncStatus === 'outdated' ? '有更新' : '未同步';
+      const mhLabel = b.takeover.enabled ? `ModelHub已接管(${b.takeover.aliasId})` : '未接管';
+      process.stdout.write(`  - ${b.displayName} [${b.slug}]  SOUL=${b.soulChars}字  角色=${b.personaId}(${syncLabel})  ${mhLabel}\n`);
+    }
+    return EXIT.OK;
+  }
+
+  if (sub === 'sync') {
+    const wantAll = Boolean(flags.all);
+    const takeover = Boolean(flags.takeover);
+    const force = Boolean(flags.force);
+    const targetSlug = !wantAll && rest[0] ? String(rest[0]).trim() : '';
+    const out =
+      wantAll || !targetSlug
+        ? await syncAllTobsBots(root, { tobsDir, modelhubUrl, proxyUrl, takeover, force })
+        : await syncTobsBot(root, targetSlug, { tobsDir, modelhubUrl, proxyUrl, takeover });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+      return out.ok ? EXIT.OK : EXIT.ARGS;
+    }
+    if (!out.ok) return fail(EXIT.ARGS, `同步失败：${out.error || `失败 ${out.failed} 个`}`);
+    if (wantAll || !targetSlug) {
+      process.stdout.write(`tobs 批量同步完成：新同步 ${out.synced} 个，开启 ModelHub 接管 ${out.takenOver} 个，跳过 ${out.skipped} 个\n`);
+    } else {
+      process.stdout.write(
+        `已同步「${out.displayName}」→ 隔离角色 ${out.personaId}${out.takeover?.ok ? `，并已开启 ModelHub 接管（别名 ${out.takeover.aliasId}）` : ''}\n`,
+      );
+    }
+    return EXIT.OK;
+  }
+
+  if (sub === 'takeover') {
+    const slug = rest[0] ? String(rest[0]).trim() : '';
+    if (!slug) return fail(EXIT.ARGS, '用法：mem tobs takeover <slug> [--off] [--dir <库根>]');
+    const off = Boolean(flags.off);
+    const out = off
+      ? await disableModelHubTakeover(root, slug, { tobsDir, modelhubUrl, proxyUrl })
+      : await enableModelHubTakeover(root, slug, { tobsDir, modelhubUrl, proxyUrl });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+      return out.ok ? EXIT.OK : EXIT.ARGS;
+    }
+    if (!out.ok) return fail(EXIT.ARGS, out.error);
+    process.stdout.write(`${out.tip || '已完成'}\n`);
+    return EXIT.OK;
+  }
+
+  return fail(EXIT.ARGS, usage);
+}
+
+switch (cmd) {
     case 'init':
       return cmdInit(argv.slice(argv.indexOf(cmd) + 1));
     case 'config':
@@ -2453,12 +2773,16 @@ async function cmdImportCard(argv) {
       return cmdExemplar(argv.slice(argv.indexOf(cmd) + 1));
     case 'persona':
       return cmdPersona(argv.slice(argv.indexOf(cmd) + 1));
+    case 'habit':
+      return cmdHabit(argv.slice(argv.indexOf(cmd) + 1));
     case 'ledger':
       return cmdLedger(argv.slice(argv.indexOf(cmd) + 1));
     case 'flags':
       return cmdFlags(argv.slice(argv.indexOf(cmd) + 1));
     case 'sync':
       return cmdSync(argv.slice(argv.indexOf(cmd) + 1));
+    case 'tobs':
+      return cmdTobs(argv.slice(argv.indexOf(cmd) + 1));
     case 'threats':
       return cmdThreats(argv.slice(argv.indexOf(cmd) + 1));
     case 'review':
@@ -2495,6 +2819,10 @@ async function cmdImportCard(argv) {
       return cmdExportMd(argv.slice(argv.indexOf(cmd) + 1));
     case 'import-card':
       return cmdImportCard(argv.slice(argv.indexOf(cmd) + 1));
+    case 'enhancer':
+      return cmdEnhancer(argv.slice(argv.indexOf(cmd) + 1));
+    case 'route':
+      return cmdRoute(argv.slice(argv.indexOf(cmd) + 1));
     case 'raw-search':
       return cmdRawSearch(argv.slice(argv.indexOf(cmd) + 1));
     default:

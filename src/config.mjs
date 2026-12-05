@@ -245,6 +245,43 @@ export const DEFAULT_SESSION_FLAGS = {
   defaultInject: true,
 };
 
+/**
+ * 标准化 A+B 检索增强配置（P8，2026-12-04）：
+ *   全部缺省关闭（enabled: false），保证零依赖开源版默认行为逐字节不变；
+ *   接入本地 llama-server（支持 --lora / --embedding / --reranking）或兼容 API 时按需开启，
+ *   任意一路超时/离线自动静默降级回原生 BM25。
+ */
+export const DEFAULT_EMBEDDING = {
+  mode: 'auto',
+  model: null,
+  dim: 512,
+  endpoint: '',
+  apiKeyEnv: '',
+  timeoutMs: 2500,
+  batchSize: 32,
+};
+
+export const DEFAULT_ENHANCER = {
+  enabled: false,
+  expand: {
+    enabled: false,
+    endpoint: '',
+    model: '',
+    apiKeyEnv: '',
+    timeoutMs: 300,
+    maxTerms: 6,
+  },
+  rerank: {
+    enabled: false,
+    endpoint: '',
+    model: '',
+    apiKeyEnv: '',
+    timeoutMs: 400,
+    topN: 24,
+    blendWeight: 0.65,
+  },
+};
+
 /** 全部默认值，唯一来源 */
 export const DEFAULTS = {
   schema: 1,
@@ -267,7 +304,12 @@ export const DEFAULTS = {
   sessionFlags: { ...DEFAULT_SESSION_FLAGS },
   snapshot: { ...DEFAULT_SNAPSHOT },
   review: { ...DEFAULT_REVIEW },
-  embedding: { mode: 'auto', model: null, dim: 512 },
+  embedding: { ...DEFAULT_EMBEDDING },
+  enhancer: {
+    enabled: DEFAULT_ENHANCER.enabled,
+    expand: { ...DEFAULT_ENHANCER.expand },
+    rerank: { ...DEFAULT_ENHANCER.rerank },
+  },
   raw: { autoExport: false, exportDir: './raw' },
   lock: { timeoutMs: 5000, staleMs: 60000 },
 };
@@ -515,19 +557,67 @@ function validate(cfg) {
   if (typeof sf.defaultInject !== 'boolean') {
     throw new ConfigError(`sessionFlags.defaultInject 必须是布尔，实际 ${JSON.stringify(sf.defaultInject)}`);
   }
+
+  // ── embedding（B 路向量标准化连接校验）──
+  const emb = cfg.embedding;
+  if (typeof emb.endpoint !== 'string') {
+    throw new ConfigError(`embedding.endpoint 必须是字符串，实际 ${JSON.stringify(emb.endpoint)}`);
+  }
+  if (typeof emb.apiKeyEnv !== 'string') {
+    throw new ConfigError(`embedding.apiKeyEnv 必须是字符串，实际 ${JSON.stringify(emb.apiKeyEnv)}`);
+  }
+  if (!Number.isInteger(emb.timeoutMs) || emb.timeoutMs < 50) {
+    throw new ConfigError(`embedding.timeoutMs 必须是 ≥50 的整数，实际 ${JSON.stringify(emb.timeoutMs)}`);
+  }
+  if (!Number.isInteger(emb.batchSize) || emb.batchSize < 1 || emb.batchSize > 512) {
+    throw new ConfigError(`embedding.batchSize 必须是 [1,512] 的整数，实际 ${JSON.stringify(emb.batchSize)}`);
+  }
+
+  // ── enhancer（A 路扩词 + 精排标准化配置校验）──
+  const enh = cfg.enhancer;
+  if (typeof enh.enabled !== 'boolean') {
+    throw new ConfigError(`enhancer.enabled 必须是布尔，实际 ${JSON.stringify(enh.enabled)}`);
+  }
+  const ex = enh.expand;
+  if (typeof ex.enabled !== 'boolean') {
+    throw new ConfigError(`enhancer.expand.enabled 必须是布尔，实际 ${JSON.stringify(ex.enabled)}`);
+  }
+  for (const k of ['endpoint', 'model', 'apiKeyEnv']) {
+    if (typeof ex[k] !== 'string') {
+      throw new ConfigError(`enhancer.expand.${k} 必须是字符串，实际 ${JSON.stringify(ex[k])}`);
+    }
+  }
+  if (!Number.isInteger(ex.timeoutMs) || ex.timeoutMs < 20) {
+    throw new ConfigError(`enhancer.expand.timeoutMs 必须是 ≥20 的整数，实际 ${JSON.stringify(ex.timeoutMs)}`);
+  }
+  if (!Number.isInteger(ex.maxTerms) || ex.maxTerms < 1 || ex.maxTerms > 32) {
+    throw new ConfigError(`enhancer.expand.maxTerms 必须是 [1,32] 的整数，实际 ${JSON.stringify(ex.maxTerms)}`);
+  }
+  const rr = enh.rerank;
+  if (typeof rr.enabled !== 'boolean') {
+    throw new ConfigError(`enhancer.rerank.enabled 必须是布尔，实际 ${JSON.stringify(rr.enabled)}`);
+  }
+  for (const k of ['endpoint', 'model', 'apiKeyEnv']) {
+    if (typeof rr[k] !== 'string') {
+      throw new ConfigError(`enhancer.rerank.${k} 必须是字符串，实际 ${JSON.stringify(rr[k])}`);
+    }
+  }
+  if (!Number.isInteger(rr.timeoutMs) || rr.timeoutMs < 20) {
+    throw new ConfigError(`enhancer.rerank.timeoutMs 必须是 ≥20 的整数，实际 ${JSON.stringify(rr.timeoutMs)}`);
+  }
+  if (!Number.isInteger(rr.topN) || rr.topN < 1 || rr.topN > 200) {
+    throw new ConfigError(`enhancer.rerank.topN 必须是 [1,200] 的整数，实际 ${JSON.stringify(rr.topN)}`);
+  }
+  if (!Number.isFinite(rr.blendWeight) || rr.blendWeight < 0 || rr.blendWeight > 1) {
+    throw new ConfigError(`enhancer.rerank.blendWeight 必须在 [0,1]，实际 ${JSON.stringify(rr.blendWeight)}`);
+  }
   return cfg;
 }
 
 /**
  * 预留键：所属功能还没到里程碑，所以代码里暂时没有读者。
- *
- * 为什么留在 DEFAULTS 里而不是删掉：删掉再补会让「默认值只有一处」这条纪律破两次
- * （config.example.json、memory.example/config.json 都要跟着改）。留着当摆设的成本更低。
- *
- * 但**留着就必须自报家门**：`mem config` 回显时要标出来。配置里每个键都是一句承诺，
- * 一个看起来在工作、实际没人读的数字，会让下一个怀疑配置的人把时间花在它身上（§10.2）。
  */
-export const RESERVED_KEYS = ['embedding.model', 'embedding.dim', 'raw.autoExport', 'raw.exportDir'];
+export const RESERVED_KEYS = ['raw.autoExport', 'raw.exportDir'];
 
 /**
  * 合并用户配置到默认值上。未知键直接报错（连路径一起报）。

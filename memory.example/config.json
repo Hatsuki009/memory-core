@@ -120,7 +120,31 @@
   "embedding": {
     "mode": "auto",
     "model": null,
-    "dim": 512
+    "dim": 512,
+    "endpoint": "",
+    "apiKeyEnv": "",
+    "timeoutMs": 2500,
+    "batchSize": 32
+  },
+  "enhancer": {
+    "enabled": false,
+    "expand": {
+      "enabled": false,
+      "endpoint": "",
+      "model": "",
+      "apiKeyEnv": "",
+      "timeoutMs": 300,
+      "maxTerms": 6
+    },
+    "rerank": {
+      "enabled": false,
+      "endpoint": "",
+      "model": "",
+      "apiKeyEnv": "",
+      "timeoutMs": 400,
+      "topN": 24,
+      "blendWeight": 0.65
+    }
   },
   "raw": {
     "autoExport": false,

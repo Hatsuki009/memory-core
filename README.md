@@ -11,10 +11,10 @@ Node 18+。整个库就是几个 `.jsonl` 加几个 `.md`，`grep` 得动、`dif
 
 | 入口 | 是什么 | 怎么起 |
 |---|---|---|
-| **`mem-mcp`** | **MCP server**（含原生 `instructions` / `prompts`）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
-| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + `/persona <id>` 0 Token 聊天热切 + 旁路自动蒸馏）。改一行 Base URL 到 `127.0.0.1:3739/v1`，Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
-| **`mem`** | CLI。检索、诊断、`import-card`（超长角色卡一键拆三层）、`export-md`（Obsidian 只读视图）、快照与 cron | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
-| **`mem-ui`** | 本机 **Studio** 微调与体检面板。多角色设定、翻注入日志、**一键快照 / 回滚** | `node bin/mem-ui.mjs --dir ./memory` |
+| **`mem-mcp`** | **MCP server**（9 工具 + 原生 `instructions` / `prompts` + `--persona --lock-persona` 服务端硬锁角色）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
+| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + `/p/<personaId>/s/<sessionId>/v1` URL 路径硬隔离 + `/persona <id>` 0 Token 热切 + 故障透传降级）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
+| **`mem`** | CLI。检索、诊断、`habit`（P9 习惯层）、`enhancer`（P8 本地可插拔向量增强）、`route`（降级开关）、`tobs`（Bot 扫描与 ModelHub 零侵入接管）、`import-card` 与快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
+| **`mem-ui`** | 本机 **Studio** 微调与体检面板（默认伴随拉起透明反代 `3739`）。多角色/习惯层、tobs Bot 无感一键接管横幅、翻注入日志、**一键快照 / 回滚** | `node bin/mem-ui.mjs --dir ./memory` |
 
 四者读写同一份目录，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
 
