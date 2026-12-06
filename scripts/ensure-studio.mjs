@@ -6,13 +6,14 @@
 //   2. 未运行则以 detached + windowsHide 方式无窗口后台拉起 bin/mem-ui.mjs，日志静默落盘至 memory/studio.log
 
 import { spawn } from 'node:child_process';
-import { mkdirSync, openSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..');
 const BIN_ENTRY = resolve(REPO_ROOT, 'bin', 'mem-ui.mjs');
+const SILENT_VBS = resolve(HERE, 'launch-studio-silent.vbs');
 
 const host = process.env.FISHMEM_HOST || '127.0.0.1';
 const port = Number(process.env.FISHMEM_PORT || 3737);
@@ -43,23 +44,41 @@ async function main() {
     childArgs.push('--dir', memDir);
   }
 
-  let stdio = 'ignore';
-  try {
-    mkdirSync(memDir, { recursive: true });
-    const logFd = openSync(join(memDir, 'studio.log'), 'a');
-    stdio = ['ignore', logFd, logFd];
-  } catch {
-    stdio = 'ignore';
-  }
+  // Windows 下通过 wscript + SW_HIDE VBS 直启，彻底规避 libuv detached+CREATE_NEW_CONSOLE 弹出黑框窗口
+  if (process.platform === 'win32' && existsSync(SILENT_VBS)) {
+    const child = spawn('wscript.exe', ['//nologo', SILENT_VBS], {
+      cwd: REPO_ROOT,
+      detached: true,
+      windowsHide: true,
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        FISHMEM_HOST: host,
+        FISHMEM_PORT: String(port),
+        FISHMEM_DIR: memDir,
+        FISHMEM_NODE_PATH: process.execPath,
+      },
+    });
+    child.unref();
+  } else {
+    let stdio = 'ignore';
+    try {
+      mkdirSync(memDir, { recursive: true });
+      const logFd = openSync(join(memDir, 'studio.log'), 'a');
+      stdio = ['ignore', logFd, logFd];
+    } catch {
+      stdio = 'ignore';
+    }
 
-  const child = spawn(process.execPath, childArgs, {
-    cwd: REPO_ROOT,
-    detached: true,
-    windowsHide: true,
-    stdio,
-    env: process.env,
-  });
-  child.unref();
+    const child = spawn(process.execPath, childArgs, {
+      cwd: REPO_ROOT,
+      detached: true,
+      windowsHide: true,
+      stdio,
+      env: process.env,
+    });
+    child.unref();
+  }
 
   for (let i = 0; i < 24; i += 1) {
     await new Promise((r) => setTimeout(r, 250));

@@ -72,6 +72,21 @@ import {
   syncAllTobsBots,
   syncTobsBot,
 } from '../src/tobs-sync.mjs';
+import {
+  LORA_FORMATS,
+  LORA_TASKS,
+  configureLoraBackend,
+  convertLoraDataset,
+  exportLoraDataset,
+  inspectLoraConfig,
+} from '../src/lora-kit.mjs';
+import {
+  addSkillKnowledge,
+  deleteSkillPack,
+  listSkillPacks,
+  recallSkillCortex,
+  saveSkillPack,
+} from '../src/skill-cortex.mjs';
 // 原文层反查（P5）：旁路命令，只读 raw/，不进任何检索/注入链路。
 import { searchRaw } from '../src/raw.mjs';
 import { breakStaleLock, staleReport } from '../src/lock.mjs';
@@ -169,6 +184,17 @@ const USAGE = `mem ${PKG.version} —— 本地记忆核
   mem tobs sync [<slug> | --all] [--takeover] [--dir <库根>] [--json]
   mem tobs takeover <slug> [--off] [--dir <库根>] [--json]
                                       自动扫描 tobs Bot、一键拆卡同步隔离角色并开启/关闭 ModelHub 零侵入接管
+  mem lora status [--dir <库根>] [--json]
+  mem lora export --out <路径> [--format openai|alpaca|sharegpt] [--task followup|expand|all] [--no-redact] [--dir <库根>]
+  mem lora convert <输入.jsonl> --to <openai|alpaca|sharegpt> --out <输出.jsonl>
+  mem lora use <local|cloud|off> [--endpoint <URL>] [--model <ID>] [--api-key-env <ENV>] [--also-expand] [--dir <库根>]
+                                      检索 LoRA 标准接口：导出微调集、三格式无损互转与云端/本地推理一键切换
+  mem skill list [--dir <库根>] [--json]
+  mem skill save <id> [--name 名称] [--keywords 词1,词2] [--model 专长模型别名] [--rules 规范文本] [--dir <库根>]
+  mem skill add <id> <专业知识正文> [--tags 标签1,标签2] [--dir <库根>]
+  mem skill recall <query> [--skills id1+id2] [--dir <库根>] [--json]
+  mem skill delete <id> [--dir <库根>]
+                                      单大脑可热插拔专业记忆皮层与专长模型路由（与个人日常记忆物理分离）
   mem raw-search <query> [--dir <库根>] [--limit 5] [--context 1] [--session ID] [--json]
                                       在原文层（raw/ 对话原文）里反查原话，按需用，不进常规检索
   mem threats <text> [--json]
@@ -542,15 +568,17 @@ function cmdRawSearch(argv) {
   const query = queryFrom(cmd, rest);
   if (!query) {
     // 没给查询词就只打用法：退出码 0，不写 stderr —— 这是"想知道怎么用"，不是出错
-    process.stdout.write('用法：mem raw-search <query> [--dir <库根>] [--limit 5] [--context 1] [--session ID] [--json]\n');
+    process.stdout.write('用法：mem raw-search <query> [--dir <库根>] [--limit 5] [--context 1] [--session ID] [--persona ID] [--json]\n');
     return EXIT.OK;
   }
   const root = resolveRoot(flags);
   const sid = flags.session == null ? '' : String(flags.session).trim();
+  const pid = flags.persona == null ? '' : String(flags.persona).trim();
   const r = searchRaw(root, query, {
     limit: numFlag(flags.limit),
     contextTurns: numFlag(flags.context),
     sessionId: sid || undefined,
+    personaId: pid || undefined,
   });
 
   if (flags.json) {
@@ -1908,7 +1936,7 @@ function cmdPersona(argv) {
   const usage = '用法：mem persona list [--dir <库根>] [--json]\n'
     + '      mem persona presets [--json]\n'
     + '      mem persona get <id> [--dir <库根>] [--json]\n'
-    + '      mem persona create <id> [--name N] [--preset P] [--isolated] [--user-title U] [--assistant-title A] [--dir <库根>]\n'
+    + '      mem persona create <id> [--name N] [--preset P] [--distill-mode strict|narrative|verbatim] [--isolated] [--user-title U] [--assistant-title A] [--dir <库根>]\n'
     + '      mem persona delete <id> [--dir <库根>]';
 
   if (sub === 'list') {
@@ -1924,7 +1952,8 @@ function cmdPersona(argv) {
     for (const p of rows) {
       const scope = p.shareFacts === false ? '独立' : '共享';
       const pinned = Number(p.pinnedChars) > 0 ? `${p.pinnedChars} 字` : '无';
-      process.stdout.write(`${String(p.id ?? '?')}  ${String(p.name ?? '')}｜记忆${scope}｜预设 ${String(p.voicePreset ?? '')}｜永久档 ${pinned}\n`);
+      const distill = p.distillMode && p.distillMode !== 'strict' ? `｜蒸馏 ${p.distillMode}` : '';
+      process.stdout.write(`${String(p.id ?? '?')}  ${String(p.name ?? '')}｜记忆${scope}｜预设 ${String(p.voicePreset ?? '')}${distill}｜永久档 ${pinned}\n`);
     }
     return EXIT.OK;
   }
@@ -1958,6 +1987,7 @@ function cmdPersona(argv) {
       + `  称呼：${persona.userTitle} ← 我 / 我 → ${persona.assistantTitle}\n`
       + `  记忆：${persona.shareFacts === false ? '完全独立（全局事实也读不到）' : '共享客观事实（只隔离各角色专属条目）'}\n`
       + `  预设：${persona.voicePreset}${persona.rhythmHint ? `（自己写的节奏：${persona.rhythmHint}）` : ''}\n`
+      + `  蒸馏粒度：${persona.distillMode || 'strict'}\n`
       + `  口吻提示：${voiceHint}\n`);
     if (Array.isArray(persona.antiAiRules) && persona.antiAiRules.length) {
       process.stdout.write(`  反 AI 味：${persona.antiAiRules.join('、')}\n`);
@@ -1984,6 +2014,9 @@ function cmdPersona(argv) {
       ...(str(flags['user-title']) ? { userTitle: str(flags['user-title']) } : {}),
       ...(str(flags['assistant-title']) ? { assistantTitle: str(flags['assistant-title']) } : {}),
       ...(preset ? { voicePreset: preset } : {}),
+      ...(typeof (flags['distill-mode'] ?? flags.distill) === 'string' && String(flags['distill-mode'] ?? flags.distill).trim()
+        ? { distillMode: String(flags['distill-mode'] ?? flags.distill).trim().toLowerCase() }
+        : {}),
       // --isolated 是「完全独立」：连全局客观事实都不共享。不给就是默认的共享。
       ...(flags.isolated ? { shareFacts: false } : {}),
     };
@@ -2756,6 +2789,177 @@ async function cmdTobs(argv) {
   return fail(EXIT.ARGS, usage);
 }
 
+function cmdLora(argv) {
+  const { cmd, flags, rest } = parseArgv(argv);
+  const sub = typeof cmd === 'string' ? cmd.trim().toLowerCase() : '';
+  const root = resolveRoot(flags);
+  const asJson = Boolean(flags.json);
+  const usage =
+    `用法：mem lora status [--dir <库根>] [--json]\n` +
+    `      mem lora export --out <路径> [--format ${LORA_FORMATS.join('|')}] [--task ${LORA_TASKS.join('|')}] [--no-redact] [--dir <库根>]\n` +
+    `      mem lora convert <输入.jsonl> --to <${LORA_FORMATS.join('|')}> --out <输出.jsonl>\n` +
+    `      mem lora use <local|cloud|off> [--endpoint <URL>] [--model <ID>] [--api-key-env <ENV>] [--also-expand] [--dir <库根>]`;
+
+  if (!sub) return fail(EXIT.ARGS, usage);
+
+  if (sub === 'status') {
+    const out = inspectLoraConfig(root);
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(
+      `档 B / LoRA 后端模式：${out.mode}（endpoint=${out.llmFollowup.endpoint || '-'}，model=${out.llmFollowup.model || '-'}，apiKeyEnv=${out.llmFollowup.apiKeyEnv || '-'}）\n`,
+    );
+    return EXIT.OK;
+  }
+
+  if (sub === 'export') {
+    const outPath = typeof flags.out === 'string' ? flags.out.trim() : '';
+    if (!outPath) return fail(EXIT.ARGS, `缺少 --out <输出路径>\n${usage}`);
+    const out = exportLoraDataset(root, {
+      outPath,
+      format: typeof flags.format === 'string' ? flags.format : 'openai',
+      task: typeof flags.task === 'string' ? flags.task : 'all',
+      redact: !flags['no-redact'],
+      maxSamples: flags.max ? Number(flags.max) : undefined,
+    });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+      return out.ok ? EXIT.OK : EXIT.ARGS;
+    }
+    if (!out.ok) return fail(EXIT.ARGS, out.error);
+    process.stdout.write(`已导出 ${out.count} 条微调样本（格式=${out.format}，脱敏=${out.redact ? '开' : '关'}）→ ${out.outPath}\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'convert') {
+    const inPath = rest[0] ? String(rest[0]).trim() : '';
+    const outPath = typeof flags.out === 'string' ? flags.out.trim() : '';
+    const toFormat = typeof flags.to === 'string' ? flags.to.trim() : '';
+    if (!inPath || !outPath || !toFormat) return fail(EXIT.ARGS, usage);
+    const out = convertLoraDataset(inPath, outPath, { toFormat });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+      return out.ok ? EXIT.OK : EXIT.ARGS;
+    }
+    if (!out.ok) return fail(EXIT.ARGS, out.error);
+    process.stdout.write(`转换完成：${out.converted} 条（跳过 ${out.skipped} 条）→ ${out.toFormat} (${out.outPath})\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'use') {
+    const mode = rest[0] ? String(rest[0]).trim() : '';
+    const out = configureLoraBackend(root, {
+      mode,
+      endpoint: typeof flags.endpoint === 'string' ? flags.endpoint : undefined,
+      model: typeof flags.model === 'string' ? flags.model : undefined,
+      apiKeyEnv: typeof flags['api-key-env'] === 'string' ? flags['api-key-env'] : undefined,
+      alsoExpand: Boolean(flags['also-expand']),
+    });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+      return out.ok ? EXIT.OK : EXIT.ARGS;
+    }
+    if (!out.ok) return fail(EXIT.ARGS, out.error);
+    process.stdout.write(`已切换档 B / LoRA 后端 → ${out.mode}（endpoint=${out.llmFollowup.endpoint || '-'}，model=${out.llmFollowup.model || '-'}）\n`);
+    return EXIT.OK;
+  }
+
+  return fail(EXIT.ARGS, usage);
+}
+
+function cmdSkill(argv) {
+  const { cmd, flags, rest } = parseArgv(argv);
+  const sub = typeof cmd === 'string' ? cmd.trim().toLowerCase() : '';
+  const root = resolveRoot(flags);
+  const asJson = Boolean(flags.json);
+  const usage =
+    '用法：mem skill list [--dir <库根>] [--json]\n' +
+    '      mem skill save <id> [--name 名称] [--keywords 词1,词2] [--model 专长模型] [--rules 规范] [--dir <库根>]\n' +
+    '      mem skill add <id> <正文> [--tags 标签1,标签2] [--dir <库根>]\n' +
+    '      mem skill recall <query> [--skills id1+id2] [--dir <库根>] [--json]\n' +
+    '      mem skill delete <id> [--dir <库根>]';
+
+  if (!sub) return fail(EXIT.ARGS, usage);
+
+  if (sub === 'list') {
+    const skills = listSkillPacks(root);
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify({ count: skills.length, skills }, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    if (!skills.length) {
+      process.stdout.write('尚未配置专业技能皮层（可用 mem skill save coding --name "编程" 创建）。\n');
+      return EXIT.OK;
+    }
+    for (const s of skills) {
+      process.stdout.write(
+        `- ${s.id}  ${s.name}  关键词=[${s.keywords.join(',')}]  专长模型=${s.preferredModel || '(跟随主脑)'}  规则=${s.rulesChars}字  知识=${s.nodeCount}条\n`,
+      );
+    }
+    return EXIT.OK;
+  }
+
+  if (sub === 'save') {
+    const id = rest[0] ? String(rest[0]).trim() : '';
+    if (!id) return fail(EXIT.ARGS, usage);
+    const out = saveSkillPack(root, {
+      id,
+      name: typeof flags.name === 'string' ? flags.name : undefined,
+      keywords: typeof flags.keywords === 'string' ? flags.keywords : undefined,
+      preferredModel: typeof flags.model === 'string' ? flags.model : undefined,
+      rulesText: typeof flags.rules === 'string' ? flags.rules : undefined,
+    });
+    if (!out.ok) return fail(EXIT.ARGS, out.error);
+    if (asJson) process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+    else process.stdout.write(`已保存专业皮层：${out.skill.id}（${out.skill.name}，专长模型=${out.skill.preferredModel || '(跟随主脑)'}）\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'add') {
+    const id = rest[0] ? String(rest[0]).trim() : '';
+    const text = rest.slice(1).join(' ').trim();
+    if (!id || !text) return fail(EXIT.ARGS, usage);
+    const out = addSkillKnowledge(root, id, {
+      text,
+      tags: typeof flags.tags === 'string' ? flags.tags : undefined,
+      force: Boolean(flags.force),
+    });
+    if (!out.ok) return fail(EXIT.ARGS, out.error);
+    if (asJson) process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+    else process.stdout.write(`已写入专业皮层 [${out.skillId}]：${out.id}\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'recall') {
+    const q = rest.join(' ').trim();
+    const out = recallSkillCortex(root, q, {
+      skills: typeof flags.skills === 'string' ? flags.skills : undefined,
+      turnMode: 'work',
+      autoDetect: true,
+    });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(out.block ? `${out.block}\n` : '（未命中专业皮层）\n');
+    if (out.modelRoute) process.stdout.write(`专长模型路由：${out.modelRoute.model}（来自 ${out.modelRoute.skillId}）\n`);
+    return EXIT.OK;
+  }
+
+  if (sub === 'delete') {
+    const id = rest[0] ? String(rest[0]).trim() : '';
+    if (!id) return fail(EXIT.ARGS, usage);
+    const out = deleteSkillPack(root, id);
+    if (!out.ok) return fail(EXIT.ARGS, out.error);
+    process.stdout.write(`已删除专业皮层：${out.id}\n`);
+    return EXIT.OK;
+  }
+
+  return fail(EXIT.ARGS, usage);
+}
+
 switch (cmd) {
     case 'init':
       return cmdInit(argv.slice(argv.indexOf(cmd) + 1));
@@ -2783,6 +2987,10 @@ switch (cmd) {
       return cmdSync(argv.slice(argv.indexOf(cmd) + 1));
     case 'tobs':
       return cmdTobs(argv.slice(argv.indexOf(cmd) + 1));
+    case 'lora':
+      return cmdLora(argv.slice(argv.indexOf(cmd) + 1));
+    case 'skill':
+      return cmdSkill(argv.slice(argv.indexOf(cmd) + 1));
     case 'threats':
       return cmdThreats(argv.slice(argv.indexOf(cmd) + 1));
     case 'review':

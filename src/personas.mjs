@@ -43,6 +43,7 @@ import {
   splitPinnedByMode,
   truncatePinned,
 } from '../plugin/lib/pinned.js';
+import { DISTILL_MODES, normalizeDistillMode } from '../plugin/lib/extract.js';
 
 /** 默认角色 id。老库的全部行为都挂在这个 id 上，不能改名。 */
 export const DEFAULT_PERSONA_ID = 'default';
@@ -97,6 +98,7 @@ export const VOICE_PRESETS = [
 
 const PRESET_BY_ID = new Map(VOICE_PRESETS.map((p) => [p.id, p]));
 const PRESET_IDS = new Set(PRESET_BY_ID.keys());
+const DISTILL_MODE_IDS = new Set(DISTILL_MODES);
 const FALLBACK_PRESET_ID = 'chat-short';
 
 /** 提示行长度上限（码点）。注入块头只有一行，超过这个长度就没有「一口气」的节奏了。 */
@@ -112,10 +114,11 @@ const DEFAULT_PROFILE = {
   voicePreset: FALLBACK_PRESET_ID,
   rhythmHint: '',
   antiAiRules: [],
+  distillMode: 'strict',
 };
 
 /** 画像里允许外部改写的字段 —— 白名单，防止 profile.json 被塞进任意键。 */
-const TEXT_FIELDS = ['name', 'userTitle', 'assistantTitle', 'voicePreset', 'rhythmHint'];
+const TEXT_FIELDS = ['name', 'userTitle', 'assistantTitle', 'voicePreset', 'rhythmHint', 'distillMode'];
 
 const personasDir = (root) => join(String(root ?? ''), DIR_REL);
 const personaDirOf = (root, id) => join(personasDir(root), id);
@@ -170,6 +173,14 @@ function coerceProfile(id, src) {
     antiAiRules: Array.isArray(s.antiAiRules)
       ? s.antiAiRules.map((r) => String(r).trim()).filter(Boolean)
       : [],
+    // 蒸馏粒度：strict（严格事实，默认）| narrative（叙事事件）| verbatim（原话留痕）
+    distillMode: normalizeDistillMode(s.distillMode),
+    // 默认挂载的专业皮层 / 专属世界观（如 ["world-cyber2099"]），切角色即自动带上，无需手动 /skill
+    defaultSkills: Array.isArray(s.defaultSkills)
+      ? [...new Set(s.defaultSkills.map((k) => String(k).trim().toLowerCase()).filter((k) => /^[a-z0-9][a-z0-9_-]{0,31}$/.test(k)))]
+      : typeof s.defaultSkills === 'string' && s.defaultSkills.trim()
+        ? [...new Set(s.defaultSkills.split(/[+,，\s]+/).map((k) => k.trim().toLowerCase()).filter((k) => /^[a-z0-9][a-z0-9_-]{0,31}$/.test(k)))]
+        : [],
   };
 }
 
@@ -288,12 +299,14 @@ export function savePersona(root, profile = {}) {
     const patch = {};
     for (const k of TEXT_FIELDS) {
       if (typeof p[k] !== 'string') continue;
-      // voicePreset 只认已登记的预设 id，写错的拼写不要盖掉原来那套
+      // voicePreset / distillMode 只认已登记的枚举值，写错的拼写不要盖掉原来那套
       if (k === 'voicePreset' && !PRESET_IDS.has(p[k].trim())) continue;
-      patch[k] = p[k];
+      if (k === 'distillMode' && !DISTILL_MODE_IDS.has(p[k].trim().toLowerCase())) continue;
+      patch[k] = k === 'distillMode' ? p[k].trim().toLowerCase() : p[k];
     }
     if (typeof p.shareFacts === 'boolean') patch.shareFacts = p.shareFacts;
     if (Array.isArray(p.antiAiRules)) patch.antiAiRules = p.antiAiRules;
+    if (Array.isArray(p.defaultSkills) || typeof p.defaultSkills === 'string') patch.defaultSkills = p.defaultSkills;
 
     const prev = readPersona(r, id);
     const base = prev ?? { ...DEFAULT_PROFILE, name: id };

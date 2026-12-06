@@ -41,6 +41,32 @@
       "user": 0.02,
       "workspace": 0.01,
       "global": 0
+    },
+    "entityBridge": {
+      "enabled": false,
+      "seedTopK": 3,
+      "maxBridgeItems": 2,
+      "decay": 0.65,
+      "maxDfRatio": 0.06,
+      "maxDfCap": 24,
+      "minSeedScore": 0.25
+    },
+    "deepRecall": {
+      "enabled": true,
+      "autoOnWork": true,
+      "entityBridge": true,
+      "rawBackfill": true,
+      "maxRawHits": 2,
+      "maxRawChars": 360,
+      "budgetMultiplier": 1.5,
+      "llmFollowup": {
+        "enabled": false,
+        "endpoint": "",
+        "model": "",
+        "apiKeyEnv": "",
+        "timeoutMs": 3500,
+        "maxFollowups": 2
+      }
     }
   },
   "guard": {

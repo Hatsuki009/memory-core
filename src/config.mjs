@@ -15,6 +15,25 @@ import { DEFAULT_RETRIEVE, DEFAULT_SCOPE_BOOST, HALF_LIFE_DAYS, DEFAULT_WEIGHT }
 import { DEFAULT_BUDGET_TIERS, DEFAULT_QUOTA, DEFAULT_TAIL } from './inject.mjs';
 import { GUARD_DEFAULTS } from './write-guard.mjs';
 import { BM25_DEFAULTS } from './bm25.mjs';
+import { DEFAULT_ENTITY_BRIDGE } from './entity-bridge.mjs';
+
+export const DEFAULT_DEEP_RECALL = {
+  enabled: true,
+  autoOnWork: true,
+  entityBridge: true,
+  rawBackfill: true,
+  maxRawHits: 2,
+  maxRawChars: 360,
+  budgetMultiplier: 1.5,
+  llmFollowup: {
+    enabled: false,
+    endpoint: '',
+    model: '',
+    apiKeyEnv: '',
+    timeoutMs: 3500,
+    maxFollowups: 2,
+  },
+};
 
 export class ConfigError extends Error {}
 
@@ -294,6 +313,11 @@ export const DEFAULTS = {
     halfLifeDays: { ...HALF_LIFE_DAYS },
     defaultWeight: DEFAULT_WEIGHT,
     scopeBoost: { ...DEFAULT_SCOPE_BOOST },
+    entityBridge: { ...DEFAULT_ENTITY_BRIDGE },
+    deepRecall: {
+      ...DEFAULT_DEEP_RECALL,
+      llmFollowup: { ...DEFAULT_DEEP_RECALL.llmFollowup },
+    },
   },
   guard: { ...GUARD_DEFAULTS },
   inject: { ...DEFAULT_QUOTA, tail: DEFAULT_TAIL, budgetTiers: DEFAULT_BUDGET_TIERS.map((t) => ({ ...t })) },

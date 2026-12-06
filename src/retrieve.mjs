@@ -15,6 +15,7 @@ import { SCOPES, scopeOf, seqOf } from './store.mjs';
 import { extractHardTokens, hardHits, hasHardHit, tokenSet } from './text.mjs';
 import { bestFactor } from './salience.mjs';
 import { DEFAULT_COOCCUR_BOOST, cooccurrence, queryPieces, weightedPieces } from './cooccur.mjs';
+import { buildEntityIndex, expandByEntityBridge } from './entity-bridge.mjs';
 import { DEFAULT_SCOPE_BOOST, clamp01, confidenceOf, minScoreFor, scoreItem } from './score.mjs';
 import { parseIso } from './time.mjs';
 import { bm25Options } from './config.mjs';
@@ -385,8 +386,38 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
   });
   if (blocked) confidence2 = 'low';
 
-  const picked =
-    confidence2 === 'low' ? [] : rankDesc(aboveThreshold(cands2, minScore), scopeRanker(rcfg)).slice(0, topK);
+  const rankedBase =
+    confidence2 === 'low' ? [] : rankDesc(aboveThreshold(cands2, minScore), scopeRanker(rcfg));
+
+  // ---- P10：1-hop 实体共现桥接（专治多跳，克制补位不挤掉首轮强命中）----
+  const bridgeCfg =
+    typeof opts.entityBridge === 'object' && opts.entityBridge
+      ? { ...(rcfg.entityBridge ?? {}), ...opts.entityBridge }
+      : { ...(rcfg.entityBridge ?? {}), ...(typeof opts.entityBridge === 'boolean' ? { enabled: opts.entityBridge } : {}) };
+
+  let picked = rankedBase.slice(0, topK);
+  if (bridgeCfg.enabled && confidence2 !== 'low' && rankedBase.length > 0 && topK >= 3) {
+    const entityIndex = opts.entityIndex ?? buildEntityIndex([...bySeq.values()], bridgeCfg);
+    const bridged = expandByEntityBridge(rankedBase, bySeq, entityIndex, query, bridgeCfg);
+    if (bridged.length > 0) {
+      const keepTop = Math.min(3, rankedBase.length);
+      const locked = rankedBase.slice(0, keepTop);
+      const lockedSeqs = new Set(locked.map((c) => c.seq));
+      const poolMap = new Map();
+      for (const c of rankedBase.slice(keepTop, topK + 4)) {
+        if (!lockedSeqs.has(c.seq)) poolMap.set(c.seq, c);
+      }
+      for (const b of bridged) {
+        if (lockedSeqs.has(b.seq)) continue;
+        const prev = poolMap.get(b.seq);
+        if (!prev || b.score > prev.score) {
+          poolMap.set(b.seq, prev ? { ...prev, score: b.score, bridged: true, bridgeVia: b.bridgeVia, bridgeFrom: b.bridgeFrom } : b);
+        }
+      }
+      const tail = rankDesc([...poolMap.values()], scopeRanker(rcfg)).slice(0, Math.max(0, topK - keepTop));
+      picked = [...locked, ...tail];
+    }
+  }
 
   return {
     mode,

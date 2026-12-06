@@ -28,6 +28,16 @@ import { mergeConfig, parseConfig, serializeConfig } from './config.mjs';
 import { KINDS, loadLibrary, writeNode } from './store.mjs';
 import { retrieve } from './retrieve.mjs';
 import { retrieveEnhanced } from './retrieve-enhanced.mjs';
+import { deepRecall, renderRawEvidenceBlock } from './deep-recall.mjs';
+import { configureLoraBackend, convertLoraDataset, exportLoraDataset, inspectLoraConfig } from './lora-kit.mjs';
+import {
+  addSkillKnowledge,
+  deleteSkillPack,
+  listSkillPacks,
+  readSkillPack,
+  recallSkillCortex,
+  saveSkillPack,
+} from './skill-cortex.mjs';
 import { checkEnhancer, embedTexts } from './enhancer.mjs';
 import { loadVectors, syncVectors } from './vectors.mjs';
 import { readBotRouteConfig, resolveBotRoute, writeBotRouteConfig } from './bot-route.mjs';
@@ -63,6 +73,7 @@ import {
 } from './personas.mjs';
 import { appendRawTurn } from './raw.mjs';
 import { buildLedger } from './ledger.mjs';
+import { enrichDraftForWrite, normalizeRelativeDates } from './entities.mjs';
 import { taskForInject, taskStale } from './task.mjs';
 import { markInjected, markReferenced, summarizeUsegate } from './usegate.mjs';
 import { buildWakeupBlock } from './wakeup.mjs';
@@ -95,7 +106,7 @@ import {
 } from './sessions-sync.mjs';
 
 import { buildPinnedBlock, pinnedInfo } from '../plugin/lib/pinned.js';
-import { buildMemoryExtractionPrompt, parseMemoryExtraction, validateCandidates } from '../plugin/lib/extract.js';
+import { buildMemoryExtractionPrompt, normalizeDistillMode, parseMemoryExtraction, validateCandidates } from '../plugin/lib/extract.js';
 import { classify, VERDICT } from '../plugin/lib/policy.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -476,6 +487,30 @@ export function assembleContext(root, query, opts = {}) {
   // 前面几块是"要你回想什么"，这一块是"不许怎么开口"，紧贴出口才压得住。
   // 隔离是路径级的：非默认角色只读 personas/<id>/habits.md，那个文件不存在它就是没习惯，
   // 绝不回落到默认库把别人的规矩安到它头上。手改超限 → 原样全注入 + ⚠ 行（不截尾、不抛）。
+  // 专业记忆皮层 / 专属世界观（P13）：与个人主脑物理分离，支持角色 defaultSkills 自动绑定 + 会话显式挂载
+  let skillBlock = '';
+  let activeSkills = [];
+  let skillModelRoute = null;
+  try {
+    const personaDefaultSkills = Array.isArray(persona?.defaultSkills) ? persona.defaultSkills : [];
+    const optSkills = Array.isArray(opts.skills)
+      ? opts.skills
+      : typeof opts.skills === 'string' && opts.skills.trim()
+        ? opts.skills.split(/[+,，\s]+/)
+        : [];
+    const mergedSkills = [...new Set([...personaDefaultSkills, ...optSkills].filter(Boolean))];
+    const sk = recallSkillCortex(root, q, {
+      turnMode: mode,
+      ...(mergedSkills.length ? { skills: mergedSkills } : {}),
+      cfg,
+    });
+    skillBlock = sk.block || '';
+    activeSkills = sk.activeSkills || [];
+    skillModelRoute = sk.modelRoute || null;
+  } catch {
+    skillBlock = '';
+  }
+
   let habitsBlock = '';
   try {
     habitsBlock = buildHabitsBlock(root, { personaId, turnMode: mode }).block || '';
@@ -483,7 +518,7 @@ export function assembleContext(root, query, opts = {}) {
     habitsBlock = '';
   }
 
-  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, recentCrossBlock, narrativeBlock, habitsBlock].filter(Boolean);
+  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, skillBlock, recentCrossBlock, narrativeBlock, habitsBlock].filter(Boolean);
   const text = parts.join('\n\n');
 
   if (opts.recordUsegate && sid && picked.length) {
@@ -509,10 +544,13 @@ export function assembleContext(root, query, opts = {}) {
       exemplars: exemplarBlock,
       task: taskBlock,
       memory: memBlock,
+      skills: skillBlock,
       recentCross: recentCrossBlock,
       narrative: narrativeBlock,
       habits: habitsBlock,
     },
+    activeSkills,
+    skillModelRoute,
     picked: picked.map((it) => ({ id: it.id, kind: it.kind, score: Number(it.score ?? 0), text: it.text })),
     confidence,
   };
@@ -526,7 +564,18 @@ export async function assembleContextAsync(root, query, opts = {}) {
   const cfg = readCfg(root);
   const hasEnh = Boolean(cfg.enhancer?.enabled && (cfg.enhancer?.expand?.enabled || cfg.enhancer?.rerank?.enabled));
   const hasEmb = Boolean(cfg.retrieve?.mode !== 'lexical' && cfg.embedding?.mode !== 'lexical' && cfg.embedding?.endpoint);
-  if (!hasEnh && !hasEmb) {
+  const deepCfg = cfg.retrieve?.deepRecall || {};
+  const qRaw = String(query ?? '').trim();
+  const modeHint =
+    opts.turnMode === 'work' || opts.turnMode === 'chat'
+      ? opts.turnMode
+      : detectTurnMode(qRaw).mode;
+  const wantDeep =
+    opts.deep === false
+      ? false
+      : opts.deep === true || (deepCfg.enabled !== false && deepCfg.autoOnWork !== false && modeHint === 'work');
+
+  if (!hasEnh && !hasEmb && !wantDeep) {
     return assembleContext(root, query, opts);
   }
 
@@ -538,38 +587,56 @@ export async function assembleContextAsync(root, query, opts = {}) {
   const personaId = normalizePersonaId(opts.personaId) || DEFAULT_PERSONA_ID;
   const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
   const quota = { ...DEFAULT_QUOTA, ...(cfg.inject ?? {}) };
+  const isIsolated = personaId !== DEFAULT_PERSONA_ID && persona?.shareFacts === false;
 
   let picked = [];
   let confidence = base.confidence;
   let memBlock = base.blocks.memory;
+  let rawEvidenceBlock = '';
   let trace = null;
+  let deepTrace = null;
+  let recallTier = 'fast';
 
   try {
     const lib = loadLibrary(root);
     if (lib.items?.length && q) {
       const pool = filterByPersonaScope(lib.items, personaId, persona);
-      const r = await retrieveEnhanced(root, pool, q, cfg, { fetchFn: opts.fetchFn });
+      const r = await deepRecall(root, pool, q, cfg, {
+        fetchFn: opts.fetchFn,
+        turnMode: base.turnMode,
+        deep: wantDeep,
+        allowRaw: true,
+        personaId,
+        includeSharedRaw: !isIsolated,
+      });
       confidence = r.confidence;
-      trace = r.trace;
+      trace = r.trace ?? null;
+      deepTrace = r.deepTrace ?? null;
+      recallTier = r.tier || 'fast';
       const deduped = cfg.retrieve?.dedupeByHash === false ? r.items : dedupeItems(r.items);
       const isolated = filterByPersonaScope(deduped, personaId, persona);
       const scoped = base.turnMode === 'chat'
         ? isolated.filter((it) => it.kind !== 'work' && it.kind !== 'skill' && isOpsText(it.text) !== true)
         : isolated;
-      picked = trimByChars(applyQuota(scoped, quota), quota.maxChars);
+      const mult = recallTier === 'deep' ? Math.max(1, Math.min(2.5, Number(deepCfg.budgetMultiplier) || 1.5)) : 1;
+      const effMaxChars = Math.round((quota.maxChars || 1000) * mult);
+      picked = trimByChars(applyQuota(scoped, quota), effMaxChars);
       memBlock = renderBlock(picked, r.confidence, { tail: quota.tail }) || '';
+      rawEvidenceBlock = r.rawEvidenceBlock || renderRawEvidenceBlock(r.rawEvidence, deepCfg.maxRawChars);
     }
   } catch {
     return base;
   }
 
-  const blocks = { ...base.blocks, memory: memBlock };
+  const blocks = { ...base.blocks, memory: memBlock, rawEvidence: rawEvidenceBlock };
   const parts = [
     blocks.pinned,
     blocks.wakeup,
     blocks.exemplars,
     blocks.task,
     blocks.memory,
+    blocks.rawEvidence,
+    blocks.skills,
     blocks.recentCross,
     blocks.narrative,
     // 习惯层永远最后一块：注意这里必须**显式列出** —— 上面用的是 `{ ...base.blocks }`，
@@ -594,9 +661,18 @@ export async function assembleContextAsync(root, query, opts = {}) {
     chars: [...text].length,
     text,
     blocks,
-    picked: picked.map((it) => ({ id: it.id, kind: it.kind, score: Number(it.score ?? 0), text: it.text })),
+    picked: picked.map((it) => ({
+      id: it.id,
+      kind: it.kind,
+      score: Number(it.score ?? 0),
+      text: it.text,
+      ...(it.bridged ? { bridged: true, bridgeVia: it.bridgeVia } : {}),
+      ...(it.followupVia ? { followupVia: it.followupVia } : {}),
+    })),
     confidence,
+    recallTier,
     trace,
+    deepTrace,
   };
 }
 
@@ -686,14 +762,15 @@ async function extractSessionMemories(root, sess, provider, opts = {}) {
     return { ok: false, error: '当前对话至少需要 1 轮问答才能抽取记忆。' };
   }
 
-  const prompt = buildMemoryExtractionPrompt(msgs, { userTitle, assistantTitle });
+  const distillMode = normalizeDistillMode(opts.distillMode || persona?.distillMode);
+  const prompt = buildMemoryExtractionPrompt(msgs, { userTitle, assistantTitle, mode: distillMode });
   const res = await callOpenAiCompat(
     provider,
     [{ role: 'user', content: prompt }],
     { temperature: 0.1, maxTokens: 1200, fetchFn: opts.fetchFn },
   );
   const parsed = parseMemoryExtraction(res.reply);
-  const { accepted, rejected } = validateCandidates(parsed, { maxItems: 24 });
+  const { accepted, rejected } = validateCandidates(parsed, { maxItems: 24, mode: distillMode });
 
   const cfg = readCfg(root);
   const written = [];
@@ -713,9 +790,13 @@ async function extractSessionMemories(root, sess, provider, opts = {}) {
         : [];
     const tags = rawTags.map((t) => String(t).trim()).filter(Boolean);
     if (personaTag && !tags.includes(personaTag)) tags.push(personaTag);
+    const enriched = enrichDraftForWrite(
+      { text: c.text, kind: c.kind ?? 'work', tags },
+      { referenceDate: sess.updatedAt || new Date().toISOString() },
+    );
     const w = writeNode(
       root,
-      { text: c.text, kind: c.kind ?? 'work', tags, source: `studio:${sess.id}` },
+      { text: enriched.text, kind: enriched.kind, tags: enriched.tags, source: `studio:${sess.id}` },
       { guard: cfg.guard },
     );
     if (w.ok) written.push({ id: w.id, kind: w.item?.kind ?? c.kind, text: w.item?.text ?? c.text });
@@ -724,6 +805,7 @@ async function extractSessionMemories(root, sess, provider, opts = {}) {
 
   return {
     ok: true,
+    distillMode,
     parsed: parsed.length,
     accepted: accepted.length,
     rejected: rejected.length,
@@ -1358,7 +1440,7 @@ export function createStudioServer(opts = {}) {
           const canCollect = collectAllowed(root, sid);
           let rawUserOk = false;
           if (canCollect) {
-            const r = appendRawTurn(root, { sessionId: sid, role: 'user', text: userText, source: 'studio' });
+            const r = appendRawTurn(root, { sessionId: sid, role: 'user', text: userText, source: 'studio', personaId });
             rawUserOk = Boolean(r?.ok);
           }
 
@@ -1398,7 +1480,7 @@ export function createStudioServer(opts = {}) {
           // ③ 【采集】原文落盘 · 助手侧（受 session-flags.collect 控制）
           let rawAsstOk = false;
           if (canCollect && llmRes.reply) {
-            const r = appendRawTurn(root, { sessionId: sid, role: 'assistant', text: llmRes.reply, source: 'studio' });
+            const r = appendRawTurn(root, { sessionId: sid, role: 'assistant', text: llmRes.reply, source: 'studio', personaId });
             rawAsstOk = Boolean(r?.ok);
           }
 
@@ -1507,9 +1589,17 @@ export function createStudioServer(opts = {}) {
           if (!tags.includes(tag)) tags.push(tag);
         }
         const cfg = readCfg(root);
-        const w = writeNode(root, { text, kind, tags, source: sid ? `studio:manual:${sid}` : 'studio:manual' }, { guard: cfg.guard });
+        const enrichedManual = enrichDraftForWrite(
+          { text, kind, tags },
+          { referenceDate: new Date().toISOString() },
+        );
+        const w = writeNode(
+          root,
+          { text: enrichedManual.text, kind: enrichedManual.kind, tags: enrichedManual.tags, source: sid ? `studio:manual:${sid}` : 'studio:manual' },
+          { guard: cfg.guard },
+        );
         if (!w.ok) return sendJson(res, 400, { ok: false, reason: w.reason, error: `未写入（${w.reason}）`, nearest: w.nearest });
-        sendJson(res, 200, { ok: true, id: w.id, item: w.item, warn: w.warn || null });
+        sendJson(res, 200, { ok: true, id: w.id, item: w.item, warn: w.warn || null, addedDates: normalizeRelativeDates(text, new Date()) });
         return;
       }
 
@@ -1983,6 +2073,61 @@ export function createStudioServer(opts = {}) {
           probeModelHub: true,
         });
         sendJson(res, 200, { ...out, scan });
+        return;
+      }
+
+      // 检索 LoRA 标准接口：状态查询、云端/本地一键切换、数据集导出与格式转换（P12）
+      if (method === 'GET' && pathname === '/api/lora') {
+        sendJson(res, 200, inspectLoraConfig(root));
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/lora/use') {
+        const body = await readJsonBody(req);
+        const out = configureLoraBackend(root, body);
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/lora/export') {
+        const body = await readJsonBody(req);
+        const out = exportLoraDataset(root, body);
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/lora/convert') {
+        const body = await readJsonBody(req);
+        const out = convertLoraDataset(body?.inputPath, body?.outPath, { toFormat: body?.toFormat });
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      // 专业记忆皮层与专长模型路由（P13）：单大脑按需挂载/卸载专业技能槽
+      if (method === 'GET' && pathname === '/api/skills') {
+        const idQ = url.searchParams.get('id');
+        if (idQ) {
+          const sk = readSkillPack(root, idQ);
+          if (!sk) return sendJson(res, 404, { ok: false, error: `未找到专业技能：${idQ}` });
+          return sendJson(res, 200, { ok: true, skill: sk });
+        }
+        sendJson(res, 200, { ok: true, skills: listSkillPacks(root) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/skills') {
+        const body = await readJsonBody(req);
+        const out = saveSkillPack(root, body);
+        sendJson(res, out.ok ? 200 : 400, { ...out, skills: listSkillPacks(root) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/skills/knowledge') {
+        const body = await readJsonBody(req);
+        const out = addSkillKnowledge(root, body?.skillId, body);
+        sendJson(res, out.ok ? 200 : 400, out);
+        return;
+      }
+      if (method === 'DELETE' && pathname === '/api/skills') {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const idD = body?.id || url.searchParams.get('id') || '';
+        const out = deleteSkillPack(root, idD);
+        sendJson(res, out.ok ? 200 : 400, { ...out, skills: listSkillPacks(root) });
         return;
       }
 

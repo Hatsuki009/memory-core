@@ -11,6 +11,7 @@
 //     - 任意一路超时或报错，自动无感降级到剩余通道（最坏退回纯 BM25），永不拖死主流程。
 
 import { bm25Options } from './config.mjs';
+import { buildEntityIndex, expandByEntityBridge } from './entity-bridge.mjs';
 import { embedTexts, expandQuery, rerankDocs } from './enhancer.mjs';
 import { buildIndex, scoreFromIndex } from './index.mjs';
 import { retrieve } from './retrieve.mjs';
@@ -63,6 +64,7 @@ export async function retrieveEnhanced(root, items, query, cfg, opts = {}) {
   const trace = {
     expand: { status: 'skipped', terms: [], ms: 0 },
     embedding: { status: 'skipped', hits: 0, ms: 0 },
+    entityBridge: { status: 'skipped', bridged: 0 },
     rerank: { status: 'skipped', count: 0, ms: 0 },
   };
 
@@ -174,6 +176,46 @@ export async function retrieveEnhanced(root, items, query, cfg, opts = {}) {
   const sortByScore = (arr) =>
     arr.sort((a, b) => (b.score + (sb[scopeOf(b)] ?? 0)) - (a.score + (sb[scopeOf(a)] ?? 0)));
   sortByScore(cands);
+
+  // ── Stage 2.5 (P10)：1-hop 实体共现桥接补召（多跳顺藤摸瓜）──
+  const bridgeCfg =
+    typeof opts.entityBridge === 'object' && opts.entityBridge
+      ? { ...(rcfg.entityBridge ?? {}), ...opts.entityBridge }
+      : { ...(rcfg.entityBridge ?? {}), ...(typeof opts.entityBridge === 'boolean' ? { enabled: opts.entityBridge } : {}) };
+
+  if (bridgeCfg.enabled && cands.length > 0) {
+    const entityIndex = opts.entityIndex ?? buildEntityIndex(alive, bridgeCfg);
+    const bridged = expandByEntityBridge(cands, bySeq, entityIndex, q, bridgeCfg);
+    if (bridged.length > 0) {
+      const idxBySeq = new Map(cands.map((c, idx) => [c.seq, idx]));
+      let applied = 0;
+      for (const b of bridged) {
+        const hitIdx = idxBySeq.get(b.seq);
+        if (hitIdx !== undefined) {
+          // 已在粗排里但名次靠后 → 取高分提权并标注桥接路径（绝不降分）
+          if (b.score > cands[hitIdx].score) {
+            cands[hitIdx] = {
+              ...cands[hitIdx],
+              coarseScore: Math.max(cands[hitIdx].coarseScore, b.score),
+              score: b.score,
+              bridged: true,
+              bridgeVia: b.bridgeVia,
+              bridgeFrom: b.bridgeFrom,
+            };
+            applied += 1;
+          }
+        } else {
+          idxBySeq.set(b.seq, cands.length);
+          cands.push(b);
+          applied += 1;
+        }
+      }
+      if (applied > 0) sortByScore(cands);
+      trace.entityBridge = { status: 'ok', bridged: applied };
+    } else {
+      trace.entityBridge = { status: 'empty', bridged: 0 };
+    }
+  }
 
   // ── Stage 3 (A2)：Top-N Rerank 精排 ──
   if (useRerank && cands.length > 0) {

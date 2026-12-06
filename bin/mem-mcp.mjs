@@ -35,6 +35,13 @@ import { fileURLToPath } from 'node:url';
 import { mergeConfig, parseConfig } from '../src/config.mjs';
 import { KINDS, loadLibrary, writeNode } from '../src/store.mjs';
 import { retrieve } from '../src/retrieve.mjs';
+import { deepRecall } from '../src/deep-recall.mjs';
+import {
+  addSkillKnowledge,
+  listSkillPacks,
+  recallSkillCortex,
+  saveSkillPack,
+} from '../src/skill-cortex.mjs';
 import { DEFAULT_QUOTA, applyQuota, dedupeItems, renderBlock, trimByChars } from '../src/inject.mjs';
 import { recallNarrative, shouldRecallNarrative } from '../src/narrative.mjs';
 import { explainRecall, formatExplain } from '../src/explain.mjs';
@@ -552,7 +559,11 @@ const TOOLS = [
         mode: {
           type: 'string',
           enum: ['auto', 'chat', 'work'],
-          description: '本轮形态；auto = 按 query 自动判（缺省）。chat 态不把 work/skill 塞进【想起】',
+          description: '本轮形态；auto = 按 query 自动判（缺省）。chat 态走一级快直觉，work/计划态自动开启二级精确回忆',
+        },
+        deep: {
+          type: 'boolean',
+          description: '可选：强制开关二级精确深回忆（1-hop 实体桥接 + raw 原文补证 + 可选二次迭代追问）；不传时 chat 态关、work 态开',
         },
         personaId: {
           type: 'string',
@@ -580,6 +591,10 @@ const TOOLS = [
         sessionId: {
           type: 'string',
           description: '可选：只在这个会话里搜，并校验该会话的「注入」开关；缺省 = 全库搜（自动剔除关闭注入的会话）',
+        },
+        personaId: {
+          type: 'string',
+          description: '可选：按角色隔离检索该角色私有原文通道（personas/<id>/raw/）；缺省 = default 公共原文层',
         },
       },
       required: ['query'],
@@ -721,6 +736,27 @@ const TOOLS = [
       required: ['action'],
     },
   },
+  {
+    name: 'fishmem_skill',
+    description:
+      '专业记忆皮层（单大脑按需挂载/沉淀专业领域知识，与个人记忆物理隔离）。'
+      + '当主脑认为当前任务需要额外专业技能知识时调 mount 挂载（支持多技能如 coding+paper），'
+      + '有新的专业规范/踩坑结论时调 add 存入对应技能库而不污染个人日常记忆。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'mount', 'add', 'save'], description: 'list 列出 / mount 按需挂载检索 / add 写入专业知识 / save 新建更新技能皮层' },
+        skillId: { type: 'string', description: '技能 id（mount 时支持 + 号多挂，如 coding+paper）' },
+        query: { type: 'string', description: 'action=mount 时：当前专业任务问题' },
+        text: { type: 'string', description: 'action=add 时必填：一条专业知识或踩坑结论' },
+        name: { type: 'string', description: 'action=save 时：技能显示名' },
+        keywords: { type: 'array', items: { type: 'string' }, description: 'action=save 时：自动触发关键词列表' },
+        preferredModel: { type: 'string', description: 'action=save 时：可选 ModelHub 专长模型别名（如 chat-pro）' },
+        rulesText: { type: 'string', description: 'action=save 时：该专业领域的精简核心规范' },
+      },
+      required: ['action'],
+    },
+  },
 ];
 
 /**
@@ -735,6 +771,31 @@ const HANDLERS = {
       return `（会话 ${sid} 的「注入」开关已关闭，本次不提取记忆。如需开启请调用 fishmem_session_flags。）`;
     }
     const mode = await resolveMode(args.mode, query);
+    const wantDeep = typeof args.deep === 'boolean' ? args.deep : mode === 'work';
+    if (wantDeep) {
+      const cfg = readCfg(ROOT);
+      const lib = readLib(ROOT);
+      if (lib.error) throw new Error(`库读不出来：${lib.error}`);
+      const who = resolvePersona(ROOT, args.personaId);
+      const pool = filterByPersonaScope(lib.items, who.id, who.persona);
+      const isIsolated = who.id !== DEFAULT_PERSONA_ID && who.persona?.shareFacts === false;
+      const dr = await deepRecall(ROOT, pool, query, cfg, {
+        topK: Number.isFinite(Number(args.k)) && Number(args.k) > 0 ? Number(args.k) : undefined,
+        turnMode: mode,
+        deep: true,
+        allowRaw: true,
+        personaId: who.id,
+        includeSharedRaw: !isIsolated,
+      });
+      const quota = { ...DEFAULT_QUOTA, ...(cfg.inject ?? {}) };
+      const mult = Math.max(1, Math.min(2.5, Number(cfg.retrieve?.deepRecall?.budgetMultiplier) || 1.5));
+      const deduped = cfg.retrieve?.dedupeByHash === false ? dr.items : dedupeItems(dr.items);
+      const picked = trimByChars(applyQuota(deduped, quota), Math.round((quota.maxChars || 1000) * mult));
+      const memBlock = renderBlock(picked, dr.confidence, { tail: quota.tail }) || '';
+      const narrativeBlock = isIsolated ? '' : safeNarrative(ROOT, query, cfg, picked.length);
+      const parts = [memBlock, dr.rawEvidenceBlock, narrativeBlock].filter(Boolean);
+      return parts.length ? parts.join('\n\n') : '（库里没有找到相关记忆或叙事。空结果是正常答案。）';
+    }
     const r = await buildRecallBlocks(ROOT, query, {
       k: Number(args.k),
       mode,
@@ -764,10 +825,16 @@ const HANDLERS = {
       return `（会话 ${sid} 的「注入」开关已关闭，本次不检索原文。如需开启请调用 fishmem_session_flags。）`;
     }
 
+    const who = args.personaId ? resolvePersona(ROOT, args.personaId) : null;
+    const rawPersonaId = who && who.id !== DEFAULT_PERSONA_ID ? who.id : undefined;
+    const includeShared = Boolean(rawPersonaId && who.persona?.shareFacts !== false);
+
     const r = searchRaw(ROOT, query, {
       limit: args.limit == null ? undefined : Number(args.limit),
       contextTurns: args.contextTurns == null ? undefined : Number(args.contextTurns),
       sessionId: sid || undefined,
+      personaId: rawPersonaId,
+      includeShared,
     });
     let hits = Array.isArray(r?.hits) ? r.hits : [];
 
@@ -1012,6 +1079,44 @@ const HANDLERS = {
     }
 
     throw new Error(`action 必须是 list / add / remove 之一，收到：${action}`);
+  },
+
+  fishmem_skill(args = {}) {
+    const action = needString(args.action, 'action');
+    if (action === 'list') {
+      const list = listSkillPacks(ROOT);
+      return JSON.stringify({ count: list.length, skills: list }, null, 2);
+    }
+    if (action === 'mount') {
+      const sk = recallSkillCortex(ROOT, String(args.query || ''), {
+        skills: args.skillId || '',
+        turnMode: 'work',
+        autoDetect: !args.skillId,
+      });
+      if (!sk.block) return '（未命中或尚未配置对应专业技能皮层。）';
+      const routeNote = sk.modelRoute ? `\n\n（建议专长模型路由：${sk.modelRoute.model}）` : '';
+      return `${sk.block}${routeNote}`;
+    }
+    if (action === 'add') {
+      const skillId = needString(args.skillId, 'skillId');
+      const text = needString(args.text, 'text');
+      const r = addSkillKnowledge(ROOT, skillId, { text, tags: args.tags });
+      if (!r.ok) throw new Error(r.error);
+      return `已存入专业皮层 [${r.skillId}]（${r.id}，与个人日常记忆隔离）：${r.item?.text || text}`;
+    }
+    if (action === 'save') {
+      const id = needString(args.skillId, 'skillId');
+      const r = saveSkillPack(ROOT, {
+        id,
+        name: args.name,
+        keywords: args.keywords,
+        preferredModel: args.preferredModel,
+        rulesText: args.rulesText,
+      });
+      if (!r.ok) throw new Error(r.error);
+      return `已保存专业皮层：${r.skill.id}（${r.skill.name}${r.skill.preferredModel ? `，专长模型=${r.skill.preferredModel}` : ''}）`;
+    }
+    throw new Error(`action 必须是 list / mount / add / save 之一，收到：${action}`);
   },
 
   fishmem_session_flags(args = {}) {

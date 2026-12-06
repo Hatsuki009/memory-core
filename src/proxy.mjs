@@ -32,12 +32,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { createServer } from 'node:http';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 
-import { buildMemoryExtractionPrompt, parseMemoryExtraction, validateCandidates } from '../plugin/lib/extract.js';
+import { buildMemoryExtractionPrompt, normalizeDistillMode, parseMemoryExtraction, validateCandidates } from '../plugin/lib/extract.js';
 import { VERDICT, classify } from '../plugin/lib/policy.js';
 import { consumeLastInjection, detectReferencedIds } from './attribution.mjs';
 import { listPersonas, normalizePersonaId, personaTagOf, readPersona } from './personas.mjs';
 import { appendRawTurn } from './raw.mjs';
 import { collectAllowed, injectAllowed, normalizeSessionId } from './session-flags.mjs';
+import { listSkillPacks, normalizeSkillId } from './skill-cortex.mjs';
 import { writeNode } from './store.mjs';
 import { assembleContextAsync } from './studio.mjs';
 import { markReferenced } from './usegate.mjs';
@@ -635,6 +636,65 @@ export function createMemoryProxy(opts = {}) {
   const chatUrl = resolveUpstreamChatUrl(upstream);
   const origin = upstreamOrigin(upstream);
 
+  /** 会话级手动挂载的专业皮层（P13：/skill coding+paper 0 Token 热挂，/skill off 卸载） */
+  const sessionSkills = new Map();
+
+  function parseSkillCommand(text) {
+    const raw = String(text ?? '').trim();
+    if (!raw) return null;
+    const re = /^\/skill(?:\s+(?:list|off|reset|\?|\S+))?$/i;
+    let matched = '';
+    if (re.test(raw)) matched = raw;
+    else {
+      for (const rawLine of raw.split(/\r?\n/)) {
+        const l = rawLine.trim();
+        if (!l) continue;
+        if (re.test(l)) { matched = l; break; }
+        const stripped = l.replace(ADMIN_MARKER_LINE, '').trim();
+        if (stripped !== l && re.test(stripped)) { matched = stripped; break; }
+      }
+    }
+    if (!matched) return null;
+    const arg = (matched.split(/\s+/)[1] || '').trim().toLowerCase();
+    if (!arg || arg === 'list' || arg === '?') return { action: 'list' };
+    if (arg === 'off' || arg === 'reset') return { action: 'off' };
+    return { action: 'set', raw: arg };
+  }
+
+  function handleSkillCommand(cmd, { res, body, sessionId, effectivePersonaId }) {
+    const all = listSkillPacks(root).filter((s) => s.enabled);
+    const cur = sessionSkills.get(sessionId) || [];
+    const model = typeof body.model === 'string' && body.model.trim() ? body.model : 'fishmem-skill';
+    const stream = Boolean(body.stream);
+    let content = '';
+    if (cmd.action === 'list') {
+      const curStr = cur.length ? cur.join(' + ') : '自动按需（chat 态 0 挂载，work 态自动匹配）';
+      const listStr = all.length
+        ? all.map((s) => `- ${s.id}（${s.name}${s.preferredModel ? ` → 专长模型 ${s.preferredModel}` : ''}，规则 ${s.rulesChars} 字 / 知识 ${s.nodeCount} 条）`).join('\n')
+        : '（尚未创建专业技能皮层，可用 mem skill save 创建）';
+      content = `[fishmem] 当前会话专业皮层：${curStr}\n可用专业皮层：\n${listStr}\n用法：/skill coding 或 /skill coding+paper 挂载；/skill off 卸载。`;
+    } else if (cmd.action === 'off') {
+      sessionSkills.delete(sessionId);
+      content = '[fishmem] 已卸载本会话手动挂载的专业皮层，恢复「日常纯个人大脑 / 工作自动按需」模式（0 Token）。';
+    } else {
+      const ids = cmd.raw.split(/[+,，]+/).map(normalizeSkillId).filter(Boolean);
+      const validMap = new Map(all.map((s) => [s.id, s]));
+      const valid = ids.filter((id) => validMap.has(id));
+      const missing = ids.filter((id) => !validMap.has(id));
+      if (!valid.length) {
+        content = `[fishmem] 未找到专业皮层：${cmd.raw}。可用：${all.map((s) => s.id).join(', ') || '（空）'}`;
+      } else {
+        sessionSkills.set(sessionId, valid);
+        const routeModel = valid.map((id) => validMap.get(id)?.preferredModel).find(Boolean) || '';
+        content =
+          `[fishmem] 已为本会话挂载专业皮层：${valid.map((id) => `${validMap.get(id).name}(${id})`).join(' + ')}` +
+          (routeModel ? `（自动路由专长模型：${routeModel}）` : '') +
+          (missing.length ? `\n忽略不存在的技能：${missing.join(', ')}` : '');
+      }
+    }
+    sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId: effectivePersonaId, command: 'skill' });
+  }
+
   /**
    * 旁路观测统一收口：无论里面发生什么，都不许影响主线。
    * 这里尤其要吞掉的是「落盘失败」——磁盘满、权限、库根不存在，都只该是一次静默丢失。
@@ -659,11 +719,12 @@ export function createMemoryProxy(opts = {}) {
   function recordTurn(sessionId, userText, assistantText, injected, ctx = null) {
     sideChannel(() => {
       if (!collectAllowed(root, sessionId)) return;
+      const rawPersonaId = normalizePersonaId(ctx?.personaId) || DEFAULT_PERSONA_ID;
       if (userText && userText.trim()) {
-        appendRawTurn(root, { sessionId, role: 'user', text: userText, source: 'proxy' });
+        appendRawTurn(root, { sessionId, role: 'user', text: userText, source: 'proxy', personaId: rawPersonaId });
       }
       if (assistantText && assistantText.trim()) {
-        appendRawTurn(root, { sessionId, role: 'assistant', text: assistantText, source: 'proxy' });
+        appendRawTurn(root, { sessionId, role: 'assistant', text: assistantText, source: 'proxy', personaId: rawPersonaId });
       }
       if (injected && assistantText && assistantText.trim()) {
         // consumeLastInjection 是消费语义：同一次注入只归因一次
@@ -752,16 +813,17 @@ export function createMemoryProxy(opts = {}) {
       if (!collectAllowed(root, sessionId)) return; // 二次确认：攒的过程中可能刚被关掉
       if (!Array.isArray(messages) || messages.length < 2) return;
 
-      // 称呼取角色画像（抽出来的句子才像人话），取不到就退回中性的「用户 / 助手」
+      // 称呼与蒸馏粒度取角色画像（缺省 strict 严格事实，可按角色切换 narrative / verbatim）
       const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
       const userTitle = String(persona?.userTitle ?? '').trim() || '用户';
       const assistantTitle = String(persona?.assistantTitle ?? '').trim() || '助手';
+      const distillMode = normalizeDistillMode(opts.distillMode || persona?.distillMode);
       const turns = messages.map((m) => ({
         speaker: m.role === 'user' ? userTitle : assistantTitle,
         text: m.text,
       }));
 
-      const prompt = buildMemoryExtractionPrompt(turns, { userTitle, assistantTitle });
+      const prompt = buildMemoryExtractionPrompt(turns, { userTitle, assistantTitle, mode: distillMode });
       const headers = { ...(ctx?.headers || {}) };
       headers['content-type'] = 'application/json';
       // 抽取是廉价活：温度压低（同一批对话要给出稳定的表述），max_tokens 也别放开
@@ -794,7 +856,7 @@ export function createMemoryProxy(opts = {}) {
       }
       if (!collectAllowed(root, sessionId)) return; // 等回复这段时间里可能又被关掉了
 
-      const { accepted } = validateCandidates(parseMemoryExtraction(reply), { maxItems: 24 });
+      const { accepted } = validateCandidates(parseMemoryExtraction(reply), { maxItems: 24, mode: distillMode });
       // 非默认角色抽出来的记忆挂上 `persona:<id>`，否则下次这个角色读不回来
       const personaTag = personaId === DEFAULT_PERSONA_ID ? '' : personaTagOf(personaId);
 
@@ -957,25 +1019,42 @@ export function createMemoryProxy(opts = {}) {
       return;
     }
 
+    // (c.2) 聊天框 0 Token 专业皮层热挂载/卸载（/skill coding+paper / /skill off）
+    const skillCmd = parseSkillCommand(userText);
+    if (skillCmd) {
+      handleSkillCommand(skillCmd, { res, body, sessionId, effectivePersonaId: personaId });
+      return;
+    }
+
     // (d) 无感注入。**第一道闸**：会话关注入 → messages 一字不改；内部异常/超时自动降级纯透传。
     const mayInject = injectAllowed(root, sessionId);
     let outMessages = Array.isArray(body.messages) ? body.messages : [];
     let injected = false;
     let degraded = false;
     let injectReason = 'session-inject-off';
+    let activeSkills = [];
+    let routedSkillModel = '';
 
     if (mayInject) {
       // assembleContext 内部还有**第二道闸**（它自己也会返回 injected:false）
       let injection = null;
+      const explicitSkills = sessionSkills.get(sessionId);
       try {
         injection = await assembleContextAsync(root, userText, {
           sessionId,
           personaId,
+          ...(explicitSkills?.length ? { skills: explicitSkills } : {}),
           recordUsegate: true,
         });
       } catch {
         injection = null;
         degraded = true; // 记忆组装出错：自动降级为透明透传上游，绝不挡聊
+      }
+      if (injection?.activeSkills?.length) {
+        activeSkills = injection.activeSkills;
+      }
+      if (injection?.skillModelRoute?.model && req.headers['x-fishmem-no-skill-route'] !== '1') {
+        routedSkillModel = injection.skillModelRoute.model;
       }
       if (injection?.injected && injection.text) {
         const applied = injectIntoMessages(outMessages, injection.text);
@@ -987,8 +1066,12 @@ export function createMemoryProxy(opts = {}) {
       }
     }
 
-    // (e) 转发上游
-    const payload = { ...body, messages: outMessages };
+    // (e) 转发上游（若激活的专业皮层配置了专长模型，自动改写 model 交由 ModelHub/上游路由）
+    const payload = {
+      ...body,
+      ...(routedSkillModel ? { model: routedSkillModel } : {}),
+      messages: outMessages,
+    };
     const headers = forwardHeaders(req.headers);
     headers['content-type'] = 'application/json';
 
@@ -1046,6 +1129,8 @@ export function createMemoryProxy(opts = {}) {
       'x-fishmem-degraded': degraded ? '1' : '0',
       'x-fishmem-session': sessionId,
       'x-fishmem-persona': personaId,
+      ...(activeSkills.length ? { 'x-fishmem-skills': activeSkills.map((s) => s.id).join(',') } : {}),
+      ...(routedSkillModel ? { 'x-fishmem-skill-model': routedSkillModel } : {}),
     });
     res.end(text);
 

@@ -57,6 +57,30 @@ const MAX_SID_LEN = 80
 /** 会话 id 过滤后为空时的兜底名。不叫 `''`，因为那会变成 `.jsonl` 这种隐藏文件。 */
 const FALLBACK_SID = 'unknown'
 
+/** 合法角色 id（与 src/personas.mjs 同口径：小写字母数字开头，含 _ - ，最长 40 位）。 */
+const PERSONA_ID_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/
+
+function cleanRawPersonaId(personaId) {
+  const s = typeof personaId === 'string' ? personaId.trim().toLowerCase() : ''
+  if (!s || s === 'default') return ''
+  return PERSONA_ID_RE.test(s) ? s : ''
+}
+
+/**
+ * 原文目录根：
+ *   - 默认角色 / 未指定 → `<root>/raw`（老库逐字节不变）
+ *   - 指定非默认角色    → `<root>/personas/<personaId>/raw`（单角色物理隔离通道）
+ *
+ * @param {string} root
+ * @param {unknown} [personaId]
+ * @returns {string}
+ */
+export function rawBaseDirOf(root, personaId) {
+  const pid = cleanRawPersonaId(personaId)
+  const r = String(root ?? '')
+  return pid ? join(r, 'personas', pid, 'raw') : join(r, 'raw')
+}
+
 /**
  * 把宿主给的会话 id 变成能当文件名的形状。
  *
@@ -108,10 +132,12 @@ export function monthOf(ts) {
  * @param {string} root 库根（memoryRoot()）
  * @param {unknown} sessionId
  * @param {unknown} [ts] 时间（ISO 字符串 / Date / 毫秒数）；缺省 = 现在
- * @returns {string} `<root>/raw/<YYYYMM>/<safeSid>.jsonl`
+ * @param {{personaId?: string} | string} [opts] 可选：角色 id；非 default 时落到 `personas/<id>/raw/`
+ * @returns {string} `<root>/raw/<YYYYMM>/<safeSid>.jsonl` 或 `<root>/personas/<id>/raw/<YYYYMM>/<safeSid>.jsonl`
  */
-export function rawFileOf(root, sessionId, ts) {
-  return join(String(root ?? ''), 'raw', monthOf(ts), `${safeSessionId(sessionId)}.jsonl`)
+export function rawFileOf(root, sessionId, ts, opts) {
+  const personaId = typeof opts === 'string' ? opts : opts?.personaId
+  return join(rawBaseDirOf(root, personaId), monthOf(ts), `${safeSessionId(sessionId)}.jsonl`)
 }
 
 /**
@@ -162,7 +188,8 @@ export function appendRawTurn(root, record) {
     if (typeof text !== 'string') return { ok: false, error: 'text 不是字符串，不落原文' }
     if (!text.trim()) return { ok: false, error: 'text 是空白，不落原文' }
 
-    const file = rawFileOf(root, record?.sessionId, record?.ts)
+    const pid = cleanRawPersonaId(record?.personaId)
+    const file = rawFileOf(root, record?.sessionId, record?.ts, pid)
     // 行里存**原始**会话 id，不是文件名那份过滤后的：文件名会撞名（`a/b` 与 `a:b`
     // 都变 `a_b`，见文件头），行里再丢一次信息就再也对不回去了。
     // JSON.stringify 自己会转义引号/换行/控制字符，不必在这里先处理。
@@ -176,6 +203,7 @@ export function appendRawTurn(root, record) {
         role: toRawString(record?.role) || 'unknown',
         text,
         source: toRawString(record?.source) || 'unknown',
+        ...(pid ? { personaId: pid } : {}),
         // meta 只在给了的时候才出现：空对象会让每一行都多 12 字节，而 99% 的行没有它。
         ...(record?.meta ? { meta: record.meta } : {}),
       })}\n`
@@ -211,12 +239,12 @@ function numOr(v, dflt) {
 }
 
 /**
- * 列出 `<root>/raw/` 下的月份目录，**从新到旧**。
+ * 列出指定 raw 目录下的月份目录，**从新到旧**。
  * 读不到（目录不存在 / 权限）就返回空数组 —— 空库不是错误。
  */
-function monthDirsOf(root) {
+function monthDirsOf(baseDir) {
   try {
-    return readdirSync(join(root, 'raw'), { withFileTypes: true })
+    return readdirSync(baseDir, { withFileTypes: true })
       .filter((d) => d.isDirectory() && MONTH_DIR.test(d.name))
       .map((d) => d.name)
       .sort()
@@ -227,12 +255,12 @@ function monthDirsOf(root) {
 }
 
 /** 一个月份目录里的 jsonl 文件（按文件名升序，纯 append 的写侧天然有序）。 */
-function jsonlOf(root, month) {
+function jsonlOf(baseDir, month) {
   try {
-    return readdirSync(join(root, 'raw', month))
+    return readdirSync(join(baseDir, month))
       .filter((f) => f.endsWith('.jsonl'))
       .sort()
-      .map((f) => join(root, 'raw', month, f))
+      .map((f) => join(baseDir, month, f))
   } catch {
     return []
   }
@@ -324,25 +352,38 @@ export function searchRaw(root, query, opts = {}) {
     if (!root) return EMPTY_RESULT()
 
     // ---- 扫盘：月份目录从新到旧，累计到 maxFiles 个文件就停 ----
+    // 角色隔离口径：
+    //   - 未传 personaId 或 default：只扫 `<root>/raw`（绝不触碰其他角色私有 raw/）
+    //   - 传了非 default personaId：扫 `<root>/personas/<id>/raw`；仅当 includeShared===true 时附带扫 `<root>/raw`
+    const pid = cleanRawPersonaId(opts?.personaId)
+    const scanDirs = pid
+      ? (opts?.includeShared === true
+          ? [{ dir: rawBaseDirOf(root, pid), pid }, { dir: rawBaseDirOf(root, ''), pid: '' }]
+          : [{ dir: rawBaseDirOf(root, pid), pid }])
+      : [{ dir: rawBaseDirOf(root, ''), pid: '' }]
+
     let truncated = false
     let totalScanned = 0
-    /** @type {Map<string, Array<{sessionId: string, ts: string, role: string, text: string}>>} */
+    /** @type {Map<string, Array<{sessionId: string, ts: string, role: string, text: string, personaId?: string}>>} */
     const bySession = new Map()
-    outer: for (const month of monthDirsOf(root)) {
-      for (const file of jsonlOf(root, month)) {
-        if (totalScanned >= maxFiles) {
-          truncated = true
-          break outer
-        }
-        totalScanned += 1
-        for (const rec of readRawRecords(file)) {
-          if (onlySid && rec.sessionId !== onlySid) continue
-          let arr = bySession.get(rec.sessionId)
-          if (!arr) {
-            arr = []
-            bySession.set(rec.sessionId, arr)
+    outer: for (const { dir, pid: dirPid } of scanDirs) {
+      for (const month of monthDirsOf(dir)) {
+        for (const file of jsonlOf(dir, month)) {
+          if (totalScanned >= maxFiles) {
+            truncated = true
+            break outer
           }
-          arr.push(rec)
+          totalScanned += 1
+          for (const rec of readRawRecords(file)) {
+            if (onlySid && rec.sessionId !== onlySid) continue
+            const bucketKey = `${dirPid || 'default'}::${rec.sessionId}`
+            let arr = bySession.get(bucketKey)
+            if (!arr) {
+              arr = []
+              bySession.set(bucketKey, arr)
+            }
+            arr.push(dirPid ? { ...rec, personaId: dirPid } : rec)
+          }
         }
       }
     }
@@ -371,6 +412,7 @@ export function searchRaw(root, query, opts = {}) {
         cands.push({
           score,
           sessionId: rec.sessionId,
+          ...(rec.personaId ? { personaId: rec.personaId } : {}),
           ts: rec.ts,
           role: rec.role,
           text: rec.text,
