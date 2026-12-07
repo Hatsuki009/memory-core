@@ -40,7 +40,8 @@ import { appendRawTurn } from './raw.mjs';
 import { collectAllowed, injectAllowed, normalizeSessionId } from './session-flags.mjs';
 import { listSkillPacks, normalizeSkillId } from './skill-cortex.mjs';
 import { writeNode } from './store.mjs';
-import { assembleContextAsync } from './studio.mjs';
+import { assembleContextAsync } from './context.mjs';
+import { parseModelCommand, parsePersonaCommand, parseSkillCommand, sendSyntheticCompletion } from './proxy-commands.mjs';
 import { markReferenced } from './usegate.mjs';
 import {
   PROXY_UPSTREAM_PRESETS,
@@ -361,200 +362,6 @@ function sendJson(res, status, obj) {
   if (res.writableEnded) return;
   const body = JSON.stringify(obj);
   res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(body),
-  });
-  res.end(body);
-}
-
-/**
- * 一条**整行**才是命令的形状。命令本身必须独占一行，前后不许夹别的字。
- */
-const PERSONA_CMD_LINE = /^\/persona(?:\s+(?:list|\?|reset|\S+))?$/i;
-const MODEL_CMD_LINE = /^\/model(?:\s+(?:list(?:\s+\S+)?|status|\?|reset|default|clear|off|\S+))?$/i;
-
-/**
- * 桥接或客户端垫在行首的可选时间戳前缀，例如 `[12-06 20:25] `、`[2026-12-06 20:25:01] `、`【12/06 20:25】`。
- */
-const TS_PREFIX_LINE = /^[【\[]\s*\d{2,4}[-/]\d{1,2}(?:[-/]\d{1,2})?\s+\d{1,2}:\d{2}(?::\d{2})?\s*[】\]]\s*/;
-
-/**
- * 桥接垫在用户消息前面的元数据标记，例如 `【管理员】/persona list` 或 `[12-06 20:25] 【管理员】/persona list`。
- * 兼容行首可选时间戳、中英文方括号与前后空白。
- */
-const ADMIN_MARKER_LINE = /^(?:[【\[]\s*\d{2,4}[-/]\d{1,2}(?:[-/]\d{1,2})?\s+\d{1,2}:\d{2}(?::\d{2})?\s*[】\]]\s*)?[【\[]\s*管理员\s*[】\]]\s*/;
-
-/**
- * 从一条用户消息里取出「可能就是命令」的那一段文本（取不到返回空串）。
- *
- * 为什么不能 `startsWith('/persona')`：QQ 桥接每轮会在用户消息前后垫元数据，
- * 到代理手上长这样（2026-12-04 从 memory/raw 里实测的原样）：
- *
- *   【当前时间】2026/12/4 12:01:55（Asia/Shanghai）
- *
- *   【表情】想甩表情时在回复文字里写 [sticker:情绪或名字]…
- *
- *   【管理员】/persona list
- *
- *   【想起】
- *   · …几条顺带想起来的记忆…
- *   （细节在 memory/ 分册，要展开就去翻；这些是顺着话头想起来的，不是全部）
- *
- * 命令既不在开头（前面有时间/表情），也不在结尾（后面还有【想起】块），
- * 所以「整条就是命令」和「最后一行是命令」两种旧思路都不成立。
- *
- * 为什么也不能放宽成 `includes('/persona')`：用户完全可能在正文里正常提到它
- * ——「我在看 /persona 的实现」「开工包里写着发 /persona list 验一下」、粘贴一段文档，
- * 甚至【想起】块里恰好有一条记着 `/persona`。那样会**把真正的问题吞成一条 0 Token 的合成回复**，
- * 用户以为自己在聊天，其实一句话都没送到模型。漏掉一条命令只是要再发一次；误吞一条消息是静默故障。
- * 所以只认下面三种「整行独占」的形状，任一行里还夹着别的字就交给模型：
- *
- *   ① 整条消息就是一个命令（没有桥接元数据的客户端 / CLI / 测试）；
- *   ② 桥接【管理员】标记后面那一行的**全部内容**就是一个命令（真实主链路）；
- *   ③ 没有桥接标记时退一步：最后一行非空文本整行就是一个命令。
- *
- * @param {string} text
- * @returns {string} 候选命令串（已 trim），或空串
- */
-function personaCommandCandidate(text) {
-  const raw = String(text ?? '').trim();
-  if (!raw) return '';
-  if (PERSONA_CMD_LINE.test(raw)) return raw; // ①
-
-  const lines = raw.split(/\r?\n/);
-
-  // ② 桥接标记：取最后一个【管理员】，标记之后的整行内容
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const m = lines[i].match(ADMIN_MARKER_LINE);
-    if (m) return lines[i].slice(m[0].length).trim();
-  }
-
-  // ③ 没有桥接标记：最后一行非空文本（剥掉可选行首时间戳后）必须整行就是命令
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const s = lines[i].trim().replace(TS_PREFIX_LINE, '').trim();
-    if (!s) continue;
-    return PERSONA_CMD_LINE.test(s) ? s : '';
-  }
-  return '';
-}
-
-/**
- * 解析聊天框里的 `/persona` 热切指令（命令必须独占一行，绝不误伤正常聊天）。
- *
- * 支持：
- *   - `/persona` / `/persona list` / `/persona ?` → 查看当前角色与可用列表
- *   - `/persona reset`                            → 清除本会话热切绑定，回到代理缺省角色
- *   - `/persona <id>`                             → 切换本会话的角色
- *
- * 允许桥接元数据垫在前后（见 personaCommandCandidate 的注释）。
- *
- * @param {string} text
- * @returns {{action: 'list'|'reset'|'set', rawId?: string} | null}
- */
-function parsePersonaCommand(text) {
-  const s = personaCommandCandidate(text);
-  if (!s) return null;
-  if (/^\/persona(?:\s+(?:list|\?))?$/i.test(s)) return { action: 'list' };
-  if (/^\/persona\s+reset$/i.test(s)) return { action: 'reset' };
-  const m = s.match(/^\/persona\s+(\S+)$/i);
-  if (m) return { action: 'set', rawId: m[1] };
-  return null;
-}
-
-/**
- * 提取 `/model` 候选命令行（规则与 `/persona` 完全一致，兼容 QQ 桥接时间戳与【管理员】前缀）。
- */
-function modelCommandCandidate(text) {
-  const raw = String(text ?? '').trim();
-  if (!raw) return '';
-  if (MODEL_CMD_LINE.test(raw)) return raw;
-
-  const lines = raw.split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const m = lines[i].match(ADMIN_MARKER_LINE);
-    if (m) {
-      const rest = lines[i].slice(m[0].length).trim();
-      return MODEL_CMD_LINE.test(rest) ? rest : '';
-    }
-  }
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const s = lines[i].trim().replace(TS_PREFIX_LINE, '').trim();
-    if (!s) continue;
-    return MODEL_CMD_LINE.test(s) ? s : '';
-  }
-  return '';
-}
-
-/**
- * 解析聊天框 `/model` 会话级模型热切指令（0 Token 拦截）。
- * 支持：
- *   - `/model` / `/model status` / `/model ?` → 查看当前会话模型绑定
- *   - `/model list [关键词]`                  → 实时拉取上游 /v1/models 列表
- *   - `/model reset|default|clear|off`       → 清除会话覆写，恢复默认路由
- *   - `/model <modelId>`                     → 为当前会话热切绑定指定模型
- */
-function parseModelCommand(text) {
-  const s = modelCommandCandidate(text);
-  if (!s) return null;
-  if (/^\/model(?:\s+(?:status|\?))?$/i.test(s)) return { action: 'status' };
-  const mList = s.match(/^\/model\s+list(?:\s+(\S+))?$/i);
-  if (mList) return { action: 'list', filter: (mList[1] || '').trim() };
-  if (/^\/model\s+(?:reset|default|clear|off)$/i.test(s)) return { action: 'reset' };
-  const mSet = s.match(/^\/model\s+(\S+)$/i);
-  if (mSet) return { action: 'set', rawModel: mSet[1].trim() };
-  return null;
-}
-
-/**
- * 原地合成一个标准 OpenAI 聊天响应（0 上游请求、0 Token），兼容非流式与 SSE 流式。
- */
-function sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId, command }) {
-  if (res.writableEnded) return;
-  const id = `chatcmpl-fishmem-${Date.now()}`;
-  const created = Math.floor(Date.now() / 1000);
-  const modelName = String(model || 'fishmem-proxy');
-  const commonHeaders = {
-    'x-fishmem-injected': '0',
-    'x-fishmem-session': sessionId,
-    'x-fishmem-persona': personaId,
-    ...(command ? { 'x-fishmem-command': command } : {}),
-  };
-
-  if (stream) {
-    const c1 = JSON.stringify({
-      id,
-      object: 'chat.completion.chunk',
-      created,
-      model: modelName,
-      choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }],
-    });
-    const c2 = JSON.stringify({
-      id,
-      object: 'chat.completion.chunk',
-      created,
-      model: modelName,
-      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-    });
-    const payload = `data: ${c1}\n\ndata: ${c2}\n\ndata: [DONE]\n\n`;
-    res.writeHead(200, {
-      ...commonHeaders,
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-cache',
-    });
-    res.end(payload);
-    return;
-  }
-
-  const body = JSON.stringify({
-    id,
-    object: 'chat.completion',
-    created,
-    model: modelName,
-    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-  });
-  res.writeHead(200, {
-    ...commonHeaders,
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(body),
   });
@@ -933,28 +740,6 @@ export function createMemoryProxy(opts = {}) {
   /** 会话级手动挂载的专业皮层（P13：/skill coding+paper 0 Token 热挂，/skill off 卸载） */
   const sessionSkills = new Map();
 
-  function parseSkillCommand(text) {
-    const raw = String(text ?? '').trim();
-    if (!raw) return null;
-    const re = /^\/skill(?:\s+(?:list|off|reset|\?|\S+))?$/i;
-    let matched = '';
-    if (re.test(raw)) matched = raw;
-    else {
-      for (const rawLine of raw.split(/\r?\n/)) {
-        const l = rawLine.trim();
-        if (!l) continue;
-        if (re.test(l)) { matched = l; break; }
-        const stripped = l.replace(ADMIN_MARKER_LINE, '').replace(TS_PREFIX_LINE, '').trim();
-        if (stripped !== l && re.test(stripped)) { matched = stripped; break; }
-      }
-    }
-    if (!matched) return null;
-    const arg = (matched.split(/\s+/)[1] || '').trim().toLowerCase();
-    if (!arg || arg === 'list' || arg === '?') return { action: 'list' };
-    if (arg === 'off' || arg === 'reset') return { action: 'off' };
-    return { action: 'set', raw: arg };
-  }
-
   function handleSkillCommand(cmd, { res, body, sessionId, effectivePersonaId }) {
     const all = listSkillPacks(root).filter((s) => s.enabled);
     const cur = sessionSkills.get(sessionId) || [];
@@ -1215,8 +1000,17 @@ export function createMemoryProxy(opts = {}) {
 
   /** ② 非聊天路由的透明透传（/v1/models、/v1/embeddings…） */
   async function handlePassthrough(req, res, pathname, search, reqBody) {
+    const hop = Number(req.headers['x-fishmem-hop'] || 0);
+    if (Number.isFinite(hop) && hop >= 1) {
+      sendJson(res, 508, {
+        ok: false,
+        error: `检测到循环转发（fishmem-proxy → ${currentUpstream} → fishmem-proxy），已熔断拦截防止死锁`,
+      });
+      return;
+    }
     const target = `${getOrigin()}${pathname}${search}`;
     const headers = forwardHeaders(req.headers);
+    headers['x-fishmem-hop'] = String((Number.isFinite(hop) ? hop : 0) + 1);
 
     let upstreamRes;
     try {
@@ -1226,6 +1020,7 @@ export function createMemoryProxy(opts = {}) {
         body: ['GET', 'HEAD'].includes(String(req.method || 'GET').toUpperCase()) || !reqBody?.length
           ? undefined
           : reqBody,
+        signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined,
       });
     } catch (e) {
       sendJson(res, 502, {
@@ -1294,6 +1089,14 @@ export function createMemoryProxy(opts = {}) {
 
   /** ③ 核心无感附体通道 */
   async function handleChat(req, res, reqBody, routeScope = null) {
+    const hop = Number(req.headers['x-fishmem-hop'] || 0);
+    if (Number.isFinite(hop) && hop >= 1) {
+      sendJson(res, 508, {
+        ok: false,
+        error: `检测到循环转发（fishmem-proxy → ${currentUpstream} → fishmem-proxy），请检查 /model 或上游路由组是否指回了 fishmem 自身`,
+      });
+      return;
+    }
     let body;
     try {
       body = JSON.parse(reqBody.toString('utf8') || '{}');
@@ -1400,7 +1203,14 @@ export function createMemoryProxy(opts = {}) {
     const mappedModel = !routedSkillModel && !sessionModelOverride && rawModel && currentModelMap[rawModel]
       ? currentModelMap[rawModel]
       : '';
-    const effectiveModel = routedSkillModel || sessionModelOverride || mappedModel || rawModel;
+    let effectiveModel = routedSkillModel || sessionModelOverride || mappedModel || rawModel;
+    // 防套娃自循环守卫：上游为 Magpie 时，禁止将指向 fishmem 自身的路由组（如 group/qq-chat、group/dafayu、group/tobs-*、fishmem-*）再次发回 Magpie
+    if (
+      currentPreset === 'magpie'
+      && /^(?:fishmem[-/]|group\/(?:qq-chat|dafayu|tobs-))/i.test(effectiveModel)
+    ) {
+      effectiveModel = currentModelMap.dsh || 'group/dsh';
+    }
     const payload = {
       ...body,
       ...(effectiveModel ? { model: effectiveModel } : {}),
@@ -1408,6 +1218,7 @@ export function createMemoryProxy(opts = {}) {
     };
     const headers = forwardHeaders(req.headers);
     headers['content-type'] = 'application/json';
+    headers['x-fishmem-hop'] = String((Number.isFinite(hop) ? hop : 0) + 1);
 
     // 自动蒸馏要借这次调用的转发头（Key 只借不存，随这一轮结束消失）与当轮模型名 —— 都是短命引用
     const extractCtx = {
