@@ -29,9 +29,13 @@ import { KINDS, loadLibrary, markDead, writeNode } from './store.mjs';
 import {
   applySleepSuggestion,
   buildImmuneReport,
+  healUngroundedNodes,
+  maybeRunScheduledSleep,
+  readSleepPolicy,
   readSleepReport,
   rejectSleepSuggestion,
   runSleepConsolidation,
+  writeSleepPolicy,
 } from './sleep-consolidate.mjs';
 import { retrieve } from './retrieve.mjs';
 import { retrieveEnhanced } from './retrieve-enhanced.mjs';
@@ -1147,6 +1151,7 @@ export function createStudioServer(opts = {}) {
   const startedAt = Date.now();
   let lastSyncSummary = null;
   let syncTimer = null;
+  let sleepTimer = null;
 
   function activeWatchDirs() {
     if (overrideWatchDirs) return overrideWatchDirs;
@@ -1168,6 +1173,12 @@ export function createStudioServer(opts = {}) {
     const ms = Math.max(15, sc.intervalSec) * 1000;
     syncTimer = setInterval(() => { runSyncNow(); }, ms);
     if (typeof syncTimer.unref === 'function') syncTimer.unref();
+    // P17：后台每 30 分钟检查一次是否到达夜间自动代谢周期（绝不抛异常、不阻塞退出）
+    if (sleepTimer) { clearInterval(sleepTimer); sleepTimer = null; }
+    sleepTimer = setInterval(() => {
+      try { maybeRunScheduledSleep(root); } catch { /* 后台睡眠旁路永不抛 */ }
+    }, 30 * 60 * 1000);
+    if (typeof sleepTimer.unref === 'function') sleepTimer.unref();
   }
 
   function buildState() {
@@ -2541,6 +2552,45 @@ export function createStudioServer(opts = {}) {
         return;
       }
 
+      // P17：夜间自动代谢与分级自治策略配置
+      if (method === 'GET' && pathname === '/api/sleep/policy') {
+        sendJson(res, 200, { ok: true, policy: readSleepPolicy(root) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/sleep/policy') {
+        const body = await readJsonBody(req);
+        const policy = writeSleepPolicy(root, body || {});
+        const runRes = body?.runNow ? maybeRunScheduledSleep(root, { force: true }) : null;
+        sendJson(res, 200, { ok: true, policy: runRes?.policy || policy, ...(runRes ? { runRes } : {}) });
+        return;
+      }
+
+      // P18：双平面 EVIDENCE 按锚读取原话上下文
+      if (method === 'POST' && pathname === '/api/evidence/read') {
+        const body = await readJsonBody(req);
+        if (!body?.ref || typeof body.ref !== 'object') {
+          return sendJson(res, 400, { ok: false, error: '缺少有效的 ref 锚点对象' });
+        }
+        const out = readEvidenceAnchor(root, body.ref, {
+          window: body?.window ?? 1,
+          maxChars: body?.maxChars ?? 600,
+        });
+        sendJson(res, 200, { ok: true, ...out });
+        return;
+      }
+
+      // P18：历史无溯源孤儿治理（backfill 反查 raw 回填锚点 / verify 人工转正 / kill 墓碑切除）
+      if (method === 'POST' && pathname === '/api/immune/orphans/heal') {
+        const body = await readJsonBody(req);
+        const out = healUngroundedNodes(root, {
+          ids: Array.isArray(body?.ids) ? body.ids : undefined,
+          mode: body?.mode || 'backfill',
+          limit: body?.limit ?? 20,
+        });
+        sendJson(res, 200, out);
+        return;
+      }
+
       sendJson(res, 404, { ok: false, error: `未知路由：${method} ${pathname}` });
     } catch (e) {
       sendJson(res, 500, { ok: false, error: e?.message ?? String(e) });
@@ -2566,6 +2616,7 @@ export function createStudioServer(opts = {}) {
     },
     stop() {
       if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+      if (sleepTimer) { clearInterval(sleepTimer); sleepTimer = null; }
       return new Promise((resStop) => {
         server.close(() => resStop());
       });

@@ -7,11 +7,12 @@
 //   3. 全部落盘动作走现有唯一正本入口（addHabit / markDead / writeNode），可撤销可回滚。
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve as resolvePath } from 'node:path';
 
 import { buildDigest, dateKey } from './digest.mjs';
 import { addHabit, listHabits } from './habits.mjs';
 import { DEFAULT_PERSONA_ID, filterByPersonaScope, normalizePersonaId, personaTagOf, readPersona } from './personas.mjs';
+import { rawFileOf, searchRaw } from './raw.mjs';
 import { loadLibrary, markDead, readWriteLog, writeNode } from './store.mjs';
 import { normalizeForHash } from './text.mjs';
 import { localIso, parseIso } from './time.mjs';
@@ -109,6 +110,20 @@ export function buildImmuneReport(root, opts = {}) {
       created: it.created || '',
     }));
 
+  // P18：无溯源自动蒸馏孤儿列表（最新 40 条，供一键回填锚点 / 人工转正 / 墓碑切除）
+  const ungroundedNodes = live
+    .filter((it) => isAutoDerived(it) && !hasGrounding(it))
+    .slice(-40)
+    .reverse()
+    .map((it) => ({
+      id: it.id,
+      kind: it.kind,
+      text: clip(it.text, 120),
+      source: it.source || '',
+      tags: Array.isArray(it.tags) ? it.tags : [],
+      created: it.created || '',
+    }));
+
   return {
     ok: true,
     generatedAt: localIso(now),
@@ -129,6 +144,7 @@ export function buildImmuneReport(root, opts = {}) {
     },
     digestItems: digest.items.slice(0, 30),
     zombies,
+    ungroundedNodes,
     recentProvenance,
     writeLog,
   };
@@ -342,4 +358,211 @@ export function rejectSleepSuggestion(root, date, suggestionId, opts = {}) {
   item.rejectedAt = localIso(opts.now ?? new Date());
   writeAtomicJson(sleepPathOf(root, report.date), report);
   return { ok: true, item, report };
+}
+
+// ─────────────── P17：夜间自动代谢 + 分级自治策略 ───────────────
+
+const SLEEP_POLICY_FILE = 'sleep-policy.json';
+const DEFAULT_SLEEP_POLICY = {
+  autoRun: true,
+  intervalHours: 24,
+  autoArchiveZombies: false,
+  zombieMinInjected: 5,
+  lastAutoRunAt: '',
+  lastAutoArchived: 0,
+};
+
+export function readSleepPolicy(root) {
+  try {
+    const fp = join(root, SLEEP_POLICY_FILE);
+    if (!existsSync(fp)) return { ...DEFAULT_SLEEP_POLICY };
+    const saved = JSON.parse(readFileSync(fp, 'utf8'));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return { ...DEFAULT_SLEEP_POLICY };
+    return {
+      autoRun: typeof saved.autoRun === 'boolean' ? saved.autoRun : DEFAULT_SLEEP_POLICY.autoRun,
+      intervalHours: Math.max(1, Math.min(168, Number(saved.intervalHours) || DEFAULT_SLEEP_POLICY.intervalHours)),
+      autoArchiveZombies: typeof saved.autoArchiveZombies === 'boolean' ? saved.autoArchiveZombies : false,
+      zombieMinInjected: Math.max(2, Math.min(50, Number(saved.zombieMinInjected) || DEFAULT_SLEEP_POLICY.zombieMinInjected)),
+      lastAutoRunAt: typeof saved.lastAutoRunAt === 'string' ? saved.lastAutoRunAt : '',
+      lastAutoArchived: Number.isFinite(Number(saved.lastAutoArchived)) ? Number(saved.lastAutoArchived) : 0,
+    };
+  } catch {
+    return { ...DEFAULT_SLEEP_POLICY };
+  }
+}
+
+export function writeSleepPolicy(root, patch = {}) {
+  const cur = readSleepPolicy(root);
+  const next = {
+    autoRun: typeof patch.autoRun === 'boolean' ? patch.autoRun : cur.autoRun,
+    intervalHours: patch.intervalHours !== undefined
+      ? Math.max(1, Math.min(168, Number(patch.intervalHours) || cur.intervalHours))
+      : cur.intervalHours,
+    autoArchiveZombies: typeof patch.autoArchiveZombies === 'boolean'
+      ? patch.autoArchiveZombies
+      : cur.autoArchiveZombies,
+    zombieMinInjected: patch.zombieMinInjected !== undefined
+      ? Math.max(2, Math.min(50, Number(patch.zombieMinInjected) || cur.zombieMinInjected))
+      : cur.zombieMinInjected,
+    lastAutoRunAt: typeof patch.lastAutoRunAt === 'string' ? patch.lastAutoRunAt : cur.lastAutoRunAt,
+    lastAutoArchived: patch.lastAutoArchived !== undefined
+      ? Math.max(0, Number(patch.lastAutoArchived) || 0)
+      : cur.lastAutoArchived,
+  };
+  writeAtomicJson(join(root, SLEEP_POLICY_FILE), next);
+  return next;
+}
+
+/**
+ * P17 定时检查入口：超过 intervalHours 后自动运行睡眠整理；
+ * 分级自治边界：
+ *   - 习惯升格 / 永久档改写：永远仅写入待审简报，绝不自动篡改；
+ *   - 低风险高置信僵尸（注入 ≥ zombieMinInjected 次且 0 引用）：仅在 autoArchiveZombies=true 时自动墓碑归档。
+ */
+export function maybeRunScheduledSleep(root, opts = {}) {
+  const now = opts.now ?? new Date();
+  const policy = readSleepPolicy(root);
+  if (!policy.autoRun && !opts.force) {
+    return { ok: true, ran: false, reason: 'auto-run-disabled', policy };
+  }
+  const lastMs = policy.lastAutoRunAt ? (parseIso(policy.lastAutoRunAt)?.getTime() ?? 0) : 0;
+  const elapsedMs = now.getTime() - lastMs;
+  if (!opts.force && lastMs > 0 && elapsedMs < policy.intervalHours * 3600_000) {
+    return { ok: true, ran: false, reason: 'not-due', policy };
+  }
+
+  const sleepRes = runSleepConsolidation(root, { now, lookbackDays: opts.lookbackDays ?? 7, personaId: opts.personaId });
+  const archivedIds = [];
+  if (policy.autoArchiveZombies) {
+    const immune = buildImmuneReport(root, { now, days: 30 });
+    for (const z of immune.zombies || []) {
+      if ((z.injected ?? 0) >= policy.zombieMinInjected) {
+        const mr = markDead(root, z.id, { now });
+        if (mr?.ok) archivedIds.push(z.id);
+      }
+    }
+  }
+  const updatedPolicy = writeSleepPolicy(root, {
+    lastAutoRunAt: localIso(now),
+    lastAutoArchived: archivedIds.length,
+  });
+  return {
+    ok: true,
+    ran: true,
+    report: sleepRes.report,
+    archivedIds,
+    policy: updatedPolicy,
+  };
+}
+
+// ─────────────── P18：历史无溯源孤儿一键治理（回填锚点 / 人工转正 / 墓碑切除） ───────────────
+
+/**
+ * 对历史无溯源自动蒸馏孤儿执行治理（严格遵守「只追加 + 墓碑、绝不原地改写正本」铁律）：
+ *   - mode='backfill'：按节点文本反查 raw/ 原文，命中后写入带 evidenceRefs + evidence + supersedes 的升级节点；
+ *   - mode='verify'  ：人工确认转正，写入 source='manual:verified' + supersedes 的新节点脱离孤儿隔离；
+ *   - mode='kill'    ：批量墓碑切除。
+ */
+export function healUngroundedNodes(root, opts = {}) {
+  const now = opts.now ?? new Date();
+  const mode = ['backfill', 'verify', 'kill'].includes(opts.mode) ? opts.mode : 'backfill';
+  const limit = Math.max(1, Math.min(50, Number(opts.limit) || 20));
+  const targetIds = Array.isArray(opts.ids) && opts.ids.length
+    ? new Set(opts.ids.map((s) => String(s || '').trim()).filter(Boolean))
+    : null;
+
+  const { live } = loadLibrary(root);
+  const isAutoDerived = (it) => Boolean(it.source && /^(?:proxy:auto-extract|auto)/i.test(String(it.source)));
+  const hasGrounding = (it) => Boolean(it.evidence || it.rawRef || (Array.isArray(it.evidenceRefs) && it.evidenceRefs.length));
+
+  const candidates = live
+    .filter((it) => (targetIds ? targetIds.has(it.id) : (isAutoDerived(it) && !hasGrounding(it))))
+    .slice(0, limit);
+
+  const rootAbs = resolvePath(String(root));
+  const healed = [];
+  const unmatched = [];
+  const errors = [];
+
+  for (const node of candidates) {
+    if (mode === 'kill') {
+      const mr = markDead(root, node.id, { now });
+      if (mr?.ok) healed.push({ oldId: node.id, action: 'killed' });
+      else errors.push({ id: node.id, error: mr?.reason || 'markDead failed' });
+      continue;
+    }
+
+    if (mode === 'verify') {
+      const wr = writeNode(
+        root,
+        {
+          text: node.text,
+          kind: node.kind || 'work',
+          tags: Array.isArray(node.tags) ? node.tags : [],
+          ...(node.scope ? { scope: node.scope } : {}),
+          ...(node.stability ? { stability: node.stability } : {}),
+          ...(node.weight != null ? { weight: node.weight } : {}),
+          supersedes: node.id,
+          source: 'manual:verified',
+        },
+        { now, force: true },
+      );
+      if (wr?.ok) healed.push({ oldId: node.id, newId: wr.id, action: 'verified' });
+      else errors.push({ id: node.id, error: wr?.reason || 'writeNode failed' });
+      continue;
+    }
+
+    // mode === 'backfill'：按角色隔离范围反查 raw/ 原文并回填精确 evidenceRefs
+    const pTag = (Array.isArray(node.tags) ? node.tags : []).find((t) => String(t).startsWith('persona:'));
+    const pid = pTag ? String(pTag).slice('persona:'.length) : '';
+    const sr = searchRaw(root, node.text, {
+      limit: 1,
+      contextTurns: 0,
+      maxChars: 240,
+      ...(pid ? { personaId: pid } : {}),
+    });
+    const hit = sr?.hits?.[0];
+    if (!hit || !hit.text) {
+      unmatched.push({ id: node.id, reason: 'no-raw-match' });
+      continue;
+    }
+    const rawAbs = hit.file ? resolvePath(String(hit.file)) : rawFileOf(rootAbs, hit.sessionId, hit.ts, pid);
+    const relPath = relative(rootAbs, rawAbs).replace(/\\/g, '/');
+    const anchor = {
+      sessionId: hit.sessionId,
+      rawFile: relPath,
+      ts: hit.ts,
+      ...(pid ? { personaId: pid } : {}),
+    };
+    const wr = writeNode(
+      root,
+      {
+        text: node.text,
+        kind: node.kind || 'work',
+        tags: Array.isArray(node.tags) ? node.tags : [],
+        ...(node.scope ? { scope: node.scope } : {}),
+        ...(node.stability ? { stability: node.stability } : {}),
+        ...(node.weight != null ? { weight: node.weight } : {}),
+        evidence: clip(hit.text, 160),
+        rawRef: anchor,
+        evidenceRefs: [anchor],
+        supersedes: node.id,
+        source: `${node.source || 'proxy:auto-extract'}:backfilled`,
+      },
+      { now, force: true },
+    );
+    if (wr?.ok) healed.push({ oldId: node.id, newId: wr.id, action: 'backfilled', anchor });
+    else errors.push({ id: node.id, error: wr?.reason || 'writeNode failed' });
+  }
+
+  return {
+    ok: true,
+    mode,
+    scanned: candidates.length,
+    healedCount: healed.length,
+    unmatchedCount: unmatched.length,
+    healed,
+    unmatched,
+    errors,
+  };
 }
