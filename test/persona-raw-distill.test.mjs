@@ -251,3 +251,68 @@ test('proxy 端到端：/p/<personaId>/v1 对话落入角色私有 raw/ 并按�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('proxy 热切指令：兼容行首 QQ 时间戳 + 【管理员】前缀，同时绝不误吞正常聊天', async () => {
+  const root = makeTmpRoot();
+  let proxy = null;
+  let upstreamHits = 0;
+  try {
+    savePersona(root, { id: 'maomao', name: '猫猫总工', shareFacts: true });
+    const fakeFetch = async () => {
+      upstreamHits += 1;
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: 'upstream-ok' } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+    proxy = createMemoryProxy({
+      root,
+      upstream: 'http://127.0.0.1:19999/v1',
+      port: 0,
+      autoExtract: false,
+      fetchFn: fakeFetch,
+    });
+    const { url } = await proxy.start();
+
+    const post = (content) =>
+      fetch(`${url}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-fishmem-session': 'qq-main' },
+        body: JSON.stringify({ model: 'mock', messages: [{ role: 'user', content }] }),
+      }).then((r) => r.json());
+
+    // 1. 行首时间戳 + 【管理员】 + 尾部【想起】块 → 0 Token 命中 /persona maomao
+    const r1 = await post(
+      '【当前时间】2026/12/6 20:25:00\n\n[12-06 20:25] 【管理员】/persona maomao\n\n【想起】\n· 某条旧记忆',
+    );
+    assert.ok(r1.choices[0].message.content.includes('已切换本会话(qq-main)角色 → maomao'));
+    assert.equal(upstreamHits, 0);
+
+    // 2. 带年份和秒的时间戳 + 【管理员】 → 0 Token 命中 /skill list
+    const r2 = await post('[2026-12-06 20:25:01] 【管理员】/skill list');
+    assert.ok(r2.choices[0].message.content.includes('当前会话专业皮层'));
+    assert.equal(upstreamHits, 0);
+
+    // 3. 纯时间戳前缀无【管理员】 → 0 Token 命中 /persona list
+    const r3 = await post('[12-06 20:26] /persona list');
+    assert.ok(r3.choices[0].message.content.includes('生效角色：maomao'));
+    assert.equal(upstreamHits, 0);
+
+    // 4. 正常聊天提及 /persona 绝不误吞，必须透传上游
+    const r4 = await post('[12-06 20:26] 【管理员】我刚才测试了 /persona maomao 指令');
+    assert.equal(r4.choices[0].message.content, 'upstream-ok');
+    assert.equal(upstreamHits, 1);
+
+    // 5. 宿主内部上下文压缩任务（compaction engine）：纯透传，不注入、不落 raw/
+    const r5 = await post(
+      'You are now acting as a compaction engine for this AI coding assistant. Condense the conversation ABOVE into a structured checkpoint.',
+    );
+    assert.equal(r5.choices[0].message.content, 'upstream-ok');
+    assert.equal(upstreamHits, 2);
+    assert.equal(searchRaw(root, 'compaction engine').hits.length, 0);
+    assert.equal(searchRaw(root, 'compaction engine', { personaId: 'maomao' }).hits.length, 0);
+  } finally {
+    if (proxy) await proxy.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

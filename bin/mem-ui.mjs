@@ -20,7 +20,9 @@ function parseArgs(argv) {
   let dir = '';
   let proxyEnabled = true;
   let proxyPort = Number(process.env.FISHMEM_PROXY_PORT || 3739);
-  let proxyUpstream = String(process.env.FISHMEM_UPSTREAM || 'http://127.0.0.1:3738/v1').trim();
+  const envUpstream = String(process.env.FISHMEM_UPSTREAM || '').trim();
+  let proxyUpstream = envUpstream;
+  let proxyUpstreamExplicit = Boolean(envUpstream);
   let proxyPersona = String(process.env.FISHMEM_PROXY_PERSONA || 'default').trim();
   let proxyAutoExtract = false;
 
@@ -35,8 +37,8 @@ function parseArgs(argv) {
     else if (a === '--no-proxy') proxyEnabled = false;
     else if (a === '--proxy-port') proxyPort = Number(argv[++i] ?? 3739);
     else if (a.startsWith('--proxy-port=')) proxyPort = Number(a.slice('--proxy-port='.length));
-    else if (a === '--proxy-upstream') proxyUpstream = String(argv[++i] ?? '').trim();
-    else if (a.startsWith('--proxy-upstream=')) proxyUpstream = a.slice('--proxy-upstream='.length).trim();
+    else if (a === '--proxy-upstream') { proxyUpstream = String(argv[++i] ?? '').trim(); proxyUpstreamExplicit = Boolean(proxyUpstream); }
+    else if (a.startsWith('--proxy-upstream=')) { proxyUpstream = a.slice('--proxy-upstream='.length).trim(); proxyUpstreamExplicit = Boolean(proxyUpstream); }
     else if (a === '--proxy-persona') proxyPersona = String(argv[++i] ?? 'default').trim();
     else if (a.startsWith('--proxy-persona=')) proxyPersona = a.slice('--proxy-persona='.length).trim();
     else if (a === '--proxy-auto-extract') proxyAutoExtract = true;
@@ -65,6 +67,7 @@ function parseArgs(argv) {
       enabled: proxyEnabled,
       port: Number.isInteger(proxyPort) && proxyPort >= 0 && proxyPort <= 65535 ? proxyPort : 3739,
       upstream: proxyUpstream || 'http://127.0.0.1:3738/v1',
+      upstreamExplicit: proxyUpstreamExplicit,
       personaId: proxyPersona || 'default',
       autoExtract: proxyAutoExtract,
     },
@@ -85,6 +88,7 @@ const studio = createStudioServer({
   host: opts.host,
   port: opts.port,
   getProxyStatus: companion.getStatus,
+  setProxyUpstream: companion.setUpstream,
 });
 const info = await studio.start();
 

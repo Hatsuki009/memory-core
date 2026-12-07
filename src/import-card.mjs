@@ -364,6 +364,9 @@ export async function importCardToPersona(root, opts = {}) {
     name,
     shareFacts,
     voicePreset: opts.voicePreset || 'chat-short',
+    ...(opts.distillMode ? { distillMode: opts.distillMode } : {}),
+    ...(opts.userTitle ? { userTitle: opts.userTitle } : {}),
+    ...(opts.assistantTitle ? { assistantTitle: opts.assistantTitle } : {}),
     pinnedText: split.pinnedText,
   });
   if (!saved.ok) return { ok: false, error: `保存角色失败：${saved.error}` };

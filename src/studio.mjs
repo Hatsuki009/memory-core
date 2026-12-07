@@ -72,11 +72,18 @@ import {
   savePersona,
 } from './personas.mjs';
 import { appendRawTurn } from './raw.mjs';
+import { importCardToPersona } from './import-card.mjs';
 import { buildLedger } from './ledger.mjs';
 import { enrichDraftForWrite, normalizeRelativeDates } from './entities.mjs';
 import { taskForInject, taskStale } from './task.mjs';
 import { markInjected, markReferenced, summarizeUsegate } from './usegate.mjs';
 import { buildWakeupBlock } from './wakeup.mjs';
+import {
+  PROXY_UPSTREAM_PRESETS,
+  inferUpstreamPreset,
+  readProxyUpstreamConfig,
+  writeProxyUpstreamConfig,
+} from './proxy-upstream.mjs';
 import { fmtBytes, listSnapshots, makeSnapshot, parseSnapshotName, restoreSnapshot, snapshotSummary } from './snapshot.mjs';
 import { healthOf } from './baseline.mjs';
 import { buildDigest } from './digest.mjs';
@@ -1047,6 +1054,7 @@ export function createStudioServer(opts = {}) {
   // 生产环境不传 opts.fetchFn 时必须回退到 globalThis.fetch，否则 sync-modelhub 会报 fetchFn is not a function
   const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
   const getProxyStatus = typeof opts.getProxyStatus === 'function' ? opts.getProxyStatus : null;
+  const setProxyUpstream = typeof opts.setProxyUpstream === 'function' ? opts.setProxyUpstream : null;
   const overrideWatchDirs = Array.isArray(opts.watchDirs) ? opts.watchDirs : null;
   const enableBgSync = opts.autoSync !== false;
   const startedAt = Date.now();
@@ -1303,6 +1311,124 @@ export function createStudioServer(opts = {}) {
           gatewayUrl,
           synced,
           providers: list.map(publicProvider),
+        });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/providers/sync-magpie') {
+        const body = await readJsonBody(req);
+        const magpieBase = String(body.magpieUrl || 'http://127.0.0.1:3425').trim().replace(/\/+$/, '');
+        if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(magpieBase)) {
+          sendJson(res, 400, { ok: false, error: '仅允许对接本机 Magpie 地址（如 http://127.0.0.1:3425）' });
+          return;
+        }
+        let modelsData = null;
+        try {
+          const r = await fetchFn(`${magpieBase}/v1/models`, { signal: AbortSignal.timeout(4000) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          modelsData = await r.json();
+        } catch (err) {
+          sendJson(res, 502, {
+            ok: false,
+            error: `未能连接本地 Magpie（${magpieBase}）：${err?.message || err}。请先启动 Magpie。`,
+          });
+          return;
+        }
+        const allIds = Array.isArray(modelsData?.data)
+          ? modelsData.data.map((m) => String(m?.id ?? '').trim()).filter(Boolean)
+          : [];
+        // 过滤掉 fishmem-* 自身反代，防止 Studio 直连 Magpie 时套娃；优先收口非 fishmem 路由组与精选 auto/ 池
+        const safeIds = allIds.filter((id) => !/^fishmem[-/]/i.test(id) && !/^group\/(qq-chat|dafayu|tobs-)/i.test(id));
+        const groups = safeIds.filter((id) => id.startsWith('group/'));
+        const autos = safeIds.filter((id) => id.startsWith('auto/')).slice(0, 8);
+        const picked = [...new Set([...groups, ...autos])];
+        if (!picked.length && safeIds.length) picked.push(...safeIds.slice(0, 6));
+        if (!picked.length) picked.push('group/dsh');
+
+        const gatewayUrl = `${magpieBase}/v1`;
+        const list = loadProviders(root);
+        const synced = [];
+        for (const modelId of picked) {
+          const slug = modelId.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+          const id = `magpie-${slug}`;
+          const idx = list.findIndex((p) => p.id === id);
+          const prev = idx >= 0 ? list[idx] : {};
+          const item = {
+            id,
+            name: `Magpie · ${modelId}`,
+            baseUrl: gatewayUrl,
+            model: modelId,
+            apiKey: String(body.apiKey ?? prev.apiKey ?? 'magpie-local').trim() || 'magpie-local',
+            temperature: prev.temperature ?? 0.7,
+            systemPrompt: prev.systemPrompt ?? '',
+          };
+          if (idx >= 0) list[idx] = item;
+          else list.unshift(item);
+          synced.push(item.id);
+        }
+        saveProviders(root, list);
+        sendJson(res, 200, {
+          ok: true,
+          magpieUrl: magpieBase,
+          gatewayUrl,
+          totalFound: allIds.length,
+          synced,
+          providers: list.map(publicProvider),
+        });
+        return;
+      }
+
+      // 透明反代上游查看与免重启热切换（Magpie 3425 / ModelHub 3738 / 自定义直连）
+      if (method === 'GET' && pathname === '/api/proxy/upstream') {
+        const persisted = readProxyUpstreamConfig(root);
+        const live = getProxyStatus ? getProxyStatus() : null;
+        const currentUpstream = live?.upstream || persisted?.upstream || PROXY_UPSTREAM_PRESETS.modelhub;
+        const probeLocal = async (urlStr) => {
+          try {
+            const r = await fetchFn(urlStr, { signal: AbortSignal.timeout(700) });
+            return Boolean(r && r.ok);
+          } catch {
+            return false;
+          }
+        };
+        const [magpieOnline, modelhubOnline] = await Promise.all([
+          probeLocal('http://127.0.0.1:3425/v1/models'),
+          probeLocal('http://127.0.0.1:3738/api/health'),
+        ]);
+        sendJson(res, 200, {
+          ok: true,
+          upstream: currentUpstream,
+          preset: live?.preset || persisted?.preset || inferUpstreamPreset(currentUpstream),
+          modelMap: live?.modelMap || persisted?.modelMap || {},
+          presets: PROXY_UPSTREAM_PRESETS,
+          gateways: {
+            magpie: { url: PROXY_UPSTREAM_PRESETS.magpie, online: magpieOnline },
+            modelhub: { url: PROXY_UPSTREAM_PRESETS.modelhub, online: modelhubOnline },
+          },
+          proxy: live,
+        });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/proxy/upstream') {
+        const body = await readJsonBody(req);
+        let saved;
+        try {
+          saved = writeProxyUpstreamConfig(root, body || {});
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err?.message || String(err) });
+          return;
+        }
+        let hotApplied = false;
+        if (setProxyUpstream) {
+          hotApplied = Boolean(setProxyUpstream(saved.upstream, {
+            preset: saved.preset,
+            modelMap: saved.modelMap,
+          }));
+        }
+        sendJson(res, 200, {
+          ok: true,
+          ...saved,
+          hotApplied,
+          proxy: getProxyStatus ? getProxyStatus() : null,
         });
         return;
       }
@@ -1818,6 +1944,73 @@ export function createStudioServer(opts = {}) {
       }
 
       // 多角色（P4-5）：列表 / 保存 / 删除
+      if (method === 'GET' && pathname === '/api/proxy-personas') {
+        const fp = join(root, 'proxy-personas.json');
+        let bindings = {};
+        try {
+          if (existsSync(fp)) {
+            const raw = JSON.parse(readFileSync(fp, 'utf8'));
+            if (raw && typeof raw === 'object' && !Array.isArray(raw)) bindings = raw;
+          }
+        } catch {
+          bindings = {};
+        }
+        sendJson(res, 200, {
+          ok: true,
+          defaultSessionId: 'proxy-default',
+          bindings,
+          personas: publicPersonas(root),
+        });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/proxy-personas') {
+        const body = await readJsonBody(req);
+        const sid = normalizeSessionId(body?.sessionId) || 'proxy-default';
+        const rawPid = typeof body?.personaId === 'string' ? body.personaId.trim() : '';
+        const fp = join(root, 'proxy-personas.json');
+        let bindings = {};
+        try {
+          if (existsSync(fp)) {
+            const raw = JSON.parse(readFileSync(fp, 'utf8'));
+            if (raw && typeof raw === 'object' && !Array.isArray(raw)) bindings = raw;
+          }
+        } catch {
+          bindings = {};
+        }
+        if (!rawPid || rawPid === '__reset__') {
+          delete bindings[sid];
+        } else {
+          const pid = normalizePersonaId(rawPid);
+          const found = pid ? readPersona(root, pid) : null;
+          if (!pid || !found) {
+            return sendJson(res, 400, { ok: false, error: `找不到角色「${rawPid}」` });
+          }
+          bindings[sid] = pid;
+        }
+        atomicWriteJson(fp, bindings);
+        sendJson(res, 200, { ok: true, sessionId: sid, personaId: bindings[sid] || null, bindings });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/import-card') {
+        const body = await readJsonBody(req);
+        const out = await importCardToPersona(root, {
+          personaId: body?.personaId,
+          name: body?.name,
+          cardText: typeof body?.cardText === 'string' ? body.cardText : '',
+          shareFacts: body?.shareFacts === true,
+          voicePreset: typeof body?.voicePreset === 'string' ? body.voicePreset : 'chat-short',
+          distillMode: typeof body?.distillMode === 'string' ? body.distillMode : undefined,
+          userTitle: typeof body?.userTitle === 'string' ? body.userTitle : undefined,
+          assistantTitle: typeof body?.assistantTitle === 'string' ? body.assistantTitle : undefined,
+          pinnedMaxChars: body?.pinnedMaxChars,
+          dryRun: Boolean(body?.dryRun),
+        });
+        if (!out?.ok) {
+          return sendJson(res, 400, { ok: false, error: String(out?.error ?? '拆卡导入失败') });
+        }
+        sendJson(res, 200, { ...out, personas: publicPersonas(root) });
+        return;
+      }
       if (method === 'GET' && pathname === '/api/personas') {
         sendJson(res, 200, { ok: true, personas: publicPersonas(root), voicePresets: VOICE_PRESETS });
         return;

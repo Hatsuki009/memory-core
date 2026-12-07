@@ -270,8 +270,9 @@
         <div style="font-size:15px;font-weight:700;">直连模型接口配置（OpenAI 兼容）</div>
         <div class="sub">密钥仅保存在本机 memory/studio/providers.json，不入 git，前端脱敏显示</div>
       </div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <button class="btn btn-xs btn-primary" id="btnSyncModelHub" title="自动读取本地 ModelHub (127.0.0.1:3738) 的逻辑别名，无需重复填 Key">🔗 一键对接 ModelHub</button>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-xs btn-primary" id="btnSyncMagpie" title="跳过 ModelHub，直接读取本地 Magpie (127.0.0.1:3425) 的路由组与聚合模型">🐦 一键对接 Magpie</button>
+        <button class="btn btn-xs" id="btnSyncModelHub" title="自动读取本地 ModelHub (127.0.0.1:3738) 的逻辑别名，无需重复填 Key">🔗 一键对接 ModelHub</button>
         <a class="btn btn-xs" href="http://127.0.0.1:3738" target="_blank" rel="noopener" style="text-decoration:none;">打开 ModelHub ↗</a>
         <button class="btn btn-xs" id="btnCloseModal">关闭</button>
       </div>
@@ -304,12 +305,39 @@
       </div>
       <button class="btn btn-xs" id="btnClosePersona">关闭</button>
     </div>
+    <div style="background:rgba(99,102,241,.08);border:1px solid rgba(99,102,241,.28);border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:12px;font-weight:700;color:var(--accent);">⚡ 反代角色热切 (3739 实时生效 · 免敲 /persona)</span>
+        <select class="compact" id="pxSessSel" title="选择反代会话（QQ/DSH 缺省为 proxy-default）" style="min-width:140px;"></select>
+        <select class="compact" id="pxPersonaSel" title="选择该会话生效的角色" style="min-width:160px;"></select>
+        <button class="btn btn-primary btn-xs" id="btnPxApply">立即切换</button>
+        <button class="btn btn-xs" id="btnPxReset">恢复默认</button>
+        <span class="persona-note" id="pxStatus" style="margin-left:auto;"></span>
+      </div>
+    </div>
     <div class="persona-grid">
       <div>
         <div class="persona-list" id="personaList"></div>
         <button class="btn btn-primary btn-xs" id="btnNewPersona" style="width:100%;justify-content:center;margin-top:8px;">+ 新建角色</button>
+        <button class="btn btn-xs" id="btnToggleCardImport" style="width:100%;justify-content:center;margin-top:6px;">📄 拖入/粘贴一键拆卡</button>
       </div>
       <div>
+        <div id="cardImportBox" style="display:none;background:rgba(16,185,129,.08);border:1px dashed rgba(16,185,129,.45);border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:#10b981;">📄 本地自动拆卡建角（0 Token · 自动拆出永久档 + 记忆条目 + 言行示范）</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="file" id="cardFileInput" accept=".md,.txt,.json,text/plain,text/markdown,application/json" style="display:none;" />
+              <button class="btn btn-xs" id="btnPickCardFile">选择源文件 (.md/.txt/.json)</button>
+              <button class="btn btn-xs" id="btnCloseCardImport">收起</button>
+            </div>
+          </div>
+          <textarea id="cardRawText" class="mono" rows="5" style="width:100%;margin-bottom:8px;" placeholder="把一整段角色卡/人设设定粘贴到这里，或直接把 .md / .txt / SillyTavern .json 源文件拖到这个框里…&#10;（会用下方填写的角色 ID、名称、隔离策略与蒸馏粒度自动本地拆分落盘）"></textarea>
+          <div class="row-flex" style="align-items:center;">
+            <button class="btn btn-xs" id="btnPreviewCardSplit">预览拆分（不写盘）</button>
+            <button class="btn btn-primary btn-xs" id="btnRunCardSplit">一键本地拆分并创建角色</button>
+            <span class="persona-note" id="cardSplitInfo" style="margin-left:auto;"></span>
+          </div>
+        </div>
         <input type="hidden" id="peId" />
         <div class="row-flex" style="margin-bottom:8px;">
           <div class="field" style="flex:1;min-width:130px;margin-bottom:0;"><label>角色 ID（英文/数字，建后不可改）</label><input id="peIdInput" placeholder="例如：coder-strict" /></div>
@@ -320,10 +348,15 @@
           <div class="field" style="flex:1;min-width:130px;margin-bottom:0;"><label>助手称呼</label><input id="peAssistantTitle" placeholder="例如：搭子" /></div>
         </div>
         <div class="field">
-          <label>记忆隔离策略</label>
+          <label>记忆隔离策略 &amp; 蒸馏粒度</label>
           <div class="row-flex">
             <button class="sw-pill collect btn-xs" id="peShareFacts" role="switch" aria-checked="true"><span class="dot"></span><span id="peShareLabel">共享客观事实</span></button>
-            <span class="persona-note">共享=客观事实通用，性格/永久档仍隔离；隔离=记忆库完全独立</span>
+            <select class="compact" id="peDistillMode" title="自动/手动蒸馏记忆的保留粒度">
+              <option value="strict">strict · 严格事实（≤300字）</option>
+              <option value="narrative">narrative · 叙事事件（≤500字）</option>
+              <option value="verbatim">verbatim · 原话留痕（≤600字）</option>
+            </select>
+            <span class="persona-note">隔离=记忆与 raw/ 完全独立</span>
           </div>
         </div>
         <div class="field">
@@ -863,13 +896,30 @@ function renderHealthPane() {
   const enh = enhancerCache;
   const enhRunning = Boolean(enh && (enh.embedding?.ok || enh.rerank?.ok || enh.expand?.ok));
   const px = enh?.proxy || null;
+  const up = proxyUpstreamCache || null;
+  const curPreset = up?.preset || px?.preset || '';
+  const curUpstream = up?.upstream || px?.upstream || '';
+  const gwMagOnline = Boolean(up?.gateways?.magpie?.online);
+  const gwMhOnline = Boolean(up?.gateways?.modelhub?.online);
+  const upstreamSwitchBar = `
+    <div style="margin:6px 0 10px;padding:7px 9px;border-radius:7px;background:rgba(99,102,241,0.07);border:1px solid rgba(99,102,241,0.22);font-size:11.5px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <span>3739 上游网关：<strong style="color:var(--accent);">${esc(curPreset === 'magpie' ? 'Magpie (3425)' : curPreset === 'modelhub' ? 'ModelHub (3738)' : (curUpstream || '未配置'))}</strong></span>
+        <span class="sub">Magpie ${gwMagOnline ? '<span style="color:var(--green);">●</span>' : '○'} · ModelHub ${gwMhOnline ? '<span style="color:var(--green);">●</span>' : '○'}</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-xs ${curPreset === 'magpie' ? 'btn-primary' : ''}" id="pxUpMagpie" title="跳过 ModelHub，3739 反代直接转发至本机 Magpie (127.0.0.1:3425/v1)">🐦 切 Magpie</button>
+        <button class="btn btn-xs ${curPreset === 'modelhub' ? 'btn-primary' : ''}" id="pxUpModelHub" title="3739 反代转发至本机 ModelHub (127.0.0.1:3738/v1)">🔀 切 ModelHub</button>
+        <button class="btn btn-xs ${curPreset === 'custom' ? 'btn-primary' : ''}" id="pxUpCustom" title="填写任意 OpenAI 兼容上游 Base URL">🔗 自定义上游</button>
+      </div>
+    </div>`;
   const proxyLine = px
     ? (px.degraded
       ? `<div style="padding:8px;margin-bottom:8px;border-radius:6px;background:rgba(245,158,11,0.14);border:1px solid var(--amber);font-size:12px;color:var(--amber);">⚠️ ${esc(px.fallbackHint || '伴随反代启动失败，已自动降级')}</div>`
       : px.status === 'running' || px.status === 'reused'
-        ? `<div style="margin-bottom:6px;font-size:12px;">透明反代： <span style="color:var(--green);font-weight:700;">● 运行中</span> <span class="sub">${esc(px.url)} → ${esc(px.upstream)}</span></div>`
-        : `<div class="sub" style="margin-bottom:6px;">透明反代：未启用（${esc(px.status)}）</div>`)
-    : '';
+        ? `<div style="margin-bottom:4px;font-size:12px;">透明反代： <span style="color:var(--green);font-weight:700;">● 运行中</span> <span class="sub">${esc(px.url)} → ${esc(curUpstream || px.upstream)}</span></div>${upstreamSwitchBar}`
+        : `<div class="sub" style="margin-bottom:6px;">透明反代：未启用（${esc(px.status)}）</div>${upstreamSwitchBar}`)
+    : upstreamSwitchBar;
   const enhDot = (item) => !item?.configured
     ? `<span class="sub">未配置</span>`
     : item.ok
@@ -932,19 +982,23 @@ function renderHealthPane() {
     </div>`;
 }
 
+let proxyUpstreamCache = null;
+
 async function loadHealth() {
   healthBusy = true;
   healthError = '';
   try {
-    const [r, re] = await Promise.all([
+    const [r, re, ru] = await Promise.all([
       fetch('/api/health'),
       fetch('/api/enhancer').catch(() => null),
+      fetch('/api/proxy/upstream').catch(() => null),
     ]);
     const data = await r.json().catch(() => null);
     if (!data) throw new Error('HTTP ' + r.status + '（返回体不是 JSON）');
     healthCache = data;
     if (data.ok === false && data.error) healthError = String(data.error);
     if (re && re.ok) enhancerCache = await re.json().catch(() => null);
+    if (ru && ru.ok) proxyUpstreamCache = await ru.json().catch(() => null);
   } catch (e) {
     healthError = String(e?.message ?? e);
   } finally {
@@ -959,6 +1013,27 @@ async function loadHealth() {
 function wireHealthPane() {
   const bRefresh = $('hRefresh');
   if (bRefresh) bRefresh.onclick = async () => { await loadHealth(); toast('已重新体检'); };
+
+  const switchUpstream = async (payload, label) => {
+    try {
+      const r = await api('/api/proxy/upstream', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      toast(`已切换 3739 上游 → ${label}（${r.upstream}，${r.hotApplied ? '已热生效' : '已持久化'}）`);
+      await loadHealth();
+    } catch (e) {
+      toast('切换上游失败：' + (e?.message || e), true);
+    }
+  };
+  if ($('pxUpMagpie')) $('pxUpMagpie').onclick = () => switchUpstream({ preset: 'magpie' }, 'Magpie (3425)');
+  if ($('pxUpModelHub')) $('pxUpModelHub').onclick = () => switchUpstream({ preset: 'modelhub' }, 'ModelHub (3738)');
+  if ($('pxUpCustom')) $('pxUpCustom').onclick = () => {
+    const cur = proxyUpstreamCache?.upstream || 'https://api.deepseek.com/v1';
+    const next = prompt('请输入自定义 OpenAI 兼容上游 Base URL（如 https://api.deepseek.com/v1）：', cur);
+    if (!next || !next.trim()) return;
+    switchUpstream({ preset: 'custom', upstream: next.trim() }, '自定义上游');
+  };
 
   const bToggle = $('eToggle');
   if (bToggle) bToggle.onclick = async () => {
@@ -1321,9 +1396,36 @@ async function refreshPersonas(force) {
 
 function blankPersona() {
   return {
-    id: '', name: '', userTitle: '', assistantTitle: '', shareFacts: true,
+    id: '', name: '', userTitle: '', assistantTitle: '', shareFacts: true, distillMode: 'strict',
     voicePreset: voicePresets()[0]?.id || '', rhythmHint: '', antiAiRules: [], pinnedText: '# 永久档\n- ',
   };
+}
+
+let proxyBindings = {};
+async function refreshProxyPersonas() {
+  try {
+    const r = await api('/api/proxy-personas');
+    proxyBindings = (r && typeof r.bindings === 'object' && r.bindings) ? r.bindings : {};
+  } catch {
+    proxyBindings = {};
+  }
+  renderProxySwitcher();
+}
+
+function renderProxySwitcher() {
+  const sSel = $('pxSessSel');
+  const pSel = $('pxPersonaSel');
+  const st = $('pxStatus');
+  if (!sSel || !pSel) return;
+  const prevSid = sSel.value || 'proxy-default';
+  const sids = Array.from(new Set(['proxy-default', ...Object.keys(proxyBindings)]));
+  sSel.innerHTML = sids.map((sid) => `<option value="${esc(sid)}">${esc(sid)}${sid === 'proxy-default' ? '（QQ/DSH 缺省）' : ''}</option>`).join('');
+  sSel.value = sids.includes(prevSid) ? prevSid : 'proxy-default';
+  const curSid = sSel.value;
+  const curPid = proxyBindings[curSid] || 'default';
+  pSel.innerHTML = personas().map((p) => `<option value="${esc(p.id)}">${esc(p.id)}（${esc(p.name || p.id)}）</option>`).join('');
+  pSel.value = personas().some((p) => p.id === curPid) ? curPid : 'default';
+  if (st) st.textContent = proxyBindings[curSid] ? `当前生效：${proxyBindings[curSid]}` : '当前生效：default（缺省）';
 }
 
 function editPersona(p) {
@@ -1337,6 +1439,7 @@ function editPersona(p) {
   const share = p.shareFacts !== false;
   $('peShareFacts').setAttribute('aria-checked', String(share));
   $('peShareLabel').textContent = share ? '共享客观事实' : '完全独立隔离';
+  if ($('peDistillMode')) $('peDistillMode').value = p.distillMode || 'strict';
   $('peRhythm').value = p.rhythmHint || '';
   $('peAntiAi').value = Array.isArray(p.antiAiRules) ? p.antiAiRules.join('\n') : (p.antiAiRules || '');
   $('pePinned').value = p.pinnedText || '';
@@ -1389,15 +1492,136 @@ async function openPersonaModal() {
   $('personaModal').classList.add('open');
   const first = personas().find((p) => p.id === currentPersonaId()) || personas()[0] || blankPersona();
   editPersona(first);
+  await refreshProxyPersonas();
 }
+
+$('pxSessSel').onchange = () => renderProxySwitcher();
+$('btnPxApply').onclick = async () => {
+  try {
+    const sid = $('pxSessSel').value || 'proxy-default';
+    const pid = $('pxPersonaSel').value || 'default';
+    const r = await api('/api/proxy-personas', { method: 'POST', body: JSON.stringify({ sessionId: sid, personaId: pid }) });
+    proxyBindings = r.bindings || {};
+    renderProxySwitcher();
+    toast(`反代会话 ${sid} 已实时切换为「${pid}」，下轮立即生效`);
+  } catch (e) { toast(e.message, true); }
+};
+$('btnPxReset').onclick = async () => {
+  try {
+    const sid = $('pxSessSel').value || 'proxy-default';
+    const r = await api('/api/proxy-personas', { method: 'POST', body: JSON.stringify({ sessionId: sid, personaId: '' }) });
+    proxyBindings = r.bindings || {};
+    renderProxySwitcher();
+    toast(`反代会话 ${sid} 已恢复缺省角色 default`);
+  } catch (e) { toast(e.message, true); }
+};
 
 $('btnPersonas').onclick = () => { openPersonaModal(); };
 $('btnClosePersona').onclick = () => $('personaModal').classList.remove('open');
 
 $('btnNewPersona').onclick = () => {
   editPersona(blankPersona());
-  $('peHint').textContent = '新建角色：填一个英文 ID 与名称即可保存';
+  $('peHint').textContent = '新建角色：填一个英文 ID 与名称即可保存，或点左侧「拖入/粘贴一键拆卡」自动拆分';
 };
+
+function toggleCardImport(forceShow) {
+  const box = $('cardImportBox');
+  if (!box) return;
+  const show = typeof forceShow === 'boolean' ? forceShow : box.style.display === 'none';
+  box.style.display = show ? 'block' : 'none';
+  if (show) {
+    // 拆卡新建永远切到空白新角色态，解锁 ID 输入框，严防误覆写当前选中的已有角色
+    editPersona(blankPersona());
+    $('peShareFacts').setAttribute('aria-checked', 'false');
+    $('peShareLabel').textContent = '完全独立隔离';
+    $('peHint').textContent = '拆卡新建：请填写新角色英文 ID（或拖入文件自动生成），默认完全独立隔离';
+    $('cardSplitInfo').textContent = '';
+  }
+}
+
+$('btnToggleCardImport').onclick = () => toggleCardImport();
+$('btnCloseCardImport').onclick = () => toggleCardImport(false);
+$('btnPickCardFile').onclick = () => $('cardFileInput').click();
+
+function loadCardFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    $('cardRawText').value = String(reader.result || '');
+    const baseName = String(file.name || '').replace(/\.[^.]+$/, '').trim();
+    if (baseName && !$('peName').value.trim()) $('peName').value = baseName;
+    if (!$('peIdInput').value.trim() && !personaDraftId) {
+      const asciiSlug = baseName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28);
+      $('peIdInput').value = asciiSlug || ('card-' + Date.now().toString(36).slice(-5));
+    }
+    $('cardSplitInfo').textContent = `已载入 ${file.name}（${$('cardRawText').value.length} 字）`;
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
+$('cardFileInput').onchange = (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) loadCardFile(f);
+  e.target.value = '';
+};
+
+const cardBoxEl = $('cardImportBox');
+if (cardBoxEl) {
+  cardBoxEl.ondragover = (e) => { e.preventDefault(); cardBoxEl.style.background = 'rgba(16,185,129,.18)'; };
+  cardBoxEl.ondragleave = () => { cardBoxEl.style.background = 'rgba(16,185,129,.08)'; };
+  cardBoxEl.ondrop = (e) => {
+    e.preventDefault();
+    cardBoxEl.style.background = 'rgba(16,185,129,.08)';
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadCardFile(f);
+  };
+}
+
+async function runCardImport(dryRun) {
+  try {
+    const cardText = ($('cardRawText').value || '').trim();
+    if (!cardText) return toast('请先粘贴设定文本或拖入源文件', true);
+    let rawId = ($('peIdInput').value || '').trim();
+    if (!rawId) {
+      rawId = 'card-' + Date.now().toString(36).slice(-5);
+      $('peIdInput').value = rawId;
+    }
+    const personaId = rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!personaId || personaId === 'default') return toast('请填写非 default 的英文角色 ID', true);
+    if (!dryRun && personas().some((x) => x.id === personaId)) {
+      if (!confirm(`角色「${personaId}」已存在，确认用本次拆卡内容覆盖它？点取消可改填新的角色 ID。`)) return;
+    }
+    const payload = {
+      personaId,
+      name: $('peName').value.trim(),
+      cardText,
+      shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true',
+      voicePreset: presetPickerId || 'chat-short',
+      distillMode: $('peDistillMode') ? $('peDistillMode').value : 'strict',
+      userTitle: $('peUserTitle').value.trim(),
+      assistantTitle: $('peAssistantTitle').value.trim(),
+      dryRun,
+    };
+    const r = await api('/api/import-card', { method: 'POST', body: JSON.stringify(payload) });
+    if (dryRun) {
+      $('cardSplitInfo').textContent = `预览：原文 ${r.sourceChars} 字 → 永久档 ${r.pinnedChars} 字 + 记忆 ${r.nodeCount} 条 + 示范 ${r.exemplarCount} 条`;
+      if (r.name && !$('peName').value.trim()) $('peName').value = r.name;
+      toast(`预览完成：将拆出 ${r.pinnedChars} 字永久档 + ${r.nodeCount} 条记忆 + ${r.exemplarCount} 条示范`);
+      return;
+    }
+    await refreshState(activeSessionId);
+    await refreshPersonas(true);
+    renderPersonaSelect();
+    await refreshProxyPersonas();
+    const created = personas().find((x) => x.id === r.personaId);
+    if (created) editPersona(created);
+    $('cardSplitInfo').textContent = `已导入 ${r.personaId}：永久档 ${r.pinnedChars} 字 + 记忆 ${r.nodesWritten} 条 + 示范 ${r.exemplarsWritten} 条`;
+    toast(`拆卡建角成功「${r.name}」（记忆 ${r.nodesWritten} 条 / 示范 ${r.exemplarsWritten} 条）`);
+  } catch (e) { toast(e.message, true); }
+}
+
+$('btnPreviewCardSplit').onclick = () => runCardImport(true);
+$('btnRunCardSplit').onclick = () => runCardImport(false);
 
 $('peShareFacts').onclick = () => {
   const cur = $('peShareFacts').getAttribute('aria-checked') === 'true';
@@ -1418,6 +1642,7 @@ $('btnSavePersona').onclick = async () => {
       userTitle: $('peUserTitle').value.trim(),
       assistantTitle: $('peAssistantTitle').value.trim(),
       shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true',
+      distillMode: $('peDistillMode') ? $('peDistillMode').value : 'strict',
       voicePreset: presetPickerId,
       rhythmHint: $('peRhythm').value,
       antiAiRules: $('peAntiAi').value.split('\n').map((s) => s.trim()).filter(Boolean),
@@ -1555,6 +1780,26 @@ $('providerSel').onchange = async () => {
 
 $('btnProviders').onclick = () => { renderProvModal(); $('provModal').classList.add('open'); };
 $('btnCloseModal').onclick = () => $('provModal').classList.remove('open');
+$('btnSyncMagpie').onclick = async () => {
+  const btn = $('btnSyncMagpie');
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '同步中…';
+  try {
+    const r = await api('/api/providers/sync-magpie', {
+      method: 'POST',
+      body: JSON.stringify({ magpieUrl: 'http://127.0.0.1:3425' }),
+    });
+    toast(`已同步 Magpie 的 ${r.synced.length} 个模型/路由组（跳过 ModelHub 直连 3425）`);
+    await refreshState(activeSessionId);
+    renderProvModal();
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+};
 $('btnSyncModelHub').onclick = async () => {
   const btn = $('btnSyncModelHub');
   const old = btn.textContent;

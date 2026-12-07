@@ -10,6 +10,7 @@
 //     3. 随宿主优雅退出（stop 幂等）。
 
 import { createMemoryProxy } from './proxy.mjs';
+import { inferUpstreamPreset, readProxyUpstreamConfig } from './proxy-upstream.mjs';
 
 const DEFAULT_PROXY_HOST = '127.0.0.1';
 const DEFAULT_PROXY_PORT = 3739;
@@ -35,7 +36,14 @@ async function probeExistingFishmemProxy(host, port, fetchFn) {
 export async function startCompanionProxy(opts = {}) {
   const host = String(opts.host || DEFAULT_PROXY_HOST);
   const port = Number.isInteger(opts.port) ? opts.port : DEFAULT_PROXY_PORT;
-  const upstream = String(opts.upstream || DEFAULT_UPSTREAM).trim() || DEFAULT_UPSTREAM;
+  const persisted = opts.root ? readProxyUpstreamConfig(opts.root) : null;
+  const explicitUpstream = opts.upstreamExplicit === true && String(opts.upstream || '').trim();
+  const upstream = String(
+    explicitUpstream
+      ? opts.upstream
+      : (persisted?.upstream || opts.upstream || DEFAULT_UPSTREAM),
+  ).trim() || DEFAULT_UPSTREAM;
+  const initialModelMap = explicitUpstream ? (opts.modelMap || {}) : (persisted?.modelMap || opts.modelMap || {});
   const personaId = String(opts.personaId || 'default').trim() || 'default';
   const autoExtract = opts.autoExtract === true;
   const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
@@ -50,11 +58,13 @@ export async function startCompanionProxy(opts = {}) {
       port,
       url: `http://${host}:${port}/v1`,
       upstream,
+      preset: inferUpstreamPreset(upstream),
+      modelMap: initialModelMap,
       personaId,
       reason: 'disabled-by-flag',
       fallbackHint: '',
     };
-    return { ...st, stop: async () => {}, getStatus: () => ({ ...st }) };
+    return { ...st, stop: async () => {}, setUpstream: () => false, getStatus: () => ({ ...st }) };
   }
 
   let proxy;
@@ -62,6 +72,8 @@ export async function startCompanionProxy(opts = {}) {
     proxy = createMemoryProxy({
       root: opts.root,
       upstream,
+      modelMap: initialModelMap,
+      respectPersistedUpstream: !explicitUpstream,
       host,
       port,
       defaultPersonaId: personaId,
@@ -69,25 +81,32 @@ export async function startCompanionProxy(opts = {}) {
       fetchFn: opts.proxyFetchFn,
     });
     const info = await proxy.start();
-    const st = {
-      ok: true,
-      status: 'running',
-      degraded: false,
-      reused: false,
-      host: info.host,
-      port: info.port,
-      url: `${info.url}/v1`,
-      upstream,
-      personaId,
-      autoExtract,
-      reason: 'ok',
-      fallbackHint: '',
+    const buildStatus = () => {
+      const cur = proxy.getUpstream();
+      return {
+        ok: true,
+        status: 'running',
+        degraded: false,
+        reused: false,
+        host: info.host,
+        port: info.port,
+        url: `${info.url}/v1`,
+        upstream: cur.upstream,
+        preset: cur.preset,
+        modelMap: cur.modelMap,
+        personaId,
+        autoExtract,
+        reason: 'ok',
+        fallbackHint: '',
+      };
     };
+    const st = buildStatus();
     return {
       ...st,
       proxy,
       stop: () => proxy.stop(),
-      getStatus: () => ({ ...st }),
+      setUpstream: (nextUrl, extra = {}) => proxy.setUpstream(nextUrl, extra),
+      getStatus: buildStatus,
     };
   } catch (e) {
     const code = e?.code || '';

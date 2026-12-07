@@ -287,3 +287,115 @@ test('mem-proxy /persona：桥接元数据垫在前后时照样命中（0 上游
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ── harness（DSH）垫在命令后面的元数据块 ──────────────────────────────────────
+// 2026-12-06 从 session.v4.jsonl.zstd 里逐字取到的真实结构：DSH 把用户命令放进 messages
+// 之后，还会以 **user 角色**追加自己的元数据块。旧实现只看「最后一条 user 消息」，
+// 于是命令被埋在倒数第二、三条里，整条被发给上游（21:25:48 /persona private-whale、
+// 21:56:39 /persona 1、20:41:01 /persona list 都这样漏掉）。
+// 同一天 21:25:09 的 /persona list 后面没跟垫料，所以拦住了 —— 唯一变量就是垫料。
+const HARNESS_REMINDER =
+  '<system-reminder>\nThe following information describes your current session. ' +
+  'It replaces earlier versions of this context, including any retained in conversation summaries.\n\n' +
+  'Current working directory: "/path/to/workspace".\n</system-reminder>';
+const HARNESS_TIME_SAMPLED =
+  'Time sampled while preparing turn 9, step 1: 2026-12-06T21:56:39+08:00[Asia/Shanghai]\n' +
+  'Browser: Chrome (headless)';
+
+test('mem-proxy /persona：harness 元数据以 user 角色垫在命令后面时照样命中（0 上游），且不误吞历史命令', async () => {
+  const root = makeTempRoot();
+  const upstreamCalls = [];
+
+  const mockFetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    upstreamCalls.push({ url, body });
+    return new Response(
+      JSON.stringify({
+        id: 'mock-upstream-harness-1',
+        object: 'chat.completion',
+        choices: [{ index: 0, message: { role: 'assistant', content: '收到啦' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  const proxy = createMemoryProxy({
+    root,
+    upstream: 'http://mock-upstream.local/v1',
+    port: 0,
+    fetchFn: mockFetch,
+    autoExtract: false,
+  });
+
+  try {
+    const info = await proxy.start();
+    const endpoint = `${info.url}/v1/chat/completions`;
+    const postRaw = (messages) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer sk-test-only',
+          'x-fishmem-session': 'sess-harness-meta',
+        },
+        body: JSON.stringify({ model: 'dsh', messages }),
+      });
+
+    // 1. 真实形状：命令 + 后置 user 角色 <system-reminder> → 必须命中（2026-12-06 21:25:48 漏的那种）
+    const rSet = await postRaw([
+      { role: 'user', content: '[12-06 21:25] 【管理员】/persona cat-ops' },
+      { role: 'user', content: HARNESS_REMINDER },
+    ]);
+    assert.equal(rSet.status, 200);
+    assert.equal(rSet.headers.get('x-fishmem-command'), 'persona');
+    assert.equal(rSet.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.match((await rSet.json()).choices[0].message.content, /已切换本会话/);
+    assert.equal(upstreamCalls.length, 0, '命令必须 0 上游');
+
+    // 2. 命令 + 两块垫料（<system-reminder> 与 Time sampled，21:56:39 的真实形状）→ 命中
+    const rList = await postRaw([
+      { role: 'user', content: '[12-06 21:56] 【管理员】/persona list' },
+      { role: 'user', content: HARNESS_REMINDER },
+      { role: 'user', content: HARNESS_TIME_SAMPLED },
+    ]);
+    assert.equal(rList.headers.get('x-fishmem-command'), 'persona');
+    assert.match((await rList.json()).choices[0].message.content, /cat-ops/);
+    assert.equal(upstreamCalls.length, 0);
+
+    // 3. 数组 content 形态 + 后置垫料 → 照样命中
+    const rArray = await postRaw([
+      { role: 'user', content: [{ type: 'text', text: '[12-06 21:56] 【管理员】/persona list' }] },
+      { role: 'user', content: [{ type: 'text', text: HARNESS_REMINDER }] },
+    ]);
+    assert.equal(rArray.headers.get('x-fishmem-command'), 'persona');
+    assert.equal(upstreamCalls.length, 0);
+
+    // 4. **不误吞历史命令**：旧的 /persona 命令留在历史里，本轮用户只是说了句「继续」
+    //    → 必须发上游，绝不允许拿历史命令去再切一次角色（这是放宽识别的头号风险）
+    const rHistory = await postRaw([
+      { role: 'user', content: '[12-06 20:41] 【管理员】/persona cat-ops' },
+      { role: 'assistant', content: '已切换' },
+      { role: 'user', content: '[12-06 21:57] 【管理员】继续' },
+      { role: 'user', content: HARNESS_REMINDER },
+    ]);
+    assert.equal(rHistory.headers.get('x-fishmem-command'), null, '历史命令绝不能被重新触发');
+    assert.equal(upstreamCalls.length, 1);
+
+    // 5. 本轮正文随口提到 /persona，后面还垫着元数据 → 不许命中
+    const rMention = await postRaw([
+      { role: 'user', content: '[12-06 21:58] 【管理员】我在看 /persona 的实现，这块正则怎么写的？' },
+      { role: 'user', content: HARNESS_REMINDER },
+    ]);
+    assert.equal(rMention.headers.get('x-fishmem-command'), null);
+    assert.equal(upstreamCalls.length, 2);
+
+    // 6. 只有垫料、没有任何真正的用户消息 → 空串，不命中，不崩
+    const rOnlyMeta = await postRaw([{ role: 'user', content: HARNESS_REMINDER }]);
+    assert.equal(rOnlyMeta.headers.get('x-fishmem-command'), null);
+    assert.equal(upstreamCalls.length, 3);
+  } finally {
+    await proxy.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

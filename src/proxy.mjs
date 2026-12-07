@@ -28,7 +28,7 @@
 // 设计边界（刻意不做）：不做鉴权、不做限流、不做多上游负载均衡、不做模型名改写。
 // 这是个透明管道，多一件事就多一处「无感」会漏的地方。
 
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 
@@ -42,6 +42,22 @@ import { listSkillPacks, normalizeSkillId } from './skill-cortex.mjs';
 import { writeNode } from './store.mjs';
 import { assembleContextAsync } from './studio.mjs';
 import { markReferenced } from './usegate.mjs';
+import {
+  PROXY_UPSTREAM_PRESETS,
+  inferUpstreamPreset,
+  normalizeModelMap,
+  proxyUpstreamFilePath,
+  readProxyUpstreamConfig,
+  writeProxyUpstreamConfig,
+} from './proxy-upstream.mjs';
+
+export {
+  PROXY_UPSTREAM_PRESETS,
+  inferUpstreamPreset,
+  proxyUpstreamFilePath,
+  readProxyUpstreamConfig,
+  writeProxyUpstreamConfig,
+};
 
 /** 缺省端口。3739 是 P6 契约里钉住的号，改它会打断所有已写好的客户端配置。 */
 const DEFAULT_PORT = 3739;
@@ -165,12 +181,31 @@ function contentToText(content) {
   return '';
 }
 
-/** 取最后一条 user 消息的正文。取不到就是空串 —— 后续每一步都要能容忍空。 */
+/**
+ * 判断一条 user 角色消息是不是宿主 harness（如 DSH）追加在末尾的内部元数据垫料：
+ *   - `<system-reminder>...</system-reminder>`
+ *   - `Time sampled while preparing turn ...`
+ */
+function isHarnessMetaMessage(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return true;
+  if (/^<system-reminder>[\s\S]*<\/system-reminder>$/i.test(s)) return true;
+  if (/^Time sampled while preparing turn\b/i.test(s)) return true;
+  return false;
+}
+
+/**
+ * 取本轮最后一条真正由用户发出的正文。
+ * 仅在末尾连续的 user 消息段内跳过宿主垫料（一遇到非 user 角色立刻停止，绝不回溯历史轮次）。
+ */
 function lastUserText(messages) {
   if (!Array.isArray(messages)) return '';
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
-    if (m && m.role === 'user') return contentToText(m.content);
+    if (!m || m.role !== 'user') break;
+    const txt = contentToText(m.content);
+    if (isHarnessMetaMessage(txt)) continue;
+    return txt;
   }
   return '';
 }
@@ -233,6 +268,17 @@ function responseHeaders(upstreamHeaders) {
     out[key] = v;
   }
   return out;
+}
+
+/**
+ * 识别宿主 Agent 发出的内部上下文压缩（Compaction）系统任务。
+ * 这类请求不是用户聊天：不该注入记忆、不该路由专业皮层，更绝不该把数万字压缩稿落进 raw/ 或触发自动蒸馏。
+ */
+const INTERNAL_SYSTEM_TASK_RE =
+  /^\s*(?:You are now acting as a compaction engine|Condense the conversation ABOVE into a structured checkpoint|Summarize the conversation above for context compaction)/i;
+
+function isInternalSystemTask(text) {
+  return INTERNAL_SYSTEM_TASK_RE.test(String(text ?? '').slice(0, 260));
 }
 
 /** 读完整请求体，超上限就抛（由调用方转成 413）。 */
@@ -327,10 +373,15 @@ function sendJson(res, status, obj) {
 const PERSONA_CMD_LINE = /^\/persona(?:\s+(?:list|\?|reset|\S+))?$/i;
 
 /**
- * 桥接垫在用户消息前面的元数据标记，例如 `【管理员】/persona list`。
- * 兼容中英文方括号、全角/半角冒号后的空白。
+ * 桥接或客户端垫在行首的可选时间戳前缀，例如 `[12-06 20:25] `、`[2026-12-06 20:25:01] `、`【12/06 20:25】`。
  */
-const ADMIN_MARKER_LINE = /^[【\[]\s*管理员\s*[】\]]\s*/;
+const TS_PREFIX_LINE = /^[【\[]\s*\d{2,4}[-/]\d{1,2}(?:[-/]\d{1,2})?\s+\d{1,2}:\d{2}(?::\d{2})?\s*[】\]]\s*/;
+
+/**
+ * 桥接垫在用户消息前面的元数据标记，例如 `【管理员】/persona list` 或 `[12-06 20:25] 【管理员】/persona list`。
+ * 兼容行首可选时间戳、中英文方括号与前后空白。
+ */
+const ADMIN_MARKER_LINE = /^(?:[【\[]\s*\d{2,4}[-/]\d{1,2}(?:[-/]\d{1,2})?\s+\d{1,2}:\d{2}(?::\d{2})?\s*[】\]]\s*)?[【\[]\s*管理员\s*[】\]]\s*/;
 
 /**
  * 从一条用户消息里取出「可能就是命令」的那一段文本（取不到返回空串）。
@@ -377,9 +428,9 @@ function personaCommandCandidate(text) {
     if (m) return lines[i].slice(m[0].length).trim();
   }
 
-  // ③ 没有桥接标记：最后一行非空文本必须整行就是命令
+  // ③ 没有桥接标记：最后一行非空文本（剥掉可选行首时间戳后）必须整行就是命令
   for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const s = lines[i].trim();
+    const s = lines[i].trim().replace(TS_PREFIX_LINE, '').trim();
     if (!s) continue;
     return PERSONA_CMD_LINE.test(s) ? s : '';
   }
@@ -504,8 +555,48 @@ export function createMemoryProxy(opts = {}) {
   const root = opts.root ? resolvePath(String(opts.root)) : '';
   if (!root) throw new Error('createMemoryProxy 需要 root（记忆库根目录）');
 
-  const upstream = trimSlash(opts.upstream);
-  if (!upstream) throw new Error('createMemoryProxy 需要 upstream（上游基址，如 http://127.0.0.1:3738/v1）');
+  let currentUpstream = trimSlash(opts.upstream);
+  if (!currentUpstream) throw new Error('createMemoryProxy 需要 upstream（上游基址，如 http://127.0.0.1:3738/v1）');
+  let currentPreset = inferUpstreamPreset(currentUpstream);
+  let currentModelMap = normalizeModelMap(opts.modelMap);
+  const watchUpstreamFile = opts.watchUpstreamFile !== false;
+  const upstreamConfigFile = proxyUpstreamFilePath(root);
+  let upstreamConfigMtime = -1;
+
+  function applyUpstreamRuntime(nextUrl, extra = {}) {
+    const clean = trimSlash(nextUrl);
+    if (!clean || !/^https?:\/\/.+/i.test(clean)) return false;
+    currentUpstream = clean;
+    currentPreset = ['magpie', 'modelhub', 'custom'].includes(extra.preset)
+      ? extra.preset
+      : inferUpstreamPreset(clean);
+    if (extra.modelMap !== undefined) {
+      currentModelMap = normalizeModelMap(extra.modelMap);
+    }
+    return true;
+  }
+
+  function syncUpstreamFromDisk() {
+    if (!watchUpstreamFile) return;
+    try {
+      if (!existsSync(upstreamConfigFile)) {
+        upstreamConfigMtime = 0;
+        return;
+      }
+      const mtime = statSync(upstreamConfigFile).mtimeMs;
+      if (mtime === upstreamConfigMtime) return;
+      const saved = readProxyUpstreamConfig(root);
+      if (saved) {
+        applyUpstreamRuntime(saved.upstream, { preset: saved.preset, modelMap: saved.modelMap });
+      }
+      upstreamConfigMtime = mtime;
+    } catch {
+      /* 旁路热加载失败沿用当前内存值 */
+    }
+  }
+  if (watchUpstreamFile && opts.respectPersistedUpstream === true) {
+    syncUpstreamFromDisk();
+  }
 
   const host = String(opts.host || DEFAULT_HOST);
   const port = Number.isInteger(opts.port) ? opts.port : DEFAULT_PORT;
@@ -540,13 +631,25 @@ export function createMemoryProxy(opts = {}) {
   /** 正在抽的 key。同一个会话不并发抽两份（否则同一段对话会被抽两遍、写两遍）。 */
   const extractInflight = new Set();
 
-  /** 会话热切角色绑定文件路径：只在用户真的发 `/persona` 指令时才落盘。 */
+  /** 会话热切角色绑定文件路径：聊天框 `/persona` 或 Studio 图形化切换共用同一份文件。 */
   const sessionPersonaFile = join(root, 'proxy-personas.json');
-  /** 内存缓存：sessionId → personaId（启动时懒加载磁盘已有绑定）。 */
+  /** 内存缓存：sessionId → personaId（按文件 mtimeMs 自动热刷新，Studio 切换免重启即时生效）。 */
   const sessionPersonas = new Map();
-  try {
-    if (existsSync(sessionPersonaFile)) {
+  let sessionPersonasMtime = -1;
+
+  function syncSessionPersonasFromDisk() {
+    try {
+      if (!existsSync(sessionPersonaFile)) {
+        if (sessionPersonasMtime !== 0) {
+          sessionPersonas.clear();
+          sessionPersonasMtime = 0;
+        }
+        return;
+      }
+      const mtime = statSync(sessionPersonaFile).mtimeMs;
+      if (mtime === sessionPersonasMtime) return;
       const saved = JSON.parse(readFileSync(sessionPersonaFile, 'utf8'));
+      sessionPersonas.clear();
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
         for (const [sid, pid] of Object.entries(saved)) {
           const cleanSid = normalizeSessionId(sid);
@@ -554,15 +657,23 @@ export function createMemoryProxy(opts = {}) {
           if (cleanSid && cleanPid) sessionPersonas.set(cleanSid, cleanPid);
         }
       }
+      sessionPersonasMtime = mtime;
+    } catch {
+      /* 旁路状态读坏了忽略，沿用当前内存或退回缺省角色 */
     }
-  } catch {
-    /* 旁路状态读坏了忽略，退回缺省角色 */
   }
+  syncSessionPersonasFromDisk();
 
   function persistSessionPersonas() {
     const obj = {};
     for (const [k, v] of sessionPersonas.entries()) obj[k] = v;
-    writeFileAtomicQuiet(sessionPersonaFile, `${JSON.stringify(obj, null, 2)}\n`);
+    if (writeFileAtomicQuiet(sessionPersonaFile, `${JSON.stringify(obj, null, 2)}\n`)) {
+      try {
+        sessionPersonasMtime = statSync(sessionPersonaFile).mtimeMs;
+      } catch {
+        sessionPersonasMtime = -1;
+      }
+    }
   }
 
   function formatPersonaList(activePid) {
@@ -633,8 +744,14 @@ export function createMemoryProxy(opts = {}) {
     sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId: nextPid, command: 'persona' });
   }
 
-  const chatUrl = resolveUpstreamChatUrl(upstream);
-  const origin = upstreamOrigin(upstream);
+  const getChatUrl = () => {
+    syncUpstreamFromDisk();
+    return resolveUpstreamChatUrl(currentUpstream);
+  };
+  const getOrigin = () => {
+    syncUpstreamFromDisk();
+    return upstreamOrigin(currentUpstream);
+  };
 
   /** 会话级手动挂载的专业皮层（P13：/skill coding+paper 0 Token 热挂，/skill off 卸载） */
   const sessionSkills = new Map();
@@ -650,7 +767,7 @@ export function createMemoryProxy(opts = {}) {
         const l = rawLine.trim();
         if (!l) continue;
         if (re.test(l)) { matched = l; break; }
-        const stripped = l.replace(ADMIN_MARKER_LINE, '').trim();
+        const stripped = l.replace(ADMIN_MARKER_LINE, '').replace(TS_PREFIX_LINE, '').trim();
         if (stripped !== l && re.test(stripped)) { matched = stripped; break; }
       }
     }
@@ -836,7 +953,7 @@ export function createMemoryProxy(opts = {}) {
 
       let res;
       try {
-        res = await fetchFn(chatUrl, {
+        res = await fetchFn(getChatUrl(), {
           method: 'POST',
           headers,
           body: JSON.stringify(payload),
@@ -886,10 +1003,13 @@ export function createMemoryProxy(opts = {}) {
 
   /** ① 健康检查：只说自己在哪儿，绝不出现 Key（连前缀都不给） */
   function handleHealth(res) {
+    syncUpstreamFromDisk();
     sendJson(res, 200, {
       ok: true,
       service: 'fishmem-proxy',
-      upstream,
+      upstream: currentUpstream,
+      preset: currentPreset,
+      modelMap: currentModelMap,
       defaultPersonaId,
       defaultSessionId,
       // 自动蒸馏的三个旋钮如实自曝：让人一眼看清这台代理会不会替自己写记忆
@@ -901,7 +1021,7 @@ export function createMemoryProxy(opts = {}) {
 
   /** ② 非聊天路由的透明透传（/v1/models、/v1/embeddings…） */
   async function handlePassthrough(req, res, pathname, search, reqBody) {
-    const target = `${origin}${pathname}${search}`;
+    const target = `${getOrigin()}${pathname}${search}`;
     const headers = forwardHeaders(req.headers);
 
     let upstreamRes;
@@ -916,7 +1036,7 @@ export function createMemoryProxy(opts = {}) {
     } catch (e) {
       sendJson(res, 502, {
         ok: false,
-        error: `上游没通，检查 --upstream 指得对不对（${upstream}）`,
+        error: `上游没通，检查 --upstream 指得对不对（${currentUpstream}）`,
         detail: String(e?.message ?? e),
       });
       return;
@@ -972,8 +1092,8 @@ export function createMemoryProxy(opts = {}) {
     }
 
     const assistantText = collector.finish();
-    // **先落盘，再 end**：契约在 res.text() 之后立刻查 raw/；仅上游 2xx 时落盘。
-    if (upstreamRes.ok) recordTurn(sessionId, userText, assistantText, injected, extractCtx);
+    // **先落盘，再 end**：契约在 res.text() 之后立刻查 raw/；仅上游 2xx 且非内部系统任务时落盘。
+    if (upstreamRes.ok && !extractCtx?.skipRecord) recordTurn(sessionId, userText, assistantText, injected, extractCtx);
     if (!res.writableEnded) res.end();
   }
 
@@ -992,6 +1112,7 @@ export function createMemoryProxy(opts = {}) {
     }
 
     // (b) 归属：路径前缀 > 请求头 > 会话热切/body.user > 缺省（URL 路径防剥头静默串号）
+    syncSessionPersonasFromDisk();
     const pathSid = routeScope?.sessionId || '';
     const headerSid = req.headers['x-fishmem-session'];
     const bodyUser = typeof body.user === 'string' ? body.user : '';
@@ -1026,8 +1147,11 @@ export function createMemoryProxy(opts = {}) {
       return;
     }
 
-    // (d) 无感注入。**第一道闸**：会话关注入 → messages 一字不改；内部异常/超时自动降级纯透传。
-    const mayInject = injectAllowed(root, sessionId);
+    // (c.3) 宿主内部系统任务（如上下文压缩 compaction engine）：纯透传，不注入、不落 raw/、不蒸馏
+    const skipMemoryBypass = isInternalSystemTask(userText);
+
+    // (d) 无感注入。**第一道闸**：会话关注入或内部系统任务 → messages 一字不改；内部异常/超时自动降级纯透传。
+    const mayInject = !skipMemoryBypass && injectAllowed(root, sessionId);
     let outMessages = Array.isArray(body.messages) ? body.messages : [];
     let injected = false;
     let degraded = false;
@@ -1066,10 +1190,15 @@ export function createMemoryProxy(opts = {}) {
       }
     }
 
-    // (e) 转发上游（若激活的专业皮层配置了专长模型，自动改写 model 交由 ModelHub/上游路由）
+    // (e) 转发上游（先按需热加载上游配置；若激活的专业皮层配置了专长模型优先之，否则按 modelMap 兼容跨网关别名如 dsh → group/dsh）
+    const activeChatUrl = getChatUrl();
+    const rawModel = typeof body.model === 'string' ? body.model.trim() : '';
+    const mappedModel = !routedSkillModel && rawModel && currentModelMap[rawModel]
+      ? currentModelMap[rawModel]
+      : '';
     const payload = {
       ...body,
-      ...(routedSkillModel ? { model: routedSkillModel } : {}),
+      ...(routedSkillModel ? { model: routedSkillModel } : (mappedModel ? { model: mappedModel } : {})),
       messages: outMessages,
     };
     const headers = forwardHeaders(req.headers);
@@ -1079,12 +1208,13 @@ export function createMemoryProxy(opts = {}) {
     const extractCtx = {
       personaId,
       headers,
-      model: typeof body.model === 'string' ? body.model : '',
+      model: typeof payload.model === 'string' ? payload.model : '',
+      skipRecord: skipMemoryBypass,
     };
 
     let upstreamRes;
     try {
-      upstreamRes = await fetchFn(chatUrl, {
+      upstreamRes = await fetchFn(activeChatUrl, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
@@ -1092,7 +1222,7 @@ export function createMemoryProxy(opts = {}) {
     } catch (e) {
       sendJson(res, 502, {
         ok: false,
-        error: `上游没通，检查 --upstream 指得对不对（${upstream}）`,
+        error: `上游没通，检查 --upstream 指得对不对（${currentUpstream}）`,
         detail: String(e?.message ?? e),
       });
       return;
@@ -1118,7 +1248,7 @@ export function createMemoryProxy(opts = {}) {
       assistantText = ''; // 上游给了非 JSON，那就没什么可采集的
     }
 
-    if (upstreamRes.ok) recordTurn(sessionId, userText, assistantText, injected, extractCtx);
+    if (upstreamRes.ok && !skipMemoryBypass) recordTurn(sessionId, userText, assistantText, injected, extractCtx);
 
     if (res.writableEnded) return;
     res.writeHead(upstreamRes.status, {
@@ -1220,6 +1350,13 @@ export function createMemoryProxy(opts = {}) {
     host,
     port,
     url: `http://${host}:${port}`,
+    getUpstream() {
+      syncUpstreamFromDisk();
+      return { upstream: currentUpstream, preset: currentPreset, modelMap: { ...currentModelMap } };
+    },
+    setUpstream(nextUrl, extra = {}) {
+      return applyUpstreamRuntime(nextUrl, extra);
+    },
     /** 等真正 listen 到才返回（端口 0 时回真实端口）。 */
     start() {
       return new Promise((resStart, rejStart) => {

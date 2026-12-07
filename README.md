@@ -11,10 +11,10 @@ Node 18+。整个库就是几个 `.jsonl` 加几个 `.md`，`grep` 得动、`dif
 
 | 入口 | 是什么 | 怎么起 |
 |---|---|---|
-| **`mem-mcp`** | **MCP server**（9 工具 + 原生 `instructions` / `prompts` + `--persona --lock-persona` 服务端硬锁角色）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
-| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + `/p/<personaId>/s/<sessionId>/v1` URL 路径硬隔离 + `/persona <id>` 0 Token 热切 + 故障透传降级）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
-| **`mem`** | CLI。检索、诊断、`habit`（P9 习惯层）、`enhancer`（P8 本地可插拔向量增强）、`route`（降级开关）、`tobs`（Bot 扫描与 ModelHub 零侵入接管）、`import-card` 与快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
-| **`mem-ui`** | 本机 **Studio** 微调与体检面板（默认伴随拉起透明反代 `3739`）。多角色/习惯层、tobs Bot 无感一键接管横幅、翻注入日志、**一键快照 / 回滚** | `node bin/mem-ui.mjs --dir ./memory` |
+| **`mem-mcp`** | **MCP server**（10 工具：含习惯层 `fishmem_habit`、专业皮层 `fishmem_skill`、单角色 `fishmem_raw_search` + 原生 `instructions` / `prompts` + `--persona --lock-persona` 服务端硬锁）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
+| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + `/p/<personaId>/s/<sessionId>/v1` 路径硬隔离 + `/persona` 与 `/skill` 0 Token 热切 + 单角色 `personas/<id>/raw/` + 内部 compaction 透传不污染 + 故障降级）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
+| **`mem`** | CLI。检索、诊断、`habit`（P9 习惯层）、`skill`（P13 专业皮层）、`lora`（P12 微调集导出与三格式互转）、`enhancer`（P8 本地可插拔向量增强）、`tobs`（Bot 扫描与 ModelHub 零侵入接管）、`import-card` 与快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
+| **`mem-ui`** | 本机 **Studio** 微调与体检面板（默认伴随拉起透明反代 `3739`）。多角色/三档蒸馏粒度/习惯层、**反代角色可视化热切（免敲 `/persona`）**、**拖拽/粘贴 `.md/.txt/.json` 0 Token 本地一键拆卡**、翻注入日志、**一键快照 / 回滚** | `node bin/mem-ui.mjs --dir ./memory` |
 
 四者读写同一份目录，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
 
@@ -260,6 +260,17 @@ mem onboard --src ~/.dsh/sessions --dir ./memory --days 30
 
 试过但做不出来的第四套（「真实提问 × 自动判定答案」）的结论也记在 `tools/baseline-guide.mjs` 里 —— **那条路走不通，别再试**。
 
+## v1.2 新能力一览（P10–P13 + 物理隔离原文与三档蒸馏）
+
+- **P10 · 时间绝对化 + 1-hop 实体桥接**（`src/entities.mjs`、`src/entity-bridge.mjs`）：入库自动将「昨天/上周」换算为绝对日期；纯文件 DF 带通实体共现桥接，零向量也能捞起跨条目的第 2 跳关联。
+- **P11 · 双速记忆引擎**（`src/deep-recall.mjs`）：`chat` 态走毫秒级一级快直觉，零多跳噪音；`work`/计划态自动升档二级精确回忆（1-hop 实体桥接 + 原文层交叉补证 + 可选 LLM 二次补缺追问，超时无感降级）。
+- **P12 · LoRA 微调数据套件**（`src/lora-kit.mjs`、`mem lora`）：一键脱敏导出、`openai` / `alpaca` / `sharegpt` 三格式无损互转、云端与本地 LoRA 端点一键切换。
+- **P13 · 单大脑 × 可热插拔专业皮层**（`src/skill-cortex.mjs`、`/skill`、`fishmem_skill`）：日常聊天 0 挂载保持纯个人大脑，工作态或发 `/skill coding+paper` 0 Token 热挂专业规则/知识包并自动路由专长模型；支持角色画像 `defaultSkills` 绑定专属世界观。
+- **单角色物理隔离原文通道 + 三档蒸馏粒度**：
+  - 非默认角色对话原文独立落盘 `personas/<id>/raw/`，默认检索互不串台，隔离角色二级深回忆可安全反查自己的原文；
+  - 每个角色可独立配置 `distillMode`：**`strict`**（严格事实 ≤300 字）/ **`narrative`**（叙事与情绪事件 ≤500 字）/ **`verbatim`**（原话留痕 ≤600 字）。
+- **Studio 可视化热切与本地一键拆卡**：在 `http://127.0.0.1:3737/` 的「角色设置」弹窗可直接点选热切 `3739` 反代生效角色（无需重启、免敲 `/persona`），并支持拖拽 `.md/.txt/.json` 或粘贴整段设定 0 Token 本地自动拆卡建角。
+
 ## 库长什么样
 
 ```
@@ -267,6 +278,9 @@ memory/
   config.json          只写与默认值不同的键（未知键直接报错）
   nodes/nodes.jsonl    事实，一行一条，只追加，永不重写
   nodes/tombstones.jsonl  失效记录
+  raw/YYYYMM/*.jsonl   default 公共原文层（按月/会话分片）
+  personas/<id>/       多角色独立目录（profile.json / pinned.md / exemplars.jsonl / habits.json / raw/）
+  skills/<id>/         可热插拔专业皮层（skill.json / rules.md / nodes.jsonl）
   narrative/nodes-narrative.jsonl  叙事（onboard 或模型生成）
   cif/conversations.jsonl          干净的对话（onboard 产出，可喂给模型抽事实）
   work/current-task.md 任务卡（`mem task set` 才生成）
