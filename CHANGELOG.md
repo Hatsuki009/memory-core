@@ -3,6 +3,17 @@
 All notable changes to **MemoryCore** (formerly `memorycore-fishmem`) are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.5.1] - 2026-12-08
+
+### Fixed (External QA Audit)
+- **P0-1 `mem onboard` self-contained**: replaced missing external `tools/cif-from-dsh.mjs` dependency with built-in session scanner in `src/onboard.mjs` and switched to `fileURLToPath`, making `mem onboard` work out-of-the-box on npm installs and non-ASCII paths.
+- **P0-2 Privacy-safe sync defaults**: `readSyncConfig()` now defaults to `autoSync: false` and `includeSubagents: false` (no silent ingestion of local private chats or subagent UUID logs on first Studio launch); added `--no-auto-sync` flag to `bin/mem-ui.mjs`.
+- **P1-1 Windows `pnpm pack` CRLF fix**: added `.gitattributes` enforcing `eol=lf` for `bin/*` and `*.mjs`, and normalized all `bin/*.mjs` shebangs to LF.
+- **P1-2 Reproducible benchmark packaging**: updated `eval/BENCHMARKS.md` with exact `--window --bridge` flags for 67.90% Step 1b reproduction; included `eval/*.mjs` in `package.json.files`; clarified `normalizeQuery` status.
+- **P1-3 Non-ASCII / space install paths**: replaced all remaining `new URL(..., import.meta.url).pathname` calls with `fileURLToPath` across `src/` and `test/`.
+- **P2-1 & P2-2**: added `--persona <id>` support to `mem exemplar list`; tightened `searchRaw` whole-token gate for single hard-identifier queries (e.g., UUID / unique codewords) to prevent unrelated substring hits.
+- **Clean-clone CI & audit**: tracked `memory.example` skeleton files (`nodes/*.jsonl`, `index/`, `raw/`, `logs/`), added GitHub Actions 4-way CI (Ubuntu/Windows × Node 22/24), `npm run repro`, `CONTRIBUTING.md`, and `logs/sleep-decisions-YYYYMM.jsonl` consolidation feature audit logs.
+
 ## [1.5.0] - 2026-12-07
 
 ### Added

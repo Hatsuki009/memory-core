@@ -163,10 +163,7 @@ const dfOf = (index, tok) => index?.df?.get(tok) ?? 0;
 
 /**
  * 把「库里根本没有的英文实词」摘掉；摘得太多（超过 UNKNOWN_TOKEN_MAX_RATIO）就原样返回。
- *
- * 只摘词，不重排、不同义替换、不加新词。返回 `{query, dropped, ratio, aborted}`，
- * dropped/ratio 会写进报告里 —— 让读的人能看见「这一题被摘成了什么」，
- * 而不是只看见一个命中率。
+ * 注：主评测路径默认严格原样传问句（不改写查询、保证 100% 诚实基线），本函数仅保留供可选诊断/消融实验调用。
  */
 export function normalizeQuery(query, index) {
   const q = typeof query === 'string' ? query : '';

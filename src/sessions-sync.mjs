@@ -141,6 +141,9 @@ function atomicWriteJson(p, obj) {
  * 读取同步配置（监控目录、后台自动同步开关、跨会话近期记忆开关）。
  * @param {string} root
  */
+/** 纯 UUID 目录/文件名通常是宿主生成的子代理临时会话，默认不静默吸入。 */
+const BARE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function readSyncConfig(root) {
   const saved = safeReadJson(syncConfigPath(root), null);
   const watchDirs = Array.isArray(saved?.watchDirs)
@@ -148,7 +151,8 @@ export function readSyncConfig(root) {
     : defaultWatchDirs();
   return {
     watchDirs,
-    autoSync: saved?.autoSync !== false,
+    autoSync: saved?.autoSync === true,
+    includeSubagents: saved?.includeSubagents === true,
     intervalSec: Number.isInteger(saved?.intervalSec) && saved.intervalSec >= 15 ? saved.intervalSec : 120,
     crossSessionEnabled: saved?.crossSessionEnabled !== false,
     crossSessionHours: Number.isFinite(Number(saved?.crossSessionHours)) && Number(saved.crossSessionHours) > 0
@@ -168,6 +172,7 @@ export function writeSyncConfig(root, patch = {}) {
       ? Array.from(new Set(patch.watchDirs.map((d) => String(d ?? '').trim()).filter(Boolean)))
       : cur.watchDirs,
     autoSync: typeof patch.autoSync === 'boolean' ? patch.autoSync : cur.autoSync,
+    includeSubagents: typeof patch.includeSubagents === 'boolean' ? patch.includeSubagents : cur.includeSubagents,
     intervalSec: Number.isInteger(Number(patch.intervalSec)) && Number(patch.intervalSec) >= 15
       ? Number(patch.intervalSec)
       : cur.intervalSec,
@@ -376,13 +381,16 @@ export function discoverExternalSessions(root, opts = {}) {
   const cfg = readSyncConfig(root);
   const dirs = Array.isArray(opts.watchDirs) ? opts.watchDirs : cfg.watchDirs;
   const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? opts.limit : 40;
-  const candidates = collectCandidateFiles(dirs).slice(0, limit);
+  const includeSubagents = typeof opts.includeSubagents === 'boolean' ? opts.includeSubagents : cfg.includeSubagents;
+  const candidates = collectCandidateFiles(dirs);
 
   const out = [];
   const seenSid = new Set();
   for (const c of candidates) {
+    if (out.length >= limit) break;
     const meta = inspectCandidate(c);
     if (!meta.sessionId || seenSid.has(meta.sessionId)) continue;
+    if (!includeSubagents && c.source === 'dsh' && BARE_UUID_RE.test(meta.sessionId)) continue;
     // 跳过非对话型 .jsonl 配置文件（如 outfits.jsonl、persona-probes.jsonl 等 0 条对话的文件）
     if (c.source === 'jsonl' && meta.messageCount === 0) continue;
     seenSid.add(meta.sessionId);

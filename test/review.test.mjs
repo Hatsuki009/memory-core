@@ -7,6 +7,7 @@
 //   R5 决策顺序：先真写进 nodes 再记账再出队（崩在中间最多重复一次，不会丢）
 //   R8 默认行为不变：`mem write` 仍然直通，只有 review add 才排队
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -25,7 +26,7 @@ import {
 import { loadLibrary, writeNode } from '../src/store.mjs';
 
 const NOW = new Date('2026-11-29T00:30:00+08:00');
-const BIN = new URL('../bin/mem.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const BIN = fileURLToPath(new URL('../bin/mem.mjs', import.meta.url));
 const run = (args) => {
   const r = spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8' });
   return { code: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };

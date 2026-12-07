@@ -1,6 +1,7 @@
 // CLI 骨架：init 建库、config 回显、未接线的子命令必须明确失败
 // 规格：记忆核设计 附录 C §7（退出码 0/1/2/3/4）
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, existsSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { tmpdir } from 'node:os';
 
 import { parseConfig } from '../src/config.mjs';
 
-const BIN = new URL('../bin/mem.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const BIN = fileURLToPath(new URL('../bin/mem.mjs', import.meta.url));
 
 /** 跑 CLI。**成功路径也返回 stderr** —— low 档只往 stderr 说一句话，丢掉就断言不了 */
 const run = (args, opts = {}) => {

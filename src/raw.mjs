@@ -414,12 +414,18 @@ export function searchRaw(root, query, opts = {}) {
       arr.sort((a, b) => tsKey(a.ts) - tsKey(b.ts))
     }
 
+    // 若整条查询本身就是单个无空白硬标识（例如直接查 UUID / 路径 / 唯一暗号 ALICE-ISOLATION-7Q），
+    // 要求必须整词命中该完整硬标识，避免被其拆出的普通子词（如 ALICE）误捞无关会话。
+    const qTrim = toRawString(query).trim()
+    const singleHardQuery = qTrim && !/\s/.test(qTrim) && isHardToken(qTrim) ? qTrim : ''
+
     // ---- 打分：加权 token 重叠 + 硬标识整词加成 ----
     /** @type {Array<{score: number, sessionId: string, ts: string, role: string, text: string, before: object[], after: object[]}>} */
     const cands = []
     for (const arr of bySession.values()) {
       for (let i = 0; i < arr.length; i++) {
         const rec = arr[i]
+        if (singleHardQuery && !containsWholeToken(rec.text, singleHardQuery)) continue
         const docTokens = new Set([...splitTokens(rec.text).ascii, ...splitTokens(rec.text).cjk])
         let score = 0
         for (const t of queryTokens) {

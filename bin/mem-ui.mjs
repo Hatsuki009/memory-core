@@ -18,6 +18,7 @@ function parseArgs(argv) {
   let port = 3737;
   let host = '127.0.0.1';
   let dir = '';
+  let autoSync = true;
   let proxyEnabled = true;
   let proxyPort = Number(process.env.FISHMEM_PROXY_PORT || 3739);
   const envUpstream = String(process.env.FISHMEM_UPSTREAM || '').trim();
@@ -34,6 +35,7 @@ function parseArgs(argv) {
     else if (a.startsWith('--host=')) host = a.slice('--host='.length);
     else if (a === '--dir' || a === '-d') dir = String(argv[++i] ?? '');
     else if (a.startsWith('--dir=')) dir = a.slice('--dir='.length);
+    else if (a === '--no-auto-sync') autoSync = false;
     else if (a === '--no-proxy') proxyEnabled = false;
     else if (a === '--proxy-port') proxyPort = Number(argv[++i] ?? 3739);
     else if (a.startsWith('--proxy-port=')) proxyPort = Number(a.slice('--proxy-port='.length));
@@ -63,6 +65,7 @@ function parseArgs(argv) {
     port: Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 3737,
     host: host || '127.0.0.1',
     root,
+    autoSync,
     proxy: {
       enabled: proxyEnabled,
       port: Number.isInteger(proxyPort) && proxyPort >= 0 && proxyPort <= 65535 ? proxyPort : 3739,
@@ -87,6 +90,7 @@ const studio = createStudioServer({
   root: opts.root,
   host: opts.host,
   port: opts.port,
+  autoSync: opts.autoSync,
   getProxyStatus: companion.getStatus,
   setProxyUpstream: companion.setUpstream,
 });

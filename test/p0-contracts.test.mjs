@@ -7,6 +7,7 @@
 //   · 每条断言对应《20261202-1045-P0施工单与对接日志.md》中的一个任务包（T1–T6）
 
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -26,7 +27,7 @@ import { DEFAULT_RETRIEVE } from '../src/score.mjs';
 import { DEFAULT_COOCCUR_BOOST } from '../src/cooccur.mjs';
 import { __test as pluginTest } from '../plugin/lib/index.js';
 
-const ROOT_DIR = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
 const BIN = join(ROOT_DIR, 'bin', 'mem.mjs');
 const WIRING_GUARD = join(ROOT_DIR, 'guard', 'check-wiring.mjs');
 

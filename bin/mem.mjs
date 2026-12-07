@@ -2067,11 +2067,12 @@ function cmdExemplar(argv) {
   const { cmd, flags } = parseArgv(argv);
   const sub = typeof cmd === 'string' ? cmd : '';
   const root = resolveRoot(flags);
-  const usage = '用法：mem exemplar list [--dir <库根>] [--json]\n'
-    + '      mem exemplar add --scene <场景> --user <对方> --reply <回法> [--tags a,b] [--dir <库根>]';
+  const personaId = typeof flags.persona === 'string' && flags.persona.trim() ? flags.persona.trim() : undefined;
+  const usage = '用法：mem exemplar list [--persona <id>] [--dir <库根>] [--json]\n'
+    + '      mem exemplar add --scene <场景> --user <对方> --reply <回法> [--persona <id>] [--tags a,b] [--dir <库根>]';
 
   if (sub === 'list') {
-    const rows = listExemplars(root);
+    const rows = listExemplars(root, personaId ? { personaId } : {});
     if (flags.json) {
       // stdout 保持纯 JSON（`mem exemplar list --json | jq` 要能用），提示一律走 stderr
       process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`);

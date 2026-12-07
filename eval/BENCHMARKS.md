@@ -68,9 +68,11 @@
 node eval/locomo-adapter.mjs --download
 
 # 2. 跑纯词法零向量 LoCoMo 全量评测
+#    - 基线单句（57.29%）：
 node eval/locomo-adapter.mjs --file eval/datasets/locomo10.json --json
+#    - Step 1b（67.90%：2-turn 问答回合 + 1-hop 实体桥接）：
+node eval/locomo-adapter.mjs --file eval/datasets/locomo10.json --window --bridge --json
 
 # 3. 离线快速自检（不联网、不用 Key）
-node eval/locomo-adapter.mjs --sample --json
-node eval/run-persona-blind.mjs --dry-run --json
+npm run repro
 ```

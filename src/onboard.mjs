@@ -19,10 +19,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { readCif, groupBySession, inspectCif } from '../src/cif.mjs';
-import { buildIndex, scoreFromIndex } from '../src/index.mjs';
-import { mergeConfig, bm25Options } from '../src/config.mjs';
+import { readCif, groupBySession, inspectCif } from './cif.mjs';
+import { buildIndex, scoreFromIndex } from './index.mjs';
+import { mergeConfig, bm25Options } from './config.mjs';
+import { discoverExternalSessions, readExternalSessionMessages } from './sessions-sync.mjs';
 
 /**
  * 从一段对话里抽出"这次做了什么"的叙事（不用模型）。
@@ -103,33 +103,56 @@ export function onboard(opts) {
   if (!dir) throw new Error('缺 --dir（库根）');
 
   const days = Number(opts.days ?? 0) || 0;
-  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const cutoffMs = days > 0 ? Date.now() - days * 86400_000 : 0;
 
-  // ---- ① 转 CIF ----
+  // ---- ① 转 CIF（内置扫描器，支持 DSH .jsonl.zstd 与通用 .jsonl，不依赖外部 tools/）----
   const cifDir = path.join(dir, 'cif');
   fs.mkdirSync(cifDir, { recursive: true });
   const cifFile = path.join(cifDir, 'conversations.jsonl');
   log('[1/4] 扫会话 → CIF');
 
-  const conv = spawnSync(process.execPath, [
-    path.join(here, '..', 'tools', 'cif-from-dsh.mjs'),
-    '--src', src, '--out', cifFile,
-    ...(days ? ['--days', String(days)] : []),
-  ], { encoding: 'utf8', timeout: 600000 });
-
-  if (conv.status !== 0) {
-    throw new Error(`转换失败：${(conv.stderr || conv.stdout || '').slice(0, 400)}`);
+  if (!fs.existsSync(src)) {
+    throw new Error(`找不到源会话目录：${src}`);
   }
+  const found = discoverExternalSessions(dir, { watchDirs: [src], limit: 2000, includeSubagents: true });
+  const cifLines = [];
+  for (const s of found) {
+    if (!s.filePath) continue;
+    let parsed;
+    try {
+      parsed = readExternalSessionMessages(s.filePath);
+    } catch {
+      continue;
+    }
+    for (const m of parsed.messages || []) {
+      const tsStr = String(m.ts || s.updatedAt || new Date().toISOString());
+      const ms = Date.parse(tsStr);
+      if (cutoffMs && Number.isFinite(ms) && ms < cutoffMs) continue;
+      if (!m.text || !String(m.text).trim()) continue;
+      cifLines.push(JSON.stringify({
+        session: parsed.sessionId || s.sessionId,
+        ts: tsStr,
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        text: String(m.text),
+        origin: s.source || 'jsonl',
+      }));
+    }
+  }
+  fs.writeFileSync(cifFile, cifLines.join('\n') + (cifLines.length ? '\n' : ''), 'utf8');
   const info = inspectCif(cifFile);
-  log(`       ${info.total} 条消息 / ${info.sessions} 个会话 / ${info.firstTime?.slice(0, 10)} ~ ${info.lastTime?.slice(0, 10)}`);
+  log(`       ${info.total} 条消息 / ${info.sessions} 个会话 / ${info.firstTime?.slice(0, 10) || '-'} ~ ${info.lastTime?.slice(0, 10) || '-'}`);
 
   // ---- ② 建库骨架 ----
   log('[2/4] 建库骨架');
   const nodesDir = path.join(dir, 'nodes');
   fs.mkdirSync(nodesDir, { recursive: true });
+  fs.mkdirSync(path.join(dir, 'index'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'raw'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'logs'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'work'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'narrative'), { recursive: true });
+  const nodesFile = path.join(nodesDir, 'nodes.jsonl');
+  if (!fs.existsSync(nodesFile)) fs.writeFileSync(nodesFile, '', 'utf8');
   const cfgFile = path.join(dir, 'config.json');
   if (!fs.existsSync(cfgFile)) fs.writeFileSync(cfgFile, '{}\n', 'utf8');
 
