@@ -371,6 +371,7 @@ function sendJson(res, status, obj) {
  * 一条**整行**才是命令的形状。命令本身必须独占一行，前后不许夹别的字。
  */
 const PERSONA_CMD_LINE = /^\/persona(?:\s+(?:list|\?|reset|\S+))?$/i;
+const MODEL_CMD_LINE = /^\/model(?:\s+(?:list(?:\s+\S+)?|status|\?|reset|default|clear|off|\S+))?$/i;
 
 /**
  * 桥接或客户端垫在行首的可选时间戳前缀，例如 `[12-06 20:25] `、`[2026-12-06 20:25:01] `、`【12/06 20:25】`。
@@ -457,6 +458,50 @@ function parsePersonaCommand(text) {
   if (/^\/persona\s+reset$/i.test(s)) return { action: 'reset' };
   const m = s.match(/^\/persona\s+(\S+)$/i);
   if (m) return { action: 'set', rawId: m[1] };
+  return null;
+}
+
+/**
+ * 提取 `/model` 候选命令行（规则与 `/persona` 完全一致，兼容 QQ 桥接时间戳与【管理员】前缀）。
+ */
+function modelCommandCandidate(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return '';
+  if (MODEL_CMD_LINE.test(raw)) return raw;
+
+  const lines = raw.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const m = lines[i].match(ADMIN_MARKER_LINE);
+    if (m) {
+      const rest = lines[i].slice(m[0].length).trim();
+      return MODEL_CMD_LINE.test(rest) ? rest : '';
+    }
+  }
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const s = lines[i].trim().replace(TS_PREFIX_LINE, '').trim();
+    if (!s) continue;
+    return MODEL_CMD_LINE.test(s) ? s : '';
+  }
+  return '';
+}
+
+/**
+ * 解析聊天框 `/model` 会话级模型热切指令（0 Token 拦截）。
+ * 支持：
+ *   - `/model` / `/model status` / `/model ?` → 查看当前会话模型绑定
+ *   - `/model list [关键词]`                  → 实时拉取上游 /v1/models 列表
+ *   - `/model reset|default|clear|off`       → 清除会话覆写，恢复默认路由
+ *   - `/model <modelId>`                     → 为当前会话热切绑定指定模型
+ */
+function parseModelCommand(text) {
+  const s = modelCommandCandidate(text);
+  if (!s) return null;
+  if (/^\/model(?:\s+(?:status|\?))?$/i.test(s)) return { action: 'status' };
+  const mList = s.match(/^\/model\s+list(?:\s+(\S+))?$/i);
+  if (mList) return { action: 'list', filter: (mList[1] || '').trim() };
+  if (/^\/model\s+(?:reset|default|clear|off)$/i.test(s)) return { action: 'reset' };
+  const mSet = s.match(/^\/model\s+(\S+)$/i);
+  if (mSet) return { action: 'set', rawModel: mSet[1].trim() };
   return null;
 }
 
@@ -676,6 +721,138 @@ export function createMemoryProxy(opts = {}) {
     }
   }
 
+  /** 会话级模型热切绑定文件路径：聊天框 `/model` 与 Studio 面板共用同一份文件（按 mtimeMs 自动热刷新）。 */
+  const sessionModelFile = join(root, 'proxy-models.json');
+  const sessionModels = new Map();
+  let sessionModelsMtime = -1;
+
+  function syncSessionModelsFromDisk() {
+    try {
+      if (!existsSync(sessionModelFile)) {
+        if (sessionModelsMtime !== 0) {
+          sessionModels.clear();
+          sessionModelsMtime = 0;
+        }
+        return;
+      }
+      const mtime = statSync(sessionModelFile).mtimeMs;
+      if (mtime === sessionModelsMtime) return;
+      const saved = JSON.parse(readFileSync(sessionModelFile, 'utf8'));
+      sessionModels.clear();
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        for (const [sid, mid] of Object.entries(saved)) {
+          const cleanSid = normalizeSessionId(sid);
+          const cleanMid = typeof mid === 'string' ? mid.trim().slice(0, 160) : '';
+          if (cleanSid && cleanMid && !/[\r\n]/.test(cleanMid)) sessionModels.set(cleanSid, cleanMid);
+        }
+      }
+      sessionModelsMtime = mtime;
+    } catch {
+      /* 旁路状态读坏了忽略，沿用当前内存或退回缺省路由 */
+    }
+  }
+  syncSessionModelsFromDisk();
+
+  function persistSessionModels() {
+    const obj = {};
+    for (const [k, v] of sessionModels.entries()) obj[k] = v;
+    if (writeFileAtomicQuiet(sessionModelFile, `${JSON.stringify(obj, null, 2)}\n`)) {
+      try {
+        sessionModelsMtime = statSync(sessionModelFile).mtimeMs;
+      } catch {
+        sessionModelsMtime = -1;
+      }
+    }
+  }
+
+  /** 原地处理 `/model` 会话级模型热切指令（0 Token，不计入 raw/）。 */
+  async function handleModelCommand(cmd, { req, res, body, sessionId, effectivePersonaId }) {
+    const stream = body.stream === true;
+    const reqModel = typeof body.model === 'string' ? body.model.trim() : '';
+    const replyModel = reqModel || 'fishmem-proxy';
+
+    if (cmd.action === 'status') {
+      syncUpstreamFromDisk();
+      const bound = sessionModels.get(sessionId) || '';
+      const mapped = reqModel && currentModelMap[reqModel] ? currentModelMap[reqModel] : '';
+      const effective = bound || mapped || reqModel || '（由客户端指定）';
+      const sourceNote = bound
+        ? '来源：本会话 /model 热切覆写'
+        : mapped
+          ? `来源：全局 modelMap（${reqModel} → ${mapped}）`
+          : '来源：客户端默认模型';
+      const content =
+        `[fishmem] 当前会话(${sessionId})生效模型：${effective}（${sourceNote}）\n`
+        + `上游网关：${currentPreset} · ${currentUpstream}\n`
+        + '用法：发 `/model list [关键词]` 查看上游模型，发 `/model <模型ID>` 切换，发 `/model reset` 恢复默认。';
+      sendSyntheticCompletion(res, { model: replyModel, content, stream, sessionId, personaId: effectivePersonaId, command: 'model' });
+      return;
+    }
+
+    if (cmd.action === 'reset') {
+      sessionModels.delete(sessionId);
+      persistSessionModels();
+      const content = `[fishmem] 已清除本会话(${sessionId})的模型覆写，恢复默认路由（0 Token）。`;
+      sendSyntheticCompletion(res, { model: replyModel, content, stream, sessionId, personaId: effectivePersonaId, command: 'model' });
+      return;
+    }
+
+    if (cmd.action === 'list') {
+      const target = `${getOrigin()}/v1/models`;
+      let ids = [];
+      let errMsg = '';
+      try {
+        const headers = forwardHeaders(req.headers);
+        const r = await fetchFn(target, {
+          method: 'GET',
+          headers,
+          signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(2500) : undefined,
+        });
+        if (!r.ok) {
+          errMsg = `HTTP ${r.status}`;
+        } else {
+          const j = await r.json().catch(() => null);
+          ids = Array.isArray(j?.data)
+            ? j.data.map((m) => String(m?.id ?? '').trim()).filter((id) => id && !/^fishmem-proxy$/i.test(id))
+            : [];
+        }
+      } catch (e) {
+        errMsg = String(e?.message ?? e);
+      }
+      const kw = (cmd.filter || '').toLowerCase();
+      const filtered = kw ? ids.filter((id) => id.toLowerCase().includes(kw)) : ids;
+      filtered.sort((a, b) => {
+        const ra = a.startsWith('group/') ? 0 : a.startsWith('auto/') ? 1 : 2;
+        const rb = b.startsWith('group/') ? 0 : b.startsWith('auto/') ? 1 : 2;
+        return ra !== rb ? ra - rb : a.localeCompare(b);
+      });
+      const bound = sessionModels.get(sessionId) || '';
+      const shown = filtered.slice(0, 25);
+      const listText = shown.length
+        ? shown.map((id) => `${id === bound ? '▶ ' : '  '}${id}`).join('\n')
+        : (errMsg ? `（拉取上游 ${target} 失败：${errMsg}）` : '（未匹配到可用模型）');
+      const moreNote = filtered.length > shown.length
+        ? `\n…共 ${filtered.length} 个模型，仅展示前 ${shown.length} 个；可发 \`/model list <关键词>\` 筛选。`
+        : '';
+      const content =
+        `[fishmem] 上游可用模型（${currentPreset} · ${currentUpstream}）：\n${listText}${moreNote}\n`
+        + '发 `/model <模型ID>` 立即为本会话切换（0 Token）。';
+      sendSyntheticCompletion(res, { model: replyModel, content, stream, sessionId, personaId: effectivePersonaId, command: 'model' });
+      return;
+    }
+
+    const nextModel = String(cmd.rawModel || '').trim().slice(0, 160);
+    if (!nextModel || /[\r\n]/.test(nextModel)) {
+      const content = '[fishmem] 模型名称无效，请发 `/model <模型ID>` 或 `/model list` 查看列表。';
+      sendSyntheticCompletion(res, { model: replyModel, content, stream, sessionId, personaId: effectivePersonaId, command: 'model' });
+      return;
+    }
+    sessionModels.set(sessionId, nextModel);
+    persistSessionModels();
+    const content = `[fishmem] 已切换本会话(${sessionId})模型 → ${nextModel}（0 Token 拦截）。下轮对话立即生效。`;
+    sendSyntheticCompletion(res, { model: replyModel, content, stream, sessionId, personaId: effectivePersonaId, command: 'model' });
+  }
+
   function formatPersonaList(activePid) {
     const all = listPersonas(root);
     return all
@@ -837,11 +1014,14 @@ export function createMemoryProxy(opts = {}) {
     sideChannel(() => {
       if (!collectAllowed(root, sessionId)) return;
       const rawPersonaId = normalizePersonaId(ctx?.personaId) || DEFAULT_PERSONA_ID;
+      const turnAnchors = [];
       if (userText && userText.trim()) {
-        appendRawTurn(root, { sessionId, role: 'user', text: userText, source: 'proxy', personaId: rawPersonaId });
+        const uRes = appendRawTurn(root, { sessionId, role: 'user', text: userText, source: 'proxy', personaId: rawPersonaId });
+        if (uRes?.ok && uRes.anchor) turnAnchors.push(uRes.anchor);
       }
       if (assistantText && assistantText.trim()) {
-        appendRawTurn(root, { sessionId, role: 'assistant', text: assistantText, source: 'proxy', personaId: rawPersonaId });
+        const aRes = appendRawTurn(root, { sessionId, role: 'assistant', text: assistantText, source: 'proxy', personaId: rawPersonaId });
+        if (aRes?.ok && aRes.anchor) turnAnchors.push(aRes.anchor);
       }
       if (injected && assistantText && assistantText.trim()) {
         // consumeLastInjection 是消费语义：同一次注入只归因一次
@@ -857,7 +1037,7 @@ export function createMemoryProxy(opts = {}) {
         String(ctx?.personaId || DEFAULT_PERSONA_ID),
         userText,
         assistantText,
-        ctx,
+        ctx ? { ...ctx, turnAnchors } : { turnAnchors },
       );
     });
   }
@@ -878,13 +1058,18 @@ export function createMemoryProxy(opts = {}) {
       return;
     }
 
-    const slot = extractBuffers.get(key) || { turns: 0, messages: [] };
+    const slot = extractBuffers.get(key) || { turns: 0, messages: [], anchors: [] };
     if (userText && userText.trim()) {
       slot.messages.push({ role: 'user', text: String(userText) });
       slot.turns += 1;
     }
     if (assistantText && assistantText.trim()) {
       slot.messages.push({ role: 'assistant', text: String(assistantText) });
+    }
+    if (Array.isArray(ctx?.turnAnchors)) {
+      for (const a of ctx.turnAnchors) {
+        if (a && slot.anchors.length < 6) slot.anchors.push(a);
+      }
     }
     if (!slot.messages.length) return;
     extractBuffers.set(key, slot);
@@ -895,7 +1080,7 @@ export function createMemoryProxy(opts = {}) {
     // 取走这一批（先清零），再交给后台 —— 缓冲里不再留这段对话的副本
     extractBuffers.delete(key);
     extractInflight.add(key);
-    void runAutoExtract({ key, sessionId, personaId, messages: slot.messages, ctx });
+    void runAutoExtract({ key, sessionId, personaId, messages: slot.messages, anchors: slot.anchors, ctx });
   }
 
   /**
@@ -925,7 +1110,7 @@ export function createMemoryProxy(opts = {}) {
    * **Key 的边界就在这个函数的参数里**：`ctx.headers` 是那次请求的转发头副本，
    * 抽取结束后随栈一起回收；不存进任何长命结构，也不进日志或节点。
    */
-  async function runAutoExtract({ key, sessionId, personaId, messages, ctx }) {
+  async function runAutoExtract({ key, sessionId, personaId, messages, anchors = [], ctx }) {
     try {
       if (!collectAllowed(root, sessionId)) return; // 二次确认：攒的过程中可能刚被关掉
       if (!Array.isArray(messages) || messages.length < 2) return;
@@ -987,17 +1172,19 @@ export function createMemoryProxy(opts = {}) {
         if (personaTag && !tags.includes(personaTag)) tags.push(personaTag);
 
         // 去重 / 近重复 / 威胁扫描在 writeNode 里；命中它不是错误，是这次抽取的正常结局
+        const firstAnchor = Array.isArray(anchors) && anchors.length ? anchors[0] : null;
         writeNode(root, {
           text: c.text,
           kind: c.kind || 'work',
           tags,
           ...(c.evidence ? { evidence: c.evidence } : {}),
           ...(c.stability ? { stability: c.stability } : {}),
-          rawRef: {
+          rawRef: firstAnchor || {
             sessionId,
             ts: new Date().toISOString(),
             ...(personaId && personaId !== DEFAULT_PERSONA_ID ? { personaId } : {}),
           },
+          ...(Array.isArray(anchors) && anchors.length ? { evidenceRefs: anchors } : {}),
           source: AUTO_EXTRACT_SOURCE,
         });
       }
@@ -1070,6 +1257,7 @@ export function createMemoryProxy(opts = {}) {
       'x-fishmem-injected': injected ? '1' : '0',
       'x-fishmem-session': sessionId,
       'x-fishmem-persona': personaId,
+      ...(extractCtx?.model ? { 'x-fishmem-model': extractCtx.model } : {}),
     };
     res.writeHead(upstreamRes.status, headers);
     // 立刻把头发出去：客户端据此就能开始渲染，而不是等第一块正文
@@ -1120,6 +1308,7 @@ export function createMemoryProxy(opts = {}) {
 
     // (b) 归属：路径前缀 > 请求头 > 会话热切/body.user > 缺省（URL 路径防剥头静默串号）
     syncSessionPersonasFromDisk();
+    syncSessionModelsFromDisk();
     const pathSid = routeScope?.sessionId || '';
     const headerSid = req.headers['x-fishmem-session'];
     const bodyUser = typeof body.user === 'string' ? body.user : '';
@@ -1151,6 +1340,13 @@ export function createMemoryProxy(opts = {}) {
     const skillCmd = parseSkillCommand(userText);
     if (skillCmd) {
       handleSkillCommand(skillCmd, { res, body, sessionId, effectivePersonaId: personaId });
+      return;
+    }
+
+    // (c.2.5) 聊天框 0 Token 会话级模型热切（/model list / /model <id> / /model reset）
+    const modelCmd = parseModelCommand(userText);
+    if (modelCmd) {
+      await handleModelCommand(modelCmd, { req, res, body, sessionId, effectivePersonaId: personaId });
       return;
     }
 
@@ -1197,15 +1393,17 @@ export function createMemoryProxy(opts = {}) {
       }
     }
 
-    // (e) 转发上游（先按需热加载上游配置；若激活的专业皮层配置了专长模型优先之，否则按 modelMap 兼容跨网关别名如 dsh → group/dsh）
+    // (e) 转发上游（优先级：专业皮层专长模型 > 会话级 /model 覆写 > 全局 modelMap > 客户端原值）
     const activeChatUrl = getChatUrl();
     const rawModel = typeof body.model === 'string' ? body.model.trim() : '';
-    const mappedModel = !routedSkillModel && rawModel && currentModelMap[rawModel]
+    const sessionModelOverride = sessionModels.get(sessionId) || '';
+    const mappedModel = !routedSkillModel && !sessionModelOverride && rawModel && currentModelMap[rawModel]
       ? currentModelMap[rawModel]
       : '';
+    const effectiveModel = routedSkillModel || sessionModelOverride || mappedModel || rawModel;
     const payload = {
       ...body,
-      ...(routedSkillModel ? { model: routedSkillModel } : (mappedModel ? { model: mappedModel } : {})),
+      ...(effectiveModel ? { model: effectiveModel } : {}),
       messages: outMessages,
     };
     const headers = forwardHeaders(req.headers);
@@ -1266,6 +1464,7 @@ export function createMemoryProxy(opts = {}) {
       'x-fishmem-degraded': degraded ? '1' : '0',
       'x-fishmem-session': sessionId,
       'x-fishmem-persona': personaId,
+      ...(effectiveModel ? { 'x-fishmem-model': effectiveModel } : {}),
       ...(activeSkills.length ? { 'x-fishmem-skills': activeSkills.map((s) => s.id).join(',') } : {}),
       ...(routedSkillModel ? { 'x-fishmem-skill-model': routedSkillModel } : {}),
     });

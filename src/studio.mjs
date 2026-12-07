@@ -25,7 +25,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { mergeConfig, parseConfig, serializeConfig } from './config.mjs';
-import { KINDS, loadLibrary, writeNode } from './store.mjs';
+import { KINDS, loadLibrary, markDead, writeNode } from './store.mjs';
+import {
+  applySleepSuggestion,
+  buildImmuneReport,
+  readSleepReport,
+  rejectSleepSuggestion,
+  runSleepConsolidation,
+} from './sleep-consolidate.mjs';
 import { retrieve } from './retrieve.mjs';
 import { retrieveEnhanced } from './retrieve-enhanced.mjs';
 import { deepRecall, renderRawEvidenceBlock } from './deep-recall.mjs';
@@ -71,7 +78,7 @@ import {
   resolveVoiceHint,
   savePersona,
 } from './personas.mjs';
-import { appendRawTurn } from './raw.mjs';
+import { appendRawTurn, detectEvidenceDrillIntent, readEvidenceAnchor } from './raw.mjs';
 import { importCardToPersona } from './import-card.mjs';
 import { buildLedger } from './ledger.mjs';
 import { enrichDraftForWrite, normalizeRelativeDates } from './entities.mjs';
@@ -349,6 +356,55 @@ function buildPersonaSegment(root, personaId, opts = {}) {
 }
 
 /**
+ * P16 双平面按需下钻（ESSENCE → EVIDENCE）：
+ * 仅在用户明确追问「原话 / 当时怎么说 / 精确数值」时，顺着命中 ESSENCE 节点的
+ * `evidenceRefs` / `rawRef` 锚点从 `raw/` 捞取邻轮原文片段；旧 raw 缺失时优雅降级。
+ */
+function drillEvidenceBlock(root, picked, query, { maxChars = 520 } = {}) {
+  if (!detectEvidenceDrillIntent(query) || !Array.isArray(picked) || !picked.length) {
+    return { block: '', triggered: false, hits: 0, missing: 0 };
+  }
+  const snippets = [];
+  let used = 0;
+  let hits = 0;
+  let missing = 0;
+  const seenKey = new Set();
+
+  for (const node of picked) {
+    if (hits >= 2 || used >= maxChars) break;
+    const refs = Array.isArray(node.evidenceRefs) && node.evidenceRefs.length
+      ? node.evidenceRefs
+      : (node.rawRef && typeof node.rawRef === 'object' ? [node.rawRef] : []);
+    for (const ref of refs) {
+      if (hits >= 2 || used >= maxChars) break;
+      const key = `${ref.rawFile || ref.sessionId || ''}:${ref.line || ref.ts || ''}`;
+      if (seenKey.has(key)) continue;
+      seenKey.add(key);
+      const res = readEvidenceAnchor(root, ref, { window: 1, maxChars: Math.min(260, maxChars - used) });
+      if (!res.ok) {
+        if (res.missing) missing += 1;
+        continue;
+      }
+      const text = res.turns
+        .map((t) => `${t.role === 'user' ? '用户' : (t.role === 'assistant' ? '助手' : t.role)}：${t.text}`)
+        .join(' / ');
+      if (!text) continue;
+      const line = `- [${node.id} · ${res.rawFile}#L${res.anchorLine}] ${text}`;
+      snippets.push(line);
+      used += [...line].length;
+      hits += 1;
+    }
+  }
+
+  return {
+    block: snippets.length ? `【原话溯源】\n${snippets.join('\n')}` : '',
+    triggered: true,
+    hits,
+    missing,
+  };
+}
+
+/**
  * 组装单轮记忆核上下文（与 DSH 插件 / MCP 同一套流水线）。
  * 会先检查 `injectAllowed(root, sessionId)`，关闭时零检索、零注入。
  *
@@ -528,7 +584,10 @@ export function assembleContext(root, query, opts = {}) {
     habitsBlock = '';
   }
 
-  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, skillBlock, recentCrossBlock, narrativeBlock, habitsBlock].filter(Boolean);
+  const drill = drillEvidenceBlock(root, picked, q);
+  const evidenceBlock = drill.block;
+
+  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, evidenceBlock, skillBlock, recentCrossBlock, narrativeBlock, habitsBlock].filter(Boolean);
   const text = parts.join('\n\n');
 
   if (opts.recordUsegate && sid && picked.length) {
@@ -554,11 +613,13 @@ export function assembleContext(root, query, opts = {}) {
       exemplars: exemplarBlock,
       task: taskBlock,
       memory: memBlock,
+      ...(evidenceBlock ? { evidence: evidenceBlock } : {}),
       skills: skillBlock,
       recentCross: recentCrossBlock,
       narrative: narrativeBlock,
       habits: habitsBlock,
     },
+    ...(drill.triggered ? { evidenceDrill: { triggered: true, hits: drill.hits, missing: drill.missing } } : {}),
     activeSkills,
     skillModelRoute,
     picked: picked.map((it) => ({ id: it.id, kind: it.kind, score: Number(it.score ?? 0), text: it.text })),
@@ -641,13 +702,20 @@ export async function assembleContextAsync(root, query, opts = {}) {
     return base;
   }
 
-  const blocks = { ...base.blocks, memory: memBlock, rawEvidence: rawEvidenceBlock };
+  const asyncDrill = drillEvidenceBlock(root, picked, q);
+  const blocks = {
+    ...base.blocks,
+    memory: memBlock,
+    rawEvidence: rawEvidenceBlock,
+    ...(asyncDrill.block ? { evidence: asyncDrill.block } : {}),
+  };
   const parts = [
     blocks.pinned,
     blocks.wakeup,
     blocks.exemplars,
     blocks.task,
     blocks.memory,
+    blocks.evidence,
     blocks.rawEvidence,
     blocks.skills,
     blocks.recentCross,
@@ -674,6 +742,7 @@ export async function assembleContextAsync(root, query, opts = {}) {
     chars: [...text].length,
     text,
     blocks,
+    ...(asyncDrill.triggered ? { evidenceDrill: { triggered: true, hits: asyncDrill.hits, missing: asyncDrill.missing } } : {}),
     picked: picked.map((it) => ({
       id: it.id,
       kind: it.kind,
@@ -1450,6 +1519,90 @@ export function createStudioServer(opts = {}) {
         });
         return;
       }
+
+      // 上游模型列表实时同步 + 3739 会话级模型热切（不依赖 ModelHub，任意 OpenAI 兼容网关通用）
+      if (method === 'GET' && pathname === '/api/proxy/models') {
+        const persisted = readProxyUpstreamConfig(root);
+        const live = getProxyStatus ? getProxyStatus() : null;
+        const currentUpstream = live?.upstream || persisted?.upstream || PROXY_UPSTREAM_PRESETS.modelhub;
+        const currentPreset = live?.preset || persisted?.preset || inferUpstreamPreset(currentUpstream);
+        const modelMap = live?.modelMap || persisted?.modelMap || {};
+        const fp = join(root, 'proxy-models.json');
+        const rawBindings = existsSync(fp) ? safeReadJson(fp, {}) : {};
+        const bindings = rawBindings && typeof rawBindings === 'object' && !Array.isArray(rawBindings) ? rawBindings : {};
+
+        const modelsUrl = `${String(currentUpstream).trim().replace(/\/+$/, '').replace(/\/v1$/i, '')}/v1/models`;
+        let online = false;
+        let models = [];
+        try {
+          const r = await fetchFn(modelsUrl, { signal: AbortSignal.timeout(2500) });
+          if (r && r.ok) {
+            const j = await r.json().catch(() => null);
+            const list = Array.isArray(j?.data) ? j.data : [];
+            online = true;
+            const seen = new Set();
+            for (const m of list) {
+              const id = String(m?.id ?? '').trim();
+              if (!id || /^fishmem-proxy$/i.test(id) || seen.has(id)) continue;
+              seen.add(id);
+              models.push({
+                id,
+                label: String(m?.display_name || m?.magpie_label || id).trim(),
+                ownedBy: String(m?.owned_by || '').trim(),
+                isGroup: id.startsWith('group/') || id.startsWith('auto/'),
+              });
+            }
+          }
+        } catch {
+          online = false;
+        }
+        // 把已映射/已绑定的模型兜底并入，离线时下拉框也不空
+        const existingIds = new Set(models.map((m) => m.id));
+        for (const extraId of [...Object.values(modelMap), ...Object.values(bindings)]) {
+          const id = String(extraId || '').trim();
+          if (!id || existingIds.has(id)) continue;
+          existingIds.add(id);
+          models.push({ id, label: id, ownedBy: 'configured', isGroup: id.startsWith('group/') || id.startsWith('auto/') });
+        }
+        models.sort((a, b) => {
+          const ra = a.id.startsWith('group/') ? 0 : a.id.startsWith('auto/') ? 1 : 2;
+          const rb = b.id.startsWith('group/') ? 0 : b.id.startsWith('auto/') ? 1 : 2;
+          return ra !== rb ? ra - rb : a.id.localeCompare(b.id);
+        });
+        sendJson(res, 200, {
+          ok: true,
+          upstream: currentUpstream,
+          preset: currentPreset,
+          online,
+          total: models.length,
+          models,
+          bindings,
+          modelMap,
+        });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/proxy/models') {
+        const body = await readJsonBody(req);
+        const sid = normalizeSessionId(body?.sessionId) || 'proxy-default';
+        const rawModel = typeof body?.model === 'string' ? body.model.trim() : '';
+        if (rawModel.length > 160 || /[\r\n]/.test(rawModel)) {
+          return sendJson(res, 400, { ok: false, error: '模型名称不合法（不得含换行且不超过 160 字符）' });
+        }
+        const fp = join(root, 'proxy-models.json');
+        let bindings = {};
+        if (existsSync(fp)) {
+          const saved = safeReadJson(fp, {});
+          if (saved && typeof saved === 'object' && !Array.isArray(saved)) bindings = saved;
+        }
+        if (!rawModel || rawModel === '__reset__') {
+          delete bindings[sid];
+        } else {
+          bindings[sid] = rawModel;
+        }
+        atomicWriteJson(fp, bindings);
+        sendJson(res, 200, { ok: true, sessionId: sid, model: bindings[sid] || null, bindings });
+        return;
+      }
       const provDelMatch = pathname.match(/^\/api\/providers\/([^/]+)$/);
       if (method === 'DELETE' && provDelMatch) {
         const id = decodeURIComponent(provDelMatch[1]);
@@ -1962,6 +2115,52 @@ export function createStudioServer(opts = {}) {
       }
 
       // 多角色（P4-5）：列表 / 保存 / 删除
+      if (method === 'GET' && pathname === '/api/immune') {
+        const days = Number(url.searchParams.get('days')) || 30;
+        sendJson(res, 200, buildImmuneReport(root, { days }));
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/immune/mark-dead') {
+        const body = await readJsonBody(req);
+        const id = typeof body?.id === 'string' ? body.id.trim() : '';
+        if (!id) return sendJson(res, 400, { ok: false, error: '缺少节点 id' });
+        const supersededBy = typeof body?.supersededBy === 'string' && body.supersededBy.trim()
+          ? body.supersededBy.trim()
+          : undefined;
+        const r = markDead(root, id, supersededBy ? { by: supersededBy } : {});
+        if (!r?.ok) return sendJson(res, 400, { ok: false, error: String(r?.reason ?? '标死失败') });
+        sendJson(res, 200, { ok: true, id, alreadyDead: Boolean(r.alreadyDead), immune: buildImmuneReport(root) });
+        return;
+      }
+      if (method === 'GET' && pathname === '/api/sleep') {
+        const date = url.searchParams.get('date') || '';
+        const report = readSleepReport(root, date);
+        sendJson(res, 200, { ok: true, report });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/sleep/run') {
+        const body = await readJsonBody(req);
+        const out = runSleepConsolidation(root, {
+          personaId: body?.personaId,
+          lookbackDays: body?.lookbackDays,
+        });
+        sendJson(res, 200, out);
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/sleep/apply') {
+        const body = await readJsonBody(req);
+        const out = applySleepSuggestion(root, body?.date || '', String(body?.id || ''));
+        if (!out?.ok) return sendJson(res, 400, out);
+        sendJson(res, 200, out);
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/sleep/reject') {
+        const body = await readJsonBody(req);
+        const out = rejectSleepSuggestion(root, body?.date || '', String(body?.id || ''));
+        if (!out?.ok) return sendJson(res, 400, out);
+        sendJson(res, 200, out);
+        return;
+      }
       if (method === 'GET' && pathname === '/api/proxy-personas') {
         const fp = join(root, 'proxy-personas.json');
         let bindings = {};

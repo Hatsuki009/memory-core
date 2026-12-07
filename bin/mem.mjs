@@ -87,6 +87,13 @@ import {
   recallSkillCortex,
   saveSkillPack,
 } from '../src/skill-cortex.mjs';
+import {
+  applySleepSuggestion,
+  buildImmuneReport,
+  readSleepReport,
+  rejectSleepSuggestion,
+  runSleepConsolidation,
+} from '../src/sleep-consolidate.mjs';
 // 原文层反查（P5）：旁路命令，只读 raw/，不进任何检索/注入链路。
 import { searchRaw } from '../src/raw.mjs';
 import { breakStaleLock, staleReport } from '../src/lock.mjs';
@@ -195,6 +202,8 @@ const USAGE = `mem ${PKG.version} —— 本地记忆核
   mem skill recall <query> [--skills id1+id2] [--dir <库根>] [--json]
   mem skill delete <id> [--dir <库根>]
                                       单大脑可热插拔专业记忆皮层与专长模型路由（与个人日常记忆物理分离）
+  mem sleep [--run] [--immune] [--apply <id>] [--reject <id>] [--persona <id>] [--days N] [--dir <库根>] [--json]
+                                      P14/P15 记忆免疫体检与睡眠整理反刍（0 Token 生成习惯/替代/阶段叙事建议）
   mem raw-search <query> [--dir <库根>] [--limit 5] [--context 1] [--session ID] [--json]
                                       在原文层（raw/ 对话原文）里反查原话，按需用，不进常规检索
   mem threats <text> [--json]
@@ -2869,6 +2878,68 @@ function cmdLora(argv) {
   return fail(EXIT.ARGS, usage);
 }
 
+function cmdSleep(argv) {
+  const { flags } = parseArgv(argv);
+  const root = resolveRoot(flags);
+  const json = Boolean(flags.json);
+  const date = typeof flags.date === 'string' ? flags.date.trim() : '';
+
+  if (flags.immune) {
+    const rep = buildImmuneReport(root, { days: numFlag(flags.days) ?? 30 });
+    if (json) {
+      process.stdout.write(`${JSON.stringify(rep, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    const s = rep.summary;
+    process.stdout.write(
+      `记忆免疫体检：活 ${s.liveNodes} 条 / 墓碑 ${s.deadNodes} 条 / 原话胶囊 ${s.withEvidence} 条 / 替代谱系 ${s.withSupersedes} 条\n` +
+      `待处理建议：digest ${s.digestItems} 项 · 零引用僵尸 ${s.zombieCount} 条 · 30天引用率 ${(s.usegateRefRate * 100).toFixed(1)}%\n`,
+    );
+    return EXIT.OK;
+  }
+
+  if (typeof flags.apply === 'string' && flags.apply.trim()) {
+    const r = applySleepSuggestion(root, date, flags.apply.trim());
+    if (!r.ok) return fail(EXIT.ARGS, r.error || '采纳睡眠建议失败');
+    if (json) process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+    else process.stdout.write(`已采纳睡眠建议 ${r.item.id}（${r.item.title}）\n`);
+    return EXIT.OK;
+  }
+
+  if (typeof flags.reject === 'string' && flags.reject.trim()) {
+    const r = rejectSleepSuggestion(root, date, flags.reject.trim());
+    if (!r.ok) return fail(EXIT.ARGS, r.error || '否决睡眠建议失败');
+    if (json) process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+    else process.stdout.write(`已否决睡眠建议 ${r.item.id}\n`);
+    return EXIT.OK;
+  }
+
+  let report = flags.run
+    ? runSleepConsolidation(root, {
+        personaId: typeof flags.persona === 'string' ? flags.persona : undefined,
+        lookbackDays: numFlag(flags.days) ?? 7,
+      }).report
+    : readSleepReport(root, date);
+
+  if (!report) {
+    report = runSleepConsolidation(root, {
+      personaId: typeof flags.persona === 'string' ? flags.persona : undefined,
+      lookbackDays: numFlag(flags.days) ?? 7,
+    }).report;
+  }
+
+  if (json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return EXIT.OK;
+  }
+  process.stdout.write(`睡眠整理简报 ${report.date}（角色 ${report.personaId}，扫描近 ${report.lookbackDays} 天共 ${report.scannedRecent} 条，产出 ${report.suggestions.length} 项建议）\n`);
+  for (const s of report.suggestions) {
+    process.stdout.write(`  [${s.status}] ${s.id} (${s.type}) ${s.title}\n    ${s.text || `${s.oldId} -> ${s.newId}`}\n`);
+  }
+  if (!report.suggestions.length) process.stdout.write('  （暂无新建议，记忆库很整洁）\n');
+  return EXIT.OK;
+}
+
 function cmdSkill(argv) {
   const { cmd, flags, rest } = parseArgv(argv);
   const sub = typeof cmd === 'string' ? cmd.trim().toLowerCase() : '';
@@ -2991,6 +3062,8 @@ switch (cmd) {
       return cmdLora(argv.slice(argv.indexOf(cmd) + 1));
     case 'skill':
       return cmdSkill(argv.slice(argv.indexOf(cmd) + 1));
+    case 'sleep':
+      return cmdSleep(argv.slice(argv.indexOf(cmd) + 1));
     case 'threats':
       return cmdThreats(argv.slice(argv.indexOf(cmd) + 1));
     case 'review':

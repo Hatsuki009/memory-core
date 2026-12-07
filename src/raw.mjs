@@ -43,8 +43,8 @@
 //
 //   返回值存在的意义只有一个：让自测和诊断能区分"真写了"和"静默没写"。
 
-import { appendFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { dirname, join, relative, resolve as resolvePath } from 'node:path'
 import { localIso, localMonth } from './time.mjs'
 import { containsWholeToken, extractHardTokens, isHardToken, splitTokens } from './text.mjs'
 
@@ -189,7 +189,8 @@ export function appendRawTurn(root, record) {
     if (!text.trim()) return { ok: false, error: 'text 是空白，不落原文' }
 
     const pid = cleanRawPersonaId(record?.personaId)
-    const file = rawFileOf(root, record?.sessionId, record?.ts, pid)
+    const tsNorm = normalizeTs(record?.ts)
+    const file = rawFileOf(root, record?.sessionId, tsNorm, pid)
     // 行里存**原始**会话 id，不是文件名那份过滤后的：文件名会撞名（`a/b` 与 `a:b`
     // 都变 `a_b`，见文件头），行里再丢一次信息就再也对不回去了。
     // JSON.stringify 自己会转义引号/换行/控制字符，不必在这里先处理。
@@ -198,7 +199,7 @@ export function appendRawTurn(root, record) {
       `${JSON.stringify({
         v: 1,
         // ts 写"这条消息发生的时间"，不是"这次写的时刻" —— 补写/回填时两者会分叉。
-        ts: normalizeTs(record?.ts),
+        ts: tsNorm,
         sessionId: sid,
         role: toRawString(record?.role) || 'unknown',
         text,
@@ -210,9 +211,29 @@ export function appendRawTurn(root, record) {
 
     // recursive: true —— 月份目录、raw/ 甚至库根本身都可能还不存在。
     mkdirSync(dirname(file), { recursive: true })
+    // 计算 1-based 精确行号，作为 ESSENCE ↔ EVIDENCE 双平面锚点
+    let lineNo = 1
+    if (existsSync(file)) {
+      const prev = readFileSync(file, 'utf8')
+      if (prev.length) {
+        let nl = 0
+        for (let i = 0; i < prev.length; i += 1) {
+          if (prev.charCodeAt(i) === 10) nl += 1
+        }
+        lineNo = prev.endsWith('\n') ? nl + 1 : nl + 2
+      }
+    }
     appendFileSync(file, line, 'utf8')
+    const relPath = relative(String(root), file).replace(/\\/g, '/')
+    const anchor = {
+      sessionId: sid,
+      rawFile: relPath,
+      line: lineNo,
+      ts: tsNorm,
+      ...(pid ? { personaId: pid } : {}),
+    }
     // bytes 用 byteLength 而不是 line.length：中文一个字 3 字节，诊断时要的是磁盘上的数。
-    return { ok: true, path: file, bytes: Buffer.byteLength(line, 'utf8') }
+    return { ok: true, path: file, relPath, line: lineNo, ts: tsNorm, anchor, bytes: Buffer.byteLength(line, 'utf8') }
   } catch (e) {
     // 磁盘满 / 权限 / 非法路径 / JSON 循环引用（meta 里）—— 全都在这儿收口。
     return { ok: false, error: String(e?.message ?? e) }
@@ -446,5 +467,113 @@ export function searchRaw(root, query, opts = {}) {
   } catch {
     // 兜底：这条路径是聊天的旁路，宁可空手也别把异常甩到调用方脸上。
     return EMPTY_RESULT()
+  }
+}
+
+// ─────────────── P16：ESSENCE ↔ EVIDENCE 双平面按锚下钻 ───────────────
+
+const EVIDENCE_DRILL_RE = /(?:原话|原文|逐字|一字不差|当时怎么说|具体怎么说|怎么说的|具体说了什么|准确数字|精确数值|exact\s+quote|verbatim|word\s+for\s+word|what\s+did\s+(?:i|we|you)\s+say)/i
+
+/**
+ * 识别当前查询是否明确需要从 ESSENCE 下钻到 EVIDENCE 原文平面。
+ * 日常聊天返回 false（0 额外 I/O、0 额外 Token）。
+ */
+export function detectEvidenceDrillIntent(query) {
+  const s = typeof query === 'string' ? query.trim() : ''
+  return s ? EVIDENCE_DRILL_RE.test(s) : false
+}
+
+/** 安全解析 EVIDENCE 相对路径（严禁路径穿越，必须落在 <root>/raw/ 或 <root>/personas/<id>/raw/ 内）。 */
+function resolveSafeEvidencePath(root, ref) {
+  if (!root || !ref || typeof ref !== 'object') return ''
+  const rootAbs = resolvePath(String(root))
+  const rawFile = typeof ref.rawFile === 'string' ? ref.rawFile.trim().replace(/\\/g, '/') : ''
+  if (rawFile) {
+    if (rawFile.includes('..') || rawFile.startsWith('/')) return ''
+    if (!/^(?:raw\/|personas\/[a-z0-9][a-z0-9_-]{0,39}\/raw\/)\d{6}\/[A-Za-z0-9._-]+\.jsonl$/i.test(rawFile)) {
+      return ''
+    }
+    const target = resolvePath(rootAbs, rawFile)
+    if (!target.startsWith(rootAbs)) return ''
+    return target
+  }
+  if (ref.sessionId) {
+    return rawFileOf(rootAbs, ref.sessionId, ref.ts, ref.personaId)
+  }
+  return ''
+}
+
+/**
+ * 沿 ESSENCE 节点携带的显式锚点（evidenceRefs / rawRef）精确读取 EVIDENCE 平面原文邻轮。
+ *
+ * 契约性质：
+ *   - 旧 raw/ 文件已过期删除时优雅降级返回 `{ ok: false, missing: true, turns: [] }`，绝不抛异常；
+ *   - 按 `window`（默认 ±1 轮）与 `maxChars`（默认 420 字）严格控预算。
+ */
+export function readEvidenceAnchor(root, ref, opts = {}) {
+  try {
+    const file = resolveSafeEvidencePath(root, ref)
+    if (!file || !existsSync(file)) {
+      return { ok: false, missing: true, rawFile: ref?.rawFile || '', turns: [] }
+    }
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/)
+    // 去掉末尾空行
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+    if (!lines.length) {
+      return { ok: false, missing: true, rawFile: ref?.rawFile || '', turns: [] }
+    }
+
+    const window = numOr(opts.window, 1)
+    const maxChars = Math.max(80, numOr(opts.maxChars, 420))
+    let idx = -1
+
+    // 1) 优先精确 1-based 行号
+    if (Number.isInteger(ref?.line) && ref.line >= 1 && ref.line <= lines.length) {
+      idx = ref.line - 1
+    } else if (ref?.ts) {
+      // 2) 退回按时间戳找最接近的一行
+      const targetMs = tsKey(ref.ts)
+      let bestDiff = Infinity
+      for (let i = 0; i < lines.length; i += 1) {
+        if (!lines[i].trim()) continue
+        try {
+          const obj = JSON.parse(lines[i])
+          const diff = Math.abs(tsKey(obj.ts) - targetMs)
+          if (diff < bestDiff) {
+            bestDiff = diff
+            idx = i
+          }
+        } catch { /* skip bad line */ }
+      }
+    }
+    if (idx < 0) idx = lines.length - 1
+
+    const start = Math.max(0, idx - window)
+    const end = Math.min(lines.length - 1, idx + window)
+    const turns = []
+    let used = 0
+    for (let i = start; i <= end; i += 1) {
+      if (!lines[i].trim()) continue
+      let obj
+      try { obj = JSON.parse(lines[i]) } catch { continue }
+      const rawText = toRawString(obj?.text).trim()
+      if (!rawText) continue
+      const remain = maxChars - used
+      if (remain <= 0) break
+      const chars = [...rawText]
+      const text = chars.length > remain ? `${chars.slice(0, Math.max(1, remain - 1)).join('')}…` : rawText
+      used += [...text].length
+      turns.push({
+        line: i + 1,
+        role: toRawString(obj?.role) || 'unknown',
+        ts: toRawString(obj?.ts),
+        text,
+      })
+    }
+
+    const relPath = relative(resolvePath(String(root)), file).replace(/\\/g, '/')
+    return { ok: turns.length > 0, missing: false, rawFile: relPath, anchorLine: idx + 1, turns }
+  } catch {
+    return { ok: false, missing: true, rawFile: ref?.rawFile || '', turns: [] }
   }
 }

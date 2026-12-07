@@ -19,7 +19,7 @@ import {
 import { dirname, join } from 'node:path';
 
 import { checkWrite, GUARD_DEFAULTS } from './write-guard.mjs';
-import { localIso } from './time.mjs';
+import { localIso, localMonth } from './time.mjs';
 import { acquireLock } from './lock.mjs';
 
 export const KINDS = Object.freeze(['work', 'life', 'style', 'skill']);
@@ -395,7 +395,53 @@ export function validateNode(input) {
 }
 
 /**
- * 完整写路径。**唯一往库里写条目的入口。**
+ * 写侧轻量决策审计日志（P14）：记录每次 writeNode 的落盘/拒写/替代决策到 `logs/write-YYYYMM.jsonl`。
+ * 纪律：旁路永不抛、绝不进入 nodes.jsonl、不污染主库 git diff。
+ */
+function appendWriteLog(root, entry, now = new Date()) {
+  try {
+    const file = join(root, 'logs', `write-${localMonth(now)}.jsonl`);
+    mkdirSync(dirname(file), { recursive: true });
+    const row = {
+      v: 1,
+      ts: localIso(now),
+      ...entry,
+    };
+    appendFileSync(file, `${JSON.stringify(row)}\n`, 'utf8');
+  } catch {
+    /* 审计日志失败绝不影响主写入路径 */
+  }
+}
+
+/** 读取最近的写侧决策审计流水（新到旧，永不抛）。 */
+export function readWriteLog(root, { limit = 40 } = {}) {
+  try {
+    const dir = join(root, 'logs');
+    if (!existsSync(dir)) return [];
+    const files = readdirSync(dir)
+      .filter((f) => /^write-\d{6}\.jsonl$/.test(f))
+      .sort()
+      .reverse();
+    const out = [];
+    const cap = Math.max(1, Math.min(200, Number(limit) || 40));
+    for (const f of files) {
+      const lines = readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => l.trim()).reverse();
+      for (const line of lines) {
+        try {
+          out.push(JSON.parse(line));
+        } catch {
+          /* skip bad line */
+        }
+        if (out.length >= cap) return out;
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** 完整写路径。**唯一往库里写条目的入口。**
  *
  * 流程（顺序不能换）：
  *   校验 → 占锁 → 读 live → 三道闸 → 发号（meta 前推）→ append → 回读校验
@@ -438,10 +484,25 @@ export function writeNode(root, input, opts = {}) {
       });
       if (!verdict.ok) {
         if (verdict.reason === 'threat') {
+          appendWriteLog(root, {
+            action: 'reject',
+            reason: 'threat',
+            kind: base.kind,
+            source: input.source ? String(input.source) : null,
+            textPreview: [...base.text].slice(0, 60).join(''),
+          }, now);
           // 单独一条路径：威胁不是"和某条太像"，报错文案完全不同（见 bin/mem.mjs 的 cmdWrite）
           return { ok: false, reason: 'threat', threat: verdict.threat };
         }
         const nearest = verdict.nearest ? { ...verdict.nearest, item: live[verdict.nearest.index] } : null;
+        appendWriteLog(root, {
+          action: 'reject',
+          reason: verdict.reason,
+          nearestId: nearest?.item?.id ?? null,
+          kind: base.kind,
+          source: input.source ? String(input.source) : null,
+          textPreview: [...base.text].slice(0, 60).join(''),
+        }, now);
         return { ok: false, reason: verdict.reason, nearest };
       }
       opts._warn = verdict.warn;
@@ -458,11 +519,27 @@ export function writeNode(root, input, opts = {}) {
             ...(input.rawRef.sessionId ? { sessionId: String(input.rawRef.sessionId) } : {}),
             ...(input.rawRef.ts ? { ts: String(input.rawRef.ts) } : {}),
             ...(input.rawRef.personaId ? { personaId: String(input.rawRef.personaId) } : {}),
+            ...(input.rawRef.rawFile ? { rawFile: String(input.rawRef.rawFile).replace(/\\/g, '/').slice(0, 180) } : {}),
+            ...(Number.isInteger(input.rawRef.line) && input.rawRef.line >= 1 ? { line: input.rawRef.line } : {}),
           }
         : typeof input.rawRef === 'string' && input.rawRef.trim()
           ? input.rawRef.trim().slice(0, 160)
           : null;
     const hasRawRef = rawRef && (typeof rawRef === 'string' || Object.keys(rawRef).length > 0);
+    // P16 双平面显式溯源锚点数组：每条指向 EVIDENCE 平面的 rawFile + line + ts
+    const evidenceRefs = Array.isArray(input.evidenceRefs)
+      ? input.evidenceRefs
+          .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+          .slice(0, 6)
+          .map((r) => ({
+            ...(r.sessionId ? { sessionId: String(r.sessionId).slice(0, 120) } : {}),
+            ...(r.rawFile ? { rawFile: String(r.rawFile).replace(/\\/g, '/').slice(0, 180) } : {}),
+            ...(Number.isInteger(r.line) && r.line >= 1 ? { line: r.line } : {}),
+            ...(r.ts ? { ts: String(r.ts).slice(0, 64) } : {}),
+            ...(r.personaId ? { personaId: String(r.personaId).slice(0, 48) } : {}),
+          }))
+          .filter((r) => Object.keys(r).length > 0)
+      : [];
     const supersedesId = typeof input.supersedes === 'string' && isId(input.supersedes.trim())
       ? input.supersedes.trim()
       : null;
@@ -477,6 +554,7 @@ export function writeNode(root, input, opts = {}) {
       ...(base.stability ? { stability: base.stability } : {}),
       ...(base.evidence ? { evidence: base.evidence } : {}),
       ...(hasRawRef ? { rawRef } : {}),
+      ...(evidenceRefs.length ? { evidenceRefs } : {}),
       ...(supersedesId ? { supersedes: supersedesId } : {}),
       ...(input.source ? { source: String(input.source) } : {}),
       created: localIso(now),
@@ -508,6 +586,24 @@ export function writeNode(root, input, opts = {}) {
         created: item.created,
       });
     }
+
+    const srcStr = input.source ? String(input.source) : null;
+    const isAutoSource = Boolean(srcStr && /^(?:proxy:auto-extract|auto)/i.test(srcStr));
+    const grounded = Boolean(base.evidence || hasRawRef || evidenceRefs.length || !isAutoSource);
+    appendWriteLog(root, {
+      action: 'write',
+      rule: opts.force ? 'force' : (isAutoSource ? 'auto-extract' : 'explicit'),
+      id,
+      kind: base.kind,
+      source: srcStr,
+      grounded,
+      ...(evidenceRefs.length ? { evidenceRefCount: evidenceRefs.length } : {}),
+      ...(base.stability ? { stability: base.stability } : {}),
+      ...(base.evidence ? { hasEvidence: true } : {}),
+      ...(supersedes ? { supersedes } : {}),
+      ...(opts._threat ? { threatWarn: true } : {}),
+      textPreview: [...base.text].slice(0, 60).join(''),
+    }, now);
 
     return {
       ok: true,

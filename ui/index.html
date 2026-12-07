@@ -3,395 +3,874 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>fishmem Studio · 独立人格记忆核工作台</title>
+<title>fishmem Studio · 机械生命记忆核中枢</title>
 <style>
-  :root {
-    --bg: #0b101b;
-    --panel: #111827;
-    --panel-2: #161f33;
-    --border: rgba(148, 163, 184, 0.16);
-    --border-strong: rgba(148, 163, 184, 0.30);
-    --text: #e5edf8;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --accent-soft: rgba(56, 189, 248, 0.14);
-    --green: #10b981;
-    --green-soft: rgba(16, 185, 129, 0.15);
-    --amber: #f59e0b;
+  /* 默认主题：曜石琥珀（Obsidian Amber · 暖炭黑 + 琥珀金） */
+  :root,
+  [data-theme="amber"] {
+    --bg: #100f0d;
+    --bg-glow-1: rgba(245, 158, 11, 0.10);
+    --bg-glow-2: rgba(217, 119, 6, 0.08);
+    --nav-bg: rgba(18, 16, 14, 0.94);
+    --topbar-bg: rgba(18, 16, 14, 0.78);
+    --surface: #181613;
+    --surface-2: #221f1a;
+    --surface-3: #2b2721;
+    --card-bg: linear-gradient(180deg, rgba(31, 28, 24, 0.88), rgba(22, 20, 17, 0.94));
+    --kpi-bg: linear-gradient(180deg, rgba(255, 244, 224, 0.045), rgba(255, 244, 224, 0.015));
+    --item-bg: rgba(14, 13, 11, 0.68);
+    --input-bg: rgba(12, 11, 9, 0.86);
+    --border: rgba(255, 238, 210, 0.085);
+    --border-hi: rgba(255, 238, 210, 0.17);
+    --text: #f7f3eb;
+    --text-2: #d6cec0;
+    --text-strong: #ffffff;
+    --muted: #988e7e;
+    --accent: #f59e0b;
+    --accent-2: #ea580c;
+    --accent-text: #fde68a;
+    --accent-soft: rgba(245, 158, 11, 0.15);
+    --accent-border: rgba(245, 158, 11, 0.45);
+    --btn-pri-bg: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
+    --btn-pri-hover: linear-gradient(135deg, #f59e0b 0%, #f97316 100%);
+    --btn-pri-text: #ffffff;
+    --btn-pri-shadow: rgba(217, 119, 6, 0.30);
+    --cyan: #f59e0b;
+    --cyan-soft: rgba(245, 158, 11, 0.15);
+    --emerald: #10b981;
+    --emerald-soft: rgba(16, 185, 129, 0.14);
+    --emerald-text: #6ee7b7;
+    --indigo: #d97706;
+    --amber: #fbbf24;
     --danger: #f43f5e;
-    --radius: 12px;
-    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --danger-text: #fda4af;
+    --sw-bg: rgba(26, 23, 19, 0.82);
+    --toast-bg: rgba(26, 23, 19, 0.96);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+    --radius: 16px;
+    --radius-sm: 10px;
+    --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
+
+  /* 主题二：暖纸墨韵（Warm Paper · 宣纸米白 + 黛青 + 赭橙） */
+  [data-theme="paper"] {
+    --bg: #f4efe6;
+    --bg-glow-1: rgba(15, 118, 110, 0.07);
+    --bg-glow-2: rgba(194, 89, 26, 0.07);
+    --nav-bg: rgba(250, 247, 240, 0.96);
+    --topbar-bg: rgba(250, 247, 240, 0.86);
+    --surface: #fffdf9;
+    --surface-2: #f2ece1;
+    --surface-3: #e7dfd1;
+    --card-bg: linear-gradient(180deg, #fffdf9, #fbf8f1);
+    --kpi-bg: linear-gradient(180deg, #ffffff, #faf6ee);
+    --item-bg: #f7f3ea;
+    --input-bg: #ffffff;
+    --border: rgba(58, 46, 32, 0.10);
+    --border-hi: rgba(58, 46, 32, 0.20);
+    --text: #221f1a;
+    --text-2: #4a4339;
+    --text-strong: #14120f;
+    --muted: #7a7062;
+    --accent: #0f766e;
+    --accent-2: #c2591a;
+    --accent-text: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.11);
+    --accent-border: rgba(15, 118, 110, 0.42);
+    --btn-pri-bg: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+    --btn-pri-hover: linear-gradient(135deg, #115e59 0%, #0f766e 100%);
+    --btn-pri-text: #ffffff;
+    --btn-pri-shadow: rgba(15, 118, 110, 0.22);
+    --cyan: #0f766e;
+    --cyan-soft: rgba(15, 118, 110, 0.11);
+    --emerald: #059669;
+    --emerald-soft: rgba(5, 150, 105, 0.12);
+    --emerald-text: #047857;
+    --indigo: #c2591a;
+    --amber: #b45309;
+    --danger: #e11d48;
+    --danger-text: #be123c;
+    --sw-bg: #efe9dd;
+    --toast-bg: #221f1a;
+    --shadow: 0 8px 24px rgba(58, 46, 32, 0.08);
+  }
+
+  /* 主题三：苔原松翠（Pine Mist · 深松绿 + 翡翠青 + 暖沙金） */
+  [data-theme="pine"] {
+    --bg: #09110f;
+    --bg-glow-1: rgba(45, 212, 191, 0.10);
+    --bg-glow-2: rgba(251, 191, 36, 0.07);
+    --nav-bg: rgba(11, 20, 17, 0.94);
+    --topbar-bg: rgba(11, 20, 17, 0.80);
+    --surface: #111d19;
+    --surface-2: #182823;
+    --surface-3: #20352e;
+    --card-bg: linear-gradient(180deg, rgba(22, 36, 31, 0.88), rgba(14, 24, 21, 0.94));
+    --kpi-bg: linear-gradient(180deg, rgba(210, 255, 242, 0.04), rgba(210, 255, 242, 0.012));
+    --item-bg: rgba(10, 18, 15, 0.72);
+    --input-bg: rgba(8, 15, 13, 0.88);
+    --border: rgba(180, 240, 224, 0.085);
+    --border-hi: rgba(180, 240, 224, 0.18);
+    --text: #ecfdf5;
+    --text-2: #b9ddd2;
+    --text-strong: #ffffff;
+    --muted: #769c90;
+    --accent: #2dd4bf;
+    --accent-2: #059669;
+    --accent-text: #99f6e4;
+    --accent-soft: rgba(45, 212, 191, 0.14);
+    --accent-border: rgba(45, 212, 191, 0.45);
+    --btn-pri-bg: linear-gradient(135deg, #0d9488 0%, #059669 100%);
+    --btn-pri-hover: linear-gradient(135deg, #14b8a6 0%, #10b981 100%);
+    --btn-pri-text: #ffffff;
+    --btn-pri-shadow: rgba(13, 148, 136, 0.30);
+    --cyan: #2dd4bf;
+    --cyan-soft: rgba(45, 212, 191, 0.14);
+    --emerald: #34d399;
+    --emerald-soft: rgba(52, 211, 153, 0.14);
+    --emerald-text: #6ee7b7;
+    --indigo: #14b8a6;
+    --amber: #fbbf24;
+    --danger: #fb7185;
+    --danger-text: #fda4af;
+    --sw-bg: rgba(15, 27, 23, 0.80);
+    --toast-bg: rgba(13, 25, 21, 0.96);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.30);
+  }
+
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    background:
+      radial-gradient(880px 460px at 18% -10%, var(--bg-glow-1), transparent 65%),
+      radial-gradient(720px 460px at 92% 110%, var(--bg-glow-2), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13.5px;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color .2s ease, color .2s ease;
+  }
   button, input, select, textarea { font: inherit; color: inherit; }
-  .app { display: grid; grid-template-columns: 278px 1fr 356px; height: 100vh; overflow: hidden; }
-  .col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
-  .col:last-child { border-right: none; }
-  .col-center { background: var(--bg); }
 
-  /* 顶栏 */
-  .bar { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: rgba(17, 24, 39, 0.85); backdrop-filter: blur(8px); }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; letter-spacing: 0.2px; }
-  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--green)); box-shadow: 0 0 12px rgba(56,189,248,.6); }
-  .sub { font-size: 11px; color: var(--muted); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--accent-border); }
 
-  /* 按钮 */
-  .btn { border: 1px solid var(--border-strong); background: var(--panel-2); color: var(--text); padding: 6px 11px; border-radius: 8px; cursor: pointer; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; transition: .15s ease; }
-  .btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(56,189,248,.12); }
+  /* 全局壳：左侧导航 + 右侧宽敞主视图 */
+  .shell { display: grid; grid-template-columns: 228px 1fr; height: 100vh; overflow: hidden; }
+
+  /* 左侧导航栏 */
+  .nav {
+    display: flex;
+    flex-direction: column;
+    background: var(--nav-bg);
+    border-right: 1px solid var(--border);
+    padding: 18px 14px 14px;
+    gap: 6px;
+    min-height: 0;
+  }
+  .nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 8px 14px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 8px;
+  }
+  .brand-orb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 14px var(--accent-border);
+    flex-shrink: 0;
+    animation: orbPulse 3s ease-in-out infinite;
+  }
+  @keyframes orbPulse {
+    0%, 100% { transform: scale(1); opacity: 0.92; }
+    50% { transform: scale(1.12); opacity: 1; }
+  }
+  .brand-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--text-strong); }
+  .brand-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+  .nav-sec { font-size: 10.5px; font-weight: 600; color: var(--muted); padding: 10px 10px 4px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .nav-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    padding: 10px 12px;
+    border-radius: 11px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    transition: all .15s ease;
+    width: 100%;
+  }
+  .nav-btn:hover { background: var(--accent-soft); color: var(--text-strong); }
+  .nav-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+  .nav-btn .pill-cnt {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-family: var(--mono);
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  .nav-btn.active .pill-cnt { background: var(--accent-soft); color: var(--accent-text); }
+
+  .nav-foot {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .nav-status {
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    background: var(--item-bg);
+    border: 1px solid var(--border);
+  }
+  .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); flex-shrink: 0; }
+
+  /* 右侧主区 */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+  .topbar {
+    padding: 14px 26px;
+    border-bottom: 1px solid var(--border);
+    background: var(--topbar-bg);
+    backdrop-filter: blur(18px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .page-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-strong); }
+  .page-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* 主题切换器 */
+  .theme-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-hi);
+  }
+  .theme-chip {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all .15s ease;
+  }
+  .theme-chip:hover { color: var(--text-strong); }
+  .theme-chip.active {
+    background: var(--surface);
+    border-color: var(--accent-border);
+    color: var(--text-strong);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  }
+  .theme-swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  .viewport { flex: 1; overflow-y: auto; padding: 22px 26px 32px; min-height: 0; }
+  .page { display: none; animation: pageIn .16s ease-out; }
+  .page.active { display: block; }
+  @keyframes pageIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* 通用组件 */
+  .btn {
+    border: 1px solid var(--border-hi);
+    background: var(--surface-2);
+    color: var(--text-2);
+    padding: 7px 13px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all .15s ease;
+  }
+  .btn:hover:not(:disabled) { color: var(--text-strong); border-color: var(--accent-border); background: var(--accent-soft); transform: translateY(-0.5px); }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
-  .btn-primary { background: linear-gradient(135deg, #0284c7, #0ea5e9); border-color: transparent; color: #fff; font-weight: 600; }
-  .btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, #0284c7, #0ea5e9); }
-  .btn-danger { border-color: rgba(244,63,94,.4); color: #fda4af; }
-  .btn-danger:hover:not(:disabled) { background: rgba(244,63,94,.16); border-color: var(--danger); }
-  .btn-xs { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+  .btn-primary {
+    background: var(--btn-pri-bg);
+    border-color: transparent;
+    color: var(--btn-pri-text);
+    font-weight: 600;
+    box-shadow: 0 4px 16px var(--btn-pri-shadow);
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--btn-pri-hover); color: var(--btn-pri-text); border-color: transparent; }
+  .btn-danger { border-color: rgba(244, 63, 94, 0.38); background: rgba(244, 63, 94, 0.09); color: var(--danger-text); }
+  .btn-danger:hover:not(:disabled) { background: rgba(244, 63, 94, 0.22); border-color: var(--danger); color: #fff; }
+  .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
 
-  /* 核心双开关 */
-  .sw-pill { border: 1px solid var(--border-strong); background: rgba(15, 23, 42, 0.7); padding: 6px 12px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--muted); transition: .15s ease; }
-  .sw-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #475569; transition: .15s ease; }
-  .sw-pill.collect[aria-checked="true"] { border-color: var(--green); background: var(--green-soft); color: #6ee7b7; }
-  .sw-pill.collect[aria-checked="true"] .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
-  .sw-pill.inject[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: #7dd3fc; }
-  .sw-pill.inject[aria-checked="true"] .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
-  .sw-pill:hover { filter: brightness(1.1); }
+  .sw {
+    border: 1px solid var(--border-hi);
+    background: var(--sw-bg);
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    transition: all .16s ease;
+  }
+  .sw .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: 0.55; transition: all .16s; }
+  .sw.collect[aria-checked="true"] { border-color: rgba(16, 185, 129, 0.55); background: var(--emerald-soft); color: var(--emerald-text); }
+  .sw.collect[aria-checked="true"] .dot { background: var(--emerald); opacity: 1; box-shadow: 0 0 8px var(--emerald); }
+  .sw.inject[aria-checked="true"] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+  .sw.inject[aria-checked="true"] .dot { background: var(--accent); opacity: 1; box-shadow: 0 0 8px var(--accent); }
 
-  /* 左栏 */
-  .tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 8px; gap: 4px; }
-  .tab { flex: 1; text-align: center; padding: 9px 6px; font-size: 12px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
-  .tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-  .scroll { flex: 1; overflow-y: auto; padding: 10px; }
-  .defaults-box { margin: 10px 10px 0; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: rgba(15, 23, 42, 0.6); }
-  .defaults-row { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; gap: 6px; }
-  .sess-item { padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; margin-bottom: 6px; transition: .12s; background: rgba(255,255,255,0.02); }
-  .sess-item:hover { background: rgba(255,255,255,0.05); }
-  .sess-item.active { border-color: rgba(56,189,248,.45); background: rgba(56,189,248,.09); }
-  .sess-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .sess-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sess-badges { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 11px; color: var(--muted); }
-  .badge { padding: 1px 6px; border-radius: 999px; font-size: 10px; border: 1px solid var(--border); }
-  .badge.c-on { border-color: rgba(16,185,129,.5); color: #6ee7b7; background: rgba(16,185,129,.12); }
-  .badge.i-on { border-color: rgba(56,189,248,.5); color: #7dd3fc; background: rgba(56,189,248,.12); }
-  .badge.off { opacity: .45; }
+  .input, select, textarea {
+    background: var(--input-bg);
+    border: 1px solid var(--border-hi);
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-size: 13px;
+    color: var(--text);
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .input:focus, select:focus, textarea:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); font-size: 12px; }
 
-  /* 外部会话（DSH/MCP）开关卡片 */
-  .ext-card { padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: rgba(15,23,42,.55); margin-bottom: 8px; }
-  .ext-id { font-family: var(--mono); font-size: 11px; color: #cbd5e1; word-break: break-all; margin-bottom: 6px; }
-  .ext-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  /* Bento 卡片体系 */
+  .kpi-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .kpi-card {
+    background: var(--kpi-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 15px 18px;
+    box-shadow: var(--shadow);
+  }
+  .kpi-k { font-size: 12px; color: var(--muted); }
+  .kpi-v { font-size: 23px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--text-strong); }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
 
-  /* 中栏聊天区 */
-  .chat-feed { flex: 1; overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
-  .empty-hero { margin: auto; text-align: center; max-width: 440px; color: var(--muted); line-height: 1.7; }
-  .empty-hero h2 { color: var(--text); font-size: 18px; margin: 0 0 8px; }
-  .msg { display: flex; flex-direction: column; max-width: 82%; }
-  .msg.user { align-self: flex-end; align-items: flex-end; }
-  .msg.assistant { align-self: flex-start; align-items: flex-start; }
-  .bubble { padding: 11px 14px; border-radius: 14px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
-  .msg.user .bubble { background: linear-gradient(135deg, #0369a1, #0284c7); color: #fff; border-bottom-right-radius: 4px; }
-  .msg.assistant .bubble { background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-  .msg-meta { font-size: 11px; color: var(--muted); margin-top: 5px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .meta-tag { padding: 1px 6px; border-radius: 6px; background: rgba(148,163,184,.1); }
-  .meta-tag.inj { color: #7dd3fc; background: rgba(56,189,248,.12); }
-  .meta-tag.col { color: #6ee7b7; background: rgba(16,185,129,.12); }
+  .bento-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow);
+  }
+  .bento-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .bento-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; color: var(--text-strong); }
+  .bento-2col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: start; }
 
-  /* 输入区 */
-  .composer { border-top: 1px solid var(--border); padding: 12px 16px; background: var(--panel); }
-  .composer-box { display: flex; gap: 10px; align-items: flex-end; }
-  .composer textarea { flex: 1; resize: none; min-height: 52px; max-height: 160px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg); outline: none; line-height: 1.5; }
-  .composer textarea:focus { border-color: var(--accent); }
-  .composer-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; flex-wrap: wrap; }
+  /* 首页核心 C 位：角色卡片网格（一键切换！） */
+  .persona-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 12px;
+  }
+  .p-card {
+    text-align: left;
+    padding: 14px 15px;
+    border-radius: 13px;
+    border: 1px solid var(--border);
+    background: var(--item-bg);
+    cursor: pointer;
+    transition: all .16s cubic-bezier(.22,1,.36,1);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .p-card:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    transform: translateY(-2px);
+  }
+  .p-card.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent-border), 0 8px 22px var(--btn-pri-shadow);
+  }
+  .p-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .p-card-name { font-size: 14px; font-weight: 700; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p-card-id { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .p-card-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+  .tag { font-size: 10.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-hi); color: var(--text-2); background: var(--surface-2); }
+  .tag.live { color: var(--emerald-text); border-color: rgba(16,185,129,0.5); background: var(--emerald-soft); font-weight: 600; }
+  .tag.iso { color: var(--amber); border-color: rgba(245,158,11,0.42); background: rgba(245,158,11,0.12); }
+  .tag.mode { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-soft); }
 
-  /* 右栏透视 */
-  .card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: rgba(15, 23, 42, 0.55); }
-  .card h4 { margin: 0 0 6px; font-size: 12px; color: #cbd5e1; display: flex; justify-content: space-between; align-items: center; }
-  .pre-block { font-family: var(--mono); font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: #cbd5e1; background: rgba(2, 6, 23, 0.65); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); max-height: 220px; overflow-y: auto; }
-  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .stat-box { padding: 8px 10px; border-radius: 8px; background: rgba(2,6,23,.5); border: 1px solid var(--border); }
-  .stat-v { font-size: 16px; font-weight: 700; color: var(--text); }
-  .stat-k { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  /* 会话级模型快捷胶囊 */
+  .model-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .m-pill {
+    border: 1px solid var(--border-hi);
+    background: var(--item-bg);
+    color: var(--text-2);
+    padding: 7px 12px;
+    border-radius: 11px;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: var(--mono);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all .15s ease;
+  }
+  .m-pill:hover { border-color: var(--accent-border); color: var(--text-strong); background: var(--accent-soft); }
+  .m-pill.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text-strong);
+    font-weight: 700;
+    box-shadow: 0 0 0 1px var(--accent-border);
+  }
+  .m-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
-  /* 表单与弹窗 */
-  .field { margin-bottom: 10px; }
-  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-  .field input, .field select, .field textarea { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); outline: none; font-size: 12.5px; }
-  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
-  select.compact { padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--panel-2); font-size: 12px; max-width: 220px; }
-  .modal-bg { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.72); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
-  .modal-bg.open { display: flex; }
-  .modal { width: 640px; max-width: 100%; max-height: 88vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 14px; padding: 16px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
-  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1e293b; border: 1px solid var(--accent); color: #e2e8f0; padding: 8px 16px; border-radius: 999px; font-size: 12px; z-index: 60; display: none; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  /* 列表行 */
+  .row-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    background: var(--item-bg);
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .row-main { min-width: 0; flex: 1 1 180px; }
+  .row-title { font-size: 13px; font-weight: 600; word-break: break-all; color: var(--text-strong); }
+  .row-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .row-ops { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .sess-model-sel { max-width: 175px; padding: 4px 8px; font-size: 11.5px; border-radius: 8px; font-family: var(--mono); }
+
+  /* 角色编辑双栏 */
+  .split-2 { display: grid; grid-template-columns: 240px 1fr; gap: 18px; align-items: start; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+  .field input, .field select, .field textarea { width: 100%; }
+  .form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .drop-zone {
+    border: 1.5px dashed rgba(16, 185, 129, 0.45);
+    background: var(--emerald-soft);
+    border-radius: 13px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    transition: background .15s;
+  }
+  .drop-zone.drag { background: rgba(16, 185, 129, 0.22); }
+
+  /* 下级页面：海马体试聊 */
+  .chat-shell {
+    display: grid;
+    grid-template-columns: 230px 1fr 310px;
+    gap: 14px;
+    height: calc(100vh - 118px);
+    min-height: 460px;
+  }
+  .chat-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .chat-head { padding: 11px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .chat-feed { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .bubble { padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; max-width: 86%; }
+  .bubble.user { align-self: flex-end; background: var(--btn-pri-bg); color: var(--btn-pri-text); border-bottom-right-radius: 4px; }
+  .bubble.assistant { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border-hi); color: var(--text); border-bottom-left-radius: 4px; }
+  .chat-input { border-top: 1px solid var(--border); padding: 12px; display: flex; gap: 8px; align-items: flex-end; }
+  .chat-input textarea { flex: 1; resize: none; min-height: 46px; max-height: 130px; }
+  .pre-box { font-family: var(--mono); font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px; max-height: 220px; overflow-y: auto; color: var(--text-2); }
+
+  .toast {
+    position: fixed;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--toast-bg);
+    border: 1px solid var(--accent-border);
+    color: #fff;
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    z-index: 90;
+    display: none;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  }
   .toast.show { display: block; }
   .toast.err { border-color: var(--danger); color: #fecdd3; }
 
-  /* 角色（多角色独立人格） */
-  .modal-lg { width: 900px; }
-  .persona-grid { display: grid; grid-template-columns: 206px 1fr; gap: 14px; }
-  .persona-list { display: flex; flex-direction: column; gap: 6px; border-right: 1px solid var(--border); padding-right: 10px; min-height: 300px; }
-  .persona-item { padding: 8px 10px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; background: rgba(255,255,255,0.02); transition: .12s; }
-  .persona-item:hover { background: rgba(255,255,255,0.05); }
-  .persona-item.active { border-color: rgba(56,189,248,.45); background: rgba(56,189,248,.09); }
-  .persona-item .p-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .persona-item .p-id { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 2px; }
-  .persona-item .p-tag { font-size: 10px; color: #7dd3fc; }
-  .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .preset-card { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border-strong); background: rgba(15,23,42,.6); cursor: pointer; transition: .15s; }
-  .preset-card:hover { border-color: var(--accent); }
-  .preset-card.on { border-color: var(--accent); background: var(--accent-soft); }
-  .preset-card .p-label { font-size: 12px; font-weight: 600; }
-  .preset-card .p-desc { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
-
-  /* 习惯层（P9）：每轮必带的行为硬约束；超限用琥珀色提示，不改任何一条 */
-  .habit-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 12px; line-height: 1.5; }
-  .habit-row:last-child { border-bottom: 0; }
-  .habit-scope { flex: 0 0 auto; font-family: var(--mono); font-size: 10px; color: #7dd3fc; border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 5px; margin-top: 1px; }
-  .habit-text { flex: 1 1 auto; word-break: break-word; }
-  .habit-warn { margin: 6px 0 4px; padding: 6px 9px; border-radius: 8px; font-size: 11.5px; line-height: 1.5; color: #fde68a; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.45); }
-  .field textarea.mono { font-family: var(--mono); font-size: 11.5px; line-height: 1.55; }
-  .row-flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .persona-note { font-size: 11px; color: var(--muted); line-height: 1.5; }
-
-  /* tobs Bot 无感同步与 ModelHub 接管提示 */
-  .tobs-banner { display: none; padding: 9px 14px; border-bottom: 1px solid rgba(56,189,248,.32); background: linear-gradient(90deg, rgba(56,189,248,.13), rgba(52,211,153,.09)); align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
-  .tobs-banner.show { display: flex; }
-  .tobs-banner .tb-msg { flex: 1 1 260px; line-height: 1.5; color: #e0f2fe; }
-  .tobs-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--muted); vertical-align: middle; }
-  .tobs-dot.warn { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
-  .tobs-dot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-  .tobs-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(15,23,42,.55); margin-bottom: 8px; flex-wrap: wrap; }
-  .tobs-row .tr-main { flex: 1 1 240px; min-width: 0; }
-  .tobs-row .tr-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .tobs-row .tr-meta { font-size: 11px; color: var(--muted); margin-top: 3px; font-family: var(--mono); word-break: break-all; }
-  .tobs-badge { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--muted); }
-  .tobs-badge.ok { color: #6ee7b7; border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.1); }
-  .tobs-badge.warn { color: #fde68a; border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.1); }
-  .tobs-badge.info { color: #7dd3fc; border-color: rgba(56,189,248,.45); background: rgba(56,189,248,.1); }
+  @media (max-width: 1120px) {
+    .kpi-row { grid-template-columns: repeat(2, 1fr); }
+    .bento-2col, .split-2, .chat-shell { grid-template-columns: 1fr; height: auto; }
+  }
 </style>
 </head>
 <body>
-<div class="app">
-  <!-- 左栏：会话与跨端开关总控 -->
-  <aside class="col">
-    <div class="bar" style="justify-content: space-between;">
+<div class="shell">
+  <!-- 左侧中枢导航 -->
+  <aside class="nav">
+    <div class="nav-brand">
+      <span class="brand-orb"></span>
       <div>
-        <div class="brand"><span class="brand-dot"></span>fishmem Studio</div>
-        <div class="sub">独立海马体 · 本地直连</div>
-      </div>
-      <button class="btn btn-primary btn-xs" id="btnNewSess">+ 新对话</button>
-    </div>
-
-    <div class="defaults-box">
-      <div class="sub" style="display:flex;justify-content:space-between;align-items:center;">
-        <span>新对话默认策略</span>
-        <span id="defHint" style="color:#cbd5e1;">加载中…</span>
-      </div>
-      <div class="defaults-row">
-        <button class="sw-pill collect btn-xs" id="defCollect" role="switch" aria-checked="true"><span class="dot"></span>默认采集</button>
-        <button class="sw-pill inject btn-xs" id="defInject" role="switch" aria-checked="true"><span class="dot"></span>默认注入</button>
+        <div class="brand-title">fishmem Studio</div>
+        <div class="brand-sub">机械生命记忆核中枢</div>
       </div>
     </div>
 
-    <div class="tabs" style="margin-top:8px;">
-      <div class="tab active" data-ltab="studio">本工作台 (<span id="cntStudio">0</span>)</div>
-      <div class="tab" data-ltab="external">跨端会话 (<span id="cntExt">0</span>)</div>
-    </div>
+    <div class="nav-sec">中枢控制</div>
+    <button class="nav-btn active" data-page="home"><span>⚡</span><span>控制首页</span></button>
+    <button class="nav-btn" data-page="personas"><span>🎭</span><span>角色与拆卡</span><span class="pill-cnt" id="navPersonaCnt">0</span></button>
+    <button class="nav-btn" data-page="immune"><span>🩺</span><span>体检与睡眠</span><span class="pill-cnt" id="navZombieCnt">0</span></button>
+    <button class="nav-btn" data-page="routing"><span>🤖</span><span>tobs 与网关</span><span class="pill-cnt" id="navTobsCnt">0</span></button>
 
-    <div class="scroll" id="leftList"></div>
+    <div class="nav-sec">下级工具</div>
+    <button class="nav-btn" data-page="chat"><span>💬</span><span>海马体试聊</span></button>
+
+    <div class="nav-foot">
+      <div class="nav-status"><span class="dot-live"></span><span id="navProxyStatus">3739 反代在线</span></div>
+      <div style="display:flex;gap:6px;">
+        <button class="sw collect btn-sm" id="defCollect" role="switch" aria-checked="true" style="flex:1;justify-content:center;" title="新会话默认采集"><span class="dot"></span>默认采集</button>
+        <button class="sw inject btn-sm" id="defInject" role="switch" aria-checked="true" style="flex:1;justify-content:center;" title="新会话默认注入"><span class="dot"></span>默认注入</button>
+      </div>
+    </div>
   </aside>
 
-  <!-- 中栏：直连模型对话与会话主开关 -->
-  <main class="col col-center">
-    <div class="bar" style="justify-content: space-between;">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <select class="compact" id="providerSel" title="切换当前对话直连的模型"></select>
-        <button class="btn btn-xs" id="btnProviders">模型设置</button>
-        <span style="width:1px;height:18px;background:var(--border-strong);"></span>
-        <select class="compact" id="personaSel" title="切换当前对话绑定的角色（独立人格 · 独立永久档）"></select>
-        <button class="btn btn-xs" id="btnPersonas">角色设置</button>
-        <button class="btn btn-xs" id="btnTobs" title="自动扫描本机 tobs Bot 并一键开启 ModelHub 接管"><span class="tobs-dot" id="tobsDot"></span><span id="tobsBtnText">tobs Bot</span></button>
+  <!-- 右侧主工作区 -->
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="page-title" id="pageTitle">⚡ 控制首页</div>
+        <div class="page-desc" id="pageDesc">高频切换一屏直达：反代角色热切、跨端采集/注入开关、习惯层与网关路由</div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" id="activeSwitches">
-        <button class="sw-pill collect" id="swCollect" role="switch" aria-checked="true" title="采集：决定本对话是否录入原文与抽取记忆">
-          <span class="dot"></span><span>采集 · 录入数据</span>
-        </button>
-        <button class="sw-pill inject" id="swInject" role="switch" aria-checked="true" title="注入：决定本对话是否从记忆核提取上下文">
-          <span class="dot"></span><span>注入 · 提取数据</span>
-        </button>
-      </div>
-    </div>
-
-    <div class="tobs-banner" id="tobsBanner">
-      <div class="tb-msg" id="tobsBannerMsg"></div>
-      <div class="row-flex">
-        <button class="btn btn-primary btn-xs" id="btnTobsQuickAll">一键同步并开启 ModelHub 接管</button>
-        <button class="btn btn-xs" id="btnTobsOpen">查看 Bot</button>
-        <button class="btn btn-xs" id="btnTobsDismiss" title="本次打开暂不提示">暂不提示</button>
-      </div>
-    </div>
-
-    <div class="chat-feed" id="chatFeed"></div>
-
-    <div class="composer">
-      <div class="composer-box">
-        <textarea id="inputBox" placeholder="直接发一句话试试…（Enter 发送，Shift+Enter 换行）"></textarea>
-        <button class="btn btn-primary" id="btnSend" style="height:52px;padding:0 18px;">发送</button>
-      </div>
-      <div class="composer-foot">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-xs" id="btnPreview">🔍 预览本句注入</button>
-          <button class="btn btn-xs" id="btnExtract">🧠 抽取本对话记忆</button>
-          <select class="compact" id="turnModeSel" style="font-size:11px;padding:3px 7px;" title="本轮注入模式">
-            <option value="auto">模式：自动分流 (chat/work)</option>
-            <option value="chat">强制日常态 (chat)</option>
-            <option value="work">强制干活态 (work)</option>
-          </select>
+      <div class="top-actions">
+        <div class="theme-switch" id="themeSwitch" title="切换工作台主题配色">
+          <button class="theme-chip active" data-theme-pick="amber"><span class="theme-swatch" style="background:#f59e0b;"></span>曜石琥珀</button>
+          <button class="theme-chip" data-theme-pick="paper"><span class="theme-swatch" style="background:#0f766e;"></span>暖纸墨韵</button>
+          <button class="theme-chip" data-theme-pick="pine"><span class="theme-swatch" style="background:#2dd4bf;"></span>苔原松翠</button>
         </div>
-        <div class="sub" id="statusLine">就绪</div>
+        <button class="btn btn-sm" id="btnRefreshAll">↻ 刷新状态</button>
+        <button class="btn btn-primary btn-sm" id="btnQuickSleep">🌙 立刻睡眠整理</button>
       </div>
-    </div>
-  </main>
+    </header>
 
-  <!-- 右栏：海马体透视 & 记忆库总控 -->
-  <aside class="col">
-    <div class="tabs">
-      <div class="tab active" data-rtab="inspect">本轮透视</div>
-      <div class="tab" data-rtab="write">录入与锚点</div>
-      <div class="tab" data-rtab="ledger">账本状态</div>
-      <div class="tab" data-rtab="health">体检与快照</div>
-    </div>
-    <div class="scroll" id="rightPane"></div>
-  </aside>
-</div>
+    <div class="viewport">
+      <!-- ==================== 1. 控制首页（默认首屏） ==================== -->
+      <section class="page active" id="page-home">
+        <div class="kpi-row">
+          <div class="kpi-card">
+            <div class="kpi-k">当前反代生效角色（3739）</div>
+            <div class="kpi-v" id="kpiActivePersona" style="color:var(--cyan);">—</div>
+            <div class="kpi-sub" id="kpiActiveSession">会话：proxy-default</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-k">记忆库活节点 / 墓碑</div>
+            <div class="kpi-v" id="kpiNodes">—</div>
+            <div class="kpi-sub" id="kpiEvidence">原话胶囊 0 · 替代谱系 0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-k">零引用僵尸条目</div>
+            <div class="kpi-v" id="kpiZombies" style="color:var(--amber);">0</div>
+            <div class="kpi-sub" id="kpiRefRate">30天引用率 —</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-k">3739 实时上游路由 <span id="kpiModelMap" class="mono" style="font-size:10.5px;color:var(--cyan);"></span></div>
+            <div class="kpi-v" id="kpiUpstream" style="font-size:16px;margin-top:8px;">探测中…</div>
+            <div class="kpi-sub mono" id="kpiUpstreamUrl" style="word-break:break-all;">—</div>
+            <div id="kpiGatewayPills" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"></div>
+          </div>
+        </div>
 
-<!-- 模型配置弹窗 -->
-<div class="modal-bg" id="provModal">
-  <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
-      <div>
-        <div style="font-size:15px;font-weight:700;">直连模型接口配置（OpenAI 兼容）</div>
-        <div class="sub">密钥仅保存在本机 memory/studio/providers.json，不入 git，前端脱敏显示</div>
-      </div>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-        <button class="btn btn-xs btn-primary" id="btnSyncMagpie" title="跳过 ModelHub，直接读取本地 Magpie (127.0.0.1:3425) 的路由组与聚合模型">🐦 一键对接 Magpie</button>
-        <button class="btn btn-xs" id="btnSyncModelHub" title="自动读取本地 ModelHub (127.0.0.1:3738) 的逻辑别名，无需重复填 Key">🔗 一键对接 ModelHub</button>
-        <a class="btn btn-xs" href="http://127.0.0.1:3738" target="_blank" rel="noopener" style="text-decoration:none;">打开 ModelHub ↗</a>
-        <button class="btn btn-xs" id="btnCloseModal">关闭</button>
-      </div>
-    </div>
-    <div id="provList" style="margin-bottom:14px;"></div>
-    <div class="card">
-      <h4 id="provFormTitle">新增 / 编辑模型档案</h4>
-      <input type="hidden" id="pfId" />
-      <div class="field"><label>显示名称</label><input id="pfName" placeholder="例如：DeepSeek 官方 / GLM-5.3 中转 / Ollama" /></div>
-      <div class="field"><label>Base URL（支持 /v1 或完整 /chat/completions）</label><input id="pfUrl" placeholder="https://api.deepseek.com/v1" /></div>
-      <div class="field"><label>Model 名称</label><input id="pfModel" placeholder="deepseek-chat" /></div>
-      <div class="field"><label>API Key（编辑已有档案时留空 = 保持原密钥）</label><input id="pfKey" type="password" placeholder="sk-..." /></div>
-      <div class="field"><label>温度 Temperature（0~2）</label><input id="pfTemp" type="number" step="0.1" min="0" max="2" value="0.7" /></div>
-      <div class="field"><label>可选附加系统提示（留空 = 纯脱卡，仅靠记忆核驱动）</label><textarea id="pfSys" rows="2" placeholder="留空即纯脱卡测试记忆核效果"></textarea></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button class="btn btn-xs" id="btnResetForm">清空表单</button>
-        <button class="btn btn-primary btn-xs" id="btnSaveProv">保存档案</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- 角色设置弹窗 -->
-<div class="modal-bg" id="personaModal">
-  <div class="modal modal-lg">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
-      <div>
-        <div style="font-size:15px;font-weight:700;">角色设置 · 多角色独立人格</div>
-        <div class="sub">每个角色有独立永久档与活人感预设；共享客观事实时只共享事实，性格与永久档完全隔离</div>
-      </div>
-      <button class="btn btn-xs" id="btnClosePersona">关闭</button>
-    </div>
-    <div style="background:rgba(99,102,241,.08);border:1px solid rgba(99,102,241,.28);border-radius:10px;padding:10px 12px;margin-bottom:12px;">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span style="font-size:12px;font-weight:700;color:var(--accent);">⚡ 反代角色热切 (3739 实时生效 · 免敲 /persona)</span>
-        <select class="compact" id="pxSessSel" title="选择反代会话（QQ/DSH 缺省为 proxy-default）" style="min-width:140px;"></select>
-        <select class="compact" id="pxPersonaSel" title="选择该会话生效的角色" style="min-width:160px;"></select>
-        <button class="btn btn-primary btn-xs" id="btnPxApply">立即切换</button>
-        <button class="btn btn-xs" id="btnPxReset">恢复默认</button>
-        <span class="persona-note" id="pxStatus" style="margin-left:auto;"></span>
-      </div>
-    </div>
-    <div class="persona-grid">
-      <div>
-        <div class="persona-list" id="personaList"></div>
-        <button class="btn btn-primary btn-xs" id="btnNewPersona" style="width:100%;justify-content:center;margin-top:8px;">+ 新建角色</button>
-        <button class="btn btn-xs" id="btnToggleCardImport" style="width:100%;justify-content:center;margin-top:6px;">📄 拖入/粘贴一键拆卡</button>
-      </div>
-      <div>
-        <div id="cardImportBox" style="display:none;background:rgba(16,185,129,.08);border:1px dashed rgba(16,185,129,.45);border-radius:10px;padding:10px 12px;margin-bottom:12px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-            <span style="font-size:12px;font-weight:700;color:#10b981;">📄 本地自动拆卡建角（0 Token · 自动拆出永久档 + 记忆条目 + 言行示范）</span>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <input type="file" id="cardFileInput" accept=".md,.txt,.json,text/plain,text/markdown,application/json" style="display:none;" />
-              <button class="btn btn-xs" id="btnPickCardFile">选择源文件 (.md/.txt/.json)</button>
-              <button class="btn btn-xs" id="btnCloseCardImport">收起</button>
+        <!-- 第一排 C 位：反代角色卡片一键热切 -->
+        <div class="bento-card">
+          <div class="bento-head">
+            <div class="bento-title">⚡ 反代角色即时热切 <span class="muted">（点任意卡片立即生效，免敲 /persona、无需重启 3739）</span></div>
+            <div class="row-ops">
+              <select id="homePxSess" title="选择要切换的反代会话"></select>
+              <button class="btn btn-sm" id="btnHomePxReset">恢复默认</button>
+              <button class="btn btn-primary btn-sm" id="btnGoCardImport">📄 拖入拆卡新建</button>
             </div>
           </div>
-          <textarea id="cardRawText" class="mono" rows="5" style="width:100%;margin-bottom:8px;" placeholder="把一整段角色卡/人设设定粘贴到这里，或直接把 .md / .txt / SillyTavern .json 源文件拖到这个框里…&#10;（会用下方填写的角色 ID、名称、隔离策略与蒸馏粒度自动本地拆分落盘）"></textarea>
-          <div class="row-flex" style="align-items:center;">
-            <button class="btn btn-xs" id="btnPreviewCardSplit">预览拆分（不写盘）</button>
-            <button class="btn btn-primary btn-xs" id="btnRunCardSplit">一键本地拆分并创建角色</button>
-            <span class="persona-note" id="cardSplitInfo" style="margin-left:auto;"></span>
-          </div>
+          <div class="persona-cards" id="homePersonaCards"></div>
         </div>
-        <input type="hidden" id="peId" />
-        <div class="row-flex" style="margin-bottom:8px;">
-          <div class="field" style="flex:1;min-width:130px;margin-bottom:0;"><label>角色 ID（英文/数字，建后不可改）</label><input id="peIdInput" placeholder="例如：coder-strict" /></div>
-          <div class="field" style="flex:1;min-width:130px;margin-bottom:0;"><label>名称</label><input id="peName" placeholder="例如：直球代码搭子" /></div>
-        </div>
-        <div class="row-flex" style="margin-bottom:8px;">
-          <div class="field" style="flex:1;min-width:130px;margin-bottom:0;"><label>用户称呼</label><input id="peUserTitle" placeholder="例如：开发者" /></div>
-          <div class="field" style="flex:1;min-width:130px;margin-bottom:0;"><label>助手称呼</label><input id="peAssistantTitle" placeholder="例如：搭子" /></div>
-        </div>
-        <div class="field">
-          <label>记忆隔离策略 &amp; 蒸馏粒度</label>
-          <div class="row-flex">
-            <button class="sw-pill collect btn-xs" id="peShareFacts" role="switch" aria-checked="true"><span class="dot"></span><span id="peShareLabel">共享客观事实</span></button>
-            <select class="compact" id="peDistillMode" title="自动/手动蒸馏记忆的保留粒度">
-              <option value="strict">strict · 严格事实（≤300字）</option>
-              <option value="narrative">narrative · 叙事事件（≤500字）</option>
-              <option value="verbatim">verbatim · 原话留痕（≤600字）</option>
-            </select>
-            <span class="persona-note">隔离=记忆与 raw/ 完全独立</span>
-          </div>
-        </div>
-        <div class="field">
-          <label>活人感预设（选中后自动填入说话节奏，可手改）</label>
-          <div class="preset-grid" id="pePresets"></div>
-        </div>
-        <div class="field"><label>说话节奏 rhythmHint</label><textarea id="peRhythm" rows="2" placeholder="例如：短句为主，先说结论，不写寒暄"></textarea></div>
-        <div class="field"><label>反 AI 腔规则 antiAiRules（一行一条）</label><textarea id="peAntiAi" class="mono" rows="3" placeholder="禁用客服套话&#10;结论先行"></textarea></div>
-        <div class="field"><label>永久档 pinned.md（该角色专属，直接编辑）</label><textarea id="pePinned" class="mono" rows="9" placeholder="# 永久档&#10;- 我是……"></textarea></div>
-        <div class="row-flex" style="justify-content:flex-end;">
-          <span class="persona-note" id="peHint" style="margin-right:auto;"></span>
-          <button class="btn btn-xs btn-danger" id="btnDelPersona">删除角色</button>
-          <button class="btn btn-primary btn-xs" id="btnSavePersona">保存角色</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
 
-<!-- tobs Bot 同步与 ModelHub 接管弹窗 -->
-<div class="modal-bg" id="tobsModal">
-  <div class="modal modal-lg">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-      <div>
-        <strong style="font-size:14px;">tobs Bot 自动同步 & ModelHub 接管</strong>
-        <div class="persona-note" id="tobsModalSub">零改动 tobs 插件与原 SOUL.md；开启接管后只需在 tobs 中选用 modelhub 下的对应别名即可生效，反代关闭时自动直连云端降级。</div>
-      </div>
-      <div class="row-flex">
-        <button class="btn btn-xs" id="btnTobsRescan">重新扫描</button>
-        <button class="btn btn-primary btn-xs" id="btnTobsModalAll">全部一键同步并接管</button>
-        <button class="btn btn-xs" id="btnCloseTobs">关闭</button>
-      </div>
+        <!-- 第二排 C 位：会话级模型热切面板（直连上游 /v1/models，不依赖 ModelHub） -->
+        <div class="bento-card">
+          <div class="bento-head">
+            <div class="bento-title">🧠 会话级模型热切 <span class="tag mode mono" id="homeModelBadge">跟随默认路由</span> <span class="muted" id="homeModelSource"></span></div>
+            <div class="row-ops">
+              <button class="btn btn-sm" id="btnRefreshModels">↻ 同步上游模型</button>
+              <button class="btn btn-sm" id="btnHomeModelReset">恢复默认</button>
+            </div>
+          </div>
+          <div class="model-pills" id="homeModelGroups"></div>
+          <div class="m-bar">
+            <input class="input" id="homeModelFilter" style="width:200px;" placeholder="搜索模型（如 kimi / gemini / dsh）…" />
+            <select id="homeModelSelect" class="mono" style="flex:1;min-width:220px;"></select>
+            <button class="btn btn-primary btn-sm" id="btnHomeModelApply">应用到当前会话</button>
+            <span class="muted">聊天内也可发 <code class="mono">/model list</code> 或 <code class="mono">/model &lt;id&gt;</code>（0 Token）</span>
+          </div>
+        </div>
+
+        <!-- 第二排：跨端会话双开关 + 当前角色习惯层 -->
+        <div class="bento-2col">
+          <div class="bento-card">
+            <div class="bento-head">
+              <div class="bento-title">🎛️ 跨端会话采集 / 注入开关</div>
+              <div class="row-ops">
+                <button class="btn btn-sm" id="btnRunSyncNow">同步跨端会话</button>
+              </div>
+            </div>
+            <div id="homeSessionSwitches"></div>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-head">
+              <div class="bento-title">🧭 当前激活角色习惯层 <span class="muted" id="homeHabitOwner"></span></div>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:12px;">
+              <input class="input" id="homeHabitInput" style="flex:1;" placeholder="添加一条硬性习惯（每轮必带，如：先给结论再给细节）" />
+              <button class="btn btn-primary btn-sm" id="btnHomeHabitAdd">+ 添加</button>
+            </div>
+            <div id="homeHabitList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 2. 角色与拆卡 ==================== -->
+      <section class="page" id="page-personas">
+        <div class="split-2">
+          <div class="bento-card" style="padding:14px;">
+            <div style="display:flex;gap:6px;margin-bottom:10px;">
+              <button class="btn btn-primary btn-sm" id="btnNewPersona" style="flex:1;justify-content:center;">+ 新建</button>
+              <button class="btn btn-sm" id="btnToggleDrop" style="flex:1;justify-content:center;">📄 拆卡</button>
+            </div>
+            <div id="personaSideList"></div>
+          </div>
+
+          <div class="bento-card">
+            <!-- 拖拽/粘贴拆卡区 -->
+            <div class="drop-zone" id="cardDropZone" style="display:none;">
+              <div class="bento-head" style="margin-bottom:8px;">
+                <div class="bento-title" style="font-size:13.5px;color:#6ee7b7;">📄 拖入 / 粘贴角色卡一键本地拆分（0 Token）</div>
+                <div class="row-ops">
+                  <input type="file" id="cardFileInput" accept=".md,.txt,.json,text/plain,text/markdown,application/json" style="display:none;" />
+                  <button class="btn btn-sm" id="btnPickCardFile">选择源文件</button>
+                  <button class="btn btn-sm" id="btnCloseDrop">收起</button>
+                </div>
+              </div>
+              <textarea id="cardRawText" class="mono" rows="5" style="width:100%;margin-bottom:8px;" placeholder="把一整段角色设定贴到这里，或直接把 .md / .txt / SillyTavern .json 文件拖进绿框…"></textarea>
+              <div class="row-ops">
+                <button class="btn btn-sm" id="btnPreviewCard">预览拆分（不写盘）</button>
+                <button class="btn btn-primary btn-sm" id="btnCommitCard">一键本地拆分并建角</button>
+                <span class="muted" id="cardSplitMsg" style="margin-left:auto;"></span>
+              </div>
+            </div>
+
+            <div class="form-2">
+              <div class="field"><label>角色 ID（英文/数字，建后不可改）</label><input class="input mono" id="peIdInput" placeholder="例如：coder-strict" /></div>
+              <div class="field"><label>显示名称</label><input class="input" id="peName" placeholder="例如：猫猫总工" /></div>
+            </div>
+            <div class="form-2">
+              <div class="field"><label>用户称呼</label><input class="input" id="peUserTitle" placeholder="例如：主人 / 开发者" /></div>
+              <div class="field"><label>助手称呼</label><input class="input" id="peAssistantTitle" placeholder="例如：助手" /></div>
+            </div>
+            <div class="form-2">
+              <div class="field">
+                <label>记忆隔离策略</label>
+                <button class="sw collect" id="peShareFacts" role="switch" aria-checked="true"><span class="dot"></span><span id="peShareLabel">共享客观事实</span></button>
+              </div>
+              <div class="field">
+                <label>蒸馏粒度（distillMode）</label>
+                <select id="peDistillMode">
+                  <option value="strict">strict · 严格事实（≤300字）</option>
+                  <option value="narrative">narrative · 叙事与情绪（≤500字）</option>
+                  <option value="verbatim">verbatim · 原话留痕（≤600字）</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label>活人感预设</label>
+              <select id="pePreset"></select>
+            </div>
+            <div class="field"><label>说话节奏 rhythmHint</label><textarea id="peRhythm" rows="2"></textarea></div>
+            <div class="field"><label>反 AI 腔规则（一行一条）</label><textarea id="peAntiAi" class="mono" rows="2"></textarea></div>
+            <div class="field"><label>永久档 pinned.md</label><textarea id="pePinned" class="mono" rows="9"></textarea></div>
+            <div class="row-ops" style="justify-content:flex-end;">
+              <span class="muted" id="peHint" style="margin-right:auto;"></span>
+              <button class="btn btn-danger btn-sm" id="btnDelPersona">删除角色</button>
+              <button class="btn btn-primary btn-sm" id="btnSavePersona">保存角色</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 3. 体检与睡眠（P14 / P15） ==================== -->
+      <section class="page" id="page-immune">
+        <div class="bento-2col">
+          <div class="bento-card">
+            <div class="bento-head">
+              <div class="bento-title">🌙 P15 睡眠整理反刍（0 Token · 待确认建议）</div>
+              <div class="row-ops">
+                <select id="sleepPersonaSel"></select>
+                <button class="btn btn-primary btn-sm" id="btnRunSleepPage">立刻反刍整理</button>
+              </div>
+            </div>
+            <div id="sleepListBox"></div>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-head">
+              <div class="bento-title">🧟 P14 零引用僵尸条目（注入 ≥2 次 / 0 引用）</div>
+              <button class="btn btn-sm" id="btnReloadImmune">重新扫描</button>
+            </div>
+            <div id="immuneZombieBox"></div>
+          </div>
+        </div>
+
+        <div class="bento-2col">
+          <div class="bento-card">
+            <div class="bento-head"><div class="bento-title">🧬 近期原话胶囊 &amp; 替代谱系</div></div>
+            <div id="immuneProvBox"></div>
+          </div>
+          <div class="bento-card">
+            <div class="bento-head"><div class="bento-title">📜 写侧决策审计流水（logs/write-YYYYMM.jsonl）</div></div>
+            <div id="immuneLogBox"></div>
+          </div>
+        </div>
+
+        <div class="bento-card">
+          <div class="bento-head">
+            <div class="bento-title">📦 记忆库体检与一键快照 / 回滚</div>
+            <div class="row-ops">
+              <button class="btn btn-sm" id="btnCheckHealth">🩺 立即体检</button>
+              <button class="btn btn-primary btn-sm" id="btnMakeSnapshot">📸 打一份快照</button>
+            </div>
+          </div>
+          <div id="healthSummaryBox" class="muted" style="margin-bottom:10px;"></div>
+          <div id="snapshotListBox"></div>
+        </div>
+      </section>
+
+      <!-- ==================== 4. tobs 接管与网关模型 ==================== -->
+      <section class="page" id="page-routing">
+        <div class="bento-card">
+          <div class="bento-head">
+            <div class="bento-title">🔀 3739 伴随反代上游热切（免重启实时生效）</div>
+            <div class="row-ops">
+              <button class="btn btn-sm" id="btnSyncMH">从 ModelHub 同步模型</button>
+              <button class="btn btn-sm" id="btnSyncMagpie">从 Magpie 同步模型</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <input class="input mono" id="upUrlInput" style="flex:1;min-width:260px;" placeholder="实时上游地址…" />
+            <button class="btn btn-primary btn-sm" id="btnSaveUpstream">应用自定义地址</button>
+          </div>
+          <div id="routingGatewayPills" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;"></div>
+        </div>
+
+        <div class="bento-card">
+          <div class="bento-head">
+            <div class="bento-title">🤖 本机 tobs Bot 自动发现与零侵入接管</div>
+            <div class="row-ops">
+              <button class="btn btn-sm" id="btnRescanTobs">重新扫描</button>
+              <button class="btn btn-primary btn-sm" id="btnSyncAllTobs">一键全部同步并接管</button>
+            </div>
+          </div>
+          <div id="tobsListBox"></div>
+        </div>
+      </section>
+
+      <!-- ==================== 5. 下级页面：海马体试聊调试 ==================== -->
+      <section class="page" id="page-chat">
+        <div class="chat-shell">
+          <div class="chat-col">
+            <div class="chat-head">
+              <span style="font-weight:700;font-size:13px;">试聊会话</span>
+              <button class="btn btn-primary btn-sm" id="btnNewChat">+ 新建</button>
+            </div>
+            <div style="flex:1;overflow-y:auto;padding:10px;" id="chatSessList"></div>
+          </div>
+
+          <div class="chat-col">
+            <div class="chat-head">
+              <div class="row-ops">
+                <select id="chatProvSel" style="max-width:180px;"></select>
+                <select id="chatPersonaSel" style="max-width:160px;"></select>
+              </div>
+              <div class="row-ops">
+                <button class="sw collect btn-sm" id="chatSwCollect" role="switch" aria-checked="true"><span class="dot"></span>采集</button>
+                <button class="sw inject btn-sm" id="chatSwInject" role="switch" aria-checked="true"><span class="dot"></span>注入</button>
+              </div>
+            </div>
+            <div class="chat-feed" id="chatFeed">
+              <div class="muted" style="margin:auto;text-align:center;">这是下级试聊调试页，用于验证某角色的注入块与回复效果。<br/>日常切换请直接回「⚡ 控制首页」。</div>
+            </div>
+            <div class="chat-input">
+              <textarea id="chatText" placeholder="输入试聊消息（Ctrl+Enter 发送）…"></textarea>
+              <button class="btn btn-primary" id="btnSendChat">发送</button>
+            </div>
+          </div>
+
+          <div class="chat-col">
+            <div class="chat-head"><span style="font-weight:700;font-size:13px;">本轮记忆透视</span></div>
+            <div style="flex:1;overflow-y:auto;padding:12px;">
+              <div class="muted" style="margin-bottom:6px;">注入块预览</div>
+              <div class="pre-box" id="chatInspectBox">（发送消息后显示实际注入的记忆块）</div>
+              <div style="margin-top:12px;">
+                <button class="btn btn-sm" id="btnExtractChat" style="width:100%;justify-content:center;">从当前试聊抽取记忆入库</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
-    <div id="tobsModelHubBar" class="persona-note" style="margin-bottom:10px;"></div>
-    <div id="tobsBotList"></div>
   </div>
 </div>
 
@@ -399,1703 +878,897 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let state = null;
-let activeSessionId = '';
-let activeSession = null;
-let previewExternal = null; // 正在中栏预览的外部 DSH/JSONL 会话
-let leftTab = 'studio';
-let rightTab = 'inspect';
-let lastInspect = null;
-let lastExtract = null;
-let exemplarsCache = [];
-// 角色：未建会话时选择先记在内存，建会话时带上
-let pendingPersonaId = '';
-let personaCache = null; // 弹窗里正在编辑的角色快照
-let personaDraftId = '';  // 弹窗里当前选中的角色 id
-let presetPickerId = '';  // 当前选中的活人感预设
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const DEFAULT_VOICE_PRESETS = [
-  { id: 'chat-short', label: '日常短句', desc: '像打字聊天，一两句就停，不铺陈', rhythmHint: '短句为主，一两句说清就停，不写长段解释。' },
-  { id: 'deep-chat', label: '深度漫谈', desc: '愿意展开聊，有来有回，但不油腻', rhythmHint: '可以展开聊，但贴着对方的话接，不主动说教。' },
-  { id: 'direct-partner', label: '直球搭档', desc: '结论先行，敢指出问题，不客套', rhythmHint: '先说结论，再给理由；发现问题直接指出来。' },
-  { id: 'immersive', label: '沉浸角色', desc: '保持在角色里，重视画面感与情绪', rhythmHint: '始终保持角色口吻，重视画面与情绪细节，不说破。' },
-];
+let state = {};
+let proxyBindings = {};
+let proxyModelBindings = {};
+let upstreamModels = [];
+let upstreamModelsOnline = false;
+let upstreamCache = null;
+let immuneCache = null;
+let sleepCache = null;
+let tobsCache = null;
+let editPid = '';
+let activeChatId = '';
 
-function voicePresets() {
-  const list = state?.voicePresets;
-  return (Array.isArray(list) && list.length) ? list : DEFAULT_VOICE_PRESETS;
+// 主题初始化与持久化（默认：曜石琥珀）
+function applyTheme(name) {
+  const valid = ['amber', 'paper', 'pine'].includes(name) ? name : 'amber';
+  document.documentElement.setAttribute('data-theme', valid);
+  try { localStorage.setItem('fishmem_theme', valid); } catch {}
+  document.querySelectorAll('[data-theme-pick]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.themePick === valid);
+  });
 }
+applyTheme((() => { try { return localStorage.getItem('fishmem_theme') || 'amber'; } catch { return 'amber'; } })());
+document.querySelectorAll('[data-theme-pick]').forEach((b) => {
+  b.onclick = () => applyTheme(b.dataset.themePick);
+});
 
-function personas() {
-  return Array.isArray(state?.personas) ? state.personas : [];
-}
+const PAGE_META = {
+  home: ['⚡ 控制首页', '高频切换一屏直达：反代角色热切、跨端采集/注入开关、习惯层与网关路由'],
+  personas: ['🎭 角色与拆卡', '管理多角色独立人格、三档蒸馏粒度、永久档，并支持拖入源文件 0 Token 自动拆卡'],
+  immune: ['🩺 体检与睡眠', 'P14 记忆免疫体检（僵尸切除 + 原话谱系 + 写侧流水）与 P15 睡眠整理反刍'],
+  routing: ['🤖 tobs 与网关', '3739 伴随反代上游免重启热切、本机 tobs Bot 自动发现与 ModelHub 接管'],
+  chat: ['💬 海马体试聊（下级调试页）', '直连模型测试当前角色的记忆注入、采集与蒸馏效果'],
+};
 
-function personaName(id) {
-  const p = personas().find((x) => x.id === id);
-  return p ? (p.name || p.id) : id;
-}
-
-function currentPersonaId() {
-  return activeSession?.personaId || pendingPersonaId || personas()[0]?.id || 'default';
-}
-
-function toast(msg, isErr = false) {
-  const el = $('toast');
-  el.textContent = msg;
-  el.className = 'toast show' + (isErr ? ' err' : '');
-  clearTimeout(el._t);
-  el._t = setTimeout(() => { el.className = 'toast'; }, 3200);
+function toast(msg, err) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => t.classList.remove('show'), 2800);
 }
 
 async function api(url, opts = {}) {
-  const r = await fetch(url, {
-    headers: { 'content-type': 'application/json' },
-    ...opts,
+  const r = await fetch(url, { headers: { 'content-type': 'application/json', ...(opts.headers || {}) }, ...opts });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+function personas() { return Array.isArray(state.personas) && state.personas.length ? state.personas : [{ id: 'default', name: '默认角色', shareFacts: true, distillMode: 'strict' }]; }
+function activeProxySession() { return ($('homePxSess')?.value) || 'proxy-default'; }
+function activeProxyPersona() { return proxyBindings[activeProxySession()] || 'default'; }
+
+// 统一会话显示格式：客户端名（如 dsh/agy/cc/studio/proxy）-工作区名-会话名-会话ID
+function decodeEscapedUnicode(str) {
+  return String(str || '').replace(/~([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+function inferClientTag(meta) {
+  const src = String(meta?.source || '').trim().toLowerCase();
+  const fp = String(meta?.filePath || '').toLowerCase();
+  const sid = String(meta?.id || meta?.sessionId || '').trim();
+  if (src === 'studio' || sid.startsWith('studio-')) return 'studio';
+  if (sid === 'proxy-default') return 'proxy';
+  if (src === 'claude' || src === 'claude-code' || fp.includes('.claude')) return 'cc';
+  if (src === 'antigravity' || src === 'agy' || fp.includes('antigravity')) return 'agy';
+  if (src === 'codex' || fp.includes('.codex')) return 'codex';
+  if (src === 'cursor' || fp.includes('.cursor')) return 'cursor';
+  if (src === 'dsh' || fp.includes('.dsh')) return 'dsh';
+  if (src && src !== 'flags' && src !== '跨端') return src;
+  return 'proxy';
+}
+function findSessionMeta(sid) {
+  const ext = (Array.isArray(state.externalSessions) ? state.externalSessions : []).find((s) => (s.id || s.sessionId) === sid);
+  if (ext) return ext;
+  const stu = (Array.isArray(state.sessions) ? state.sessions : []).find((s) => s.id === sid);
+  if (stu) return { ...stu, sessionId: stu.id, source: 'studio', workspace: 'studio' };
+  if (sid === 'proxy-default') return { sessionId: sid, source: 'proxy', workspace: 'global', title: 'QQ/DSH缺省' };
+  return { sessionId: sid, source: 'proxy', workspace: 'default', title: '未命名' };
+}
+function formatSessionName(metaOrId) {
+  const meta = typeof metaOrId === 'string' ? findSessionMeta(metaOrId) : (metaOrId || {});
+  const sid = String(meta.id || meta.sessionId || 'proxy-default').trim();
+  const client = inferClientTag(meta);
+  const wsRaw = decodeEscapedUnicode(meta.workspace || '').replace(/^[\\/]+|[\\/]+$/g, '');
+  const ws = wsRaw || (client === 'studio' ? 'studio' : (sid === 'proxy-default' ? 'global' : 'default'));
+  const rawTitle = String(meta.title || '').replace(/\s+/g, ' ').trim();
+  const titleClean = !rawTitle || rawTitle === sid ? '未命名' : (rawTitle.length > 26 ? rawTitle.slice(0, 26) + '…' : rawTitle);
+  return `${client}-${ws}-${titleClean}-${sid}`;
+}
+
+function switchPage(page) {
+  document.querySelectorAll('.nav-btn[data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
+  document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === `page-${page}`));
+  const [title, desc] = PAGE_META[page] || PAGE_META.home;
+  $('pageTitle').textContent = title;
+  $('pageDesc').textContent = desc;
+  if (page === 'personas') renderPersonasPage();
+  if (page === 'immune') renderImmuneSleepPage();
+  if (page === 'routing') renderRoutingPage();
+  if (page === 'chat') renderChatPage();
+}
+
+document.querySelectorAll('.nav-btn[data-page]').forEach((b) => {
+  b.onclick = () => switchPage(b.dataset.page);
+});
+
+async function loadAll() {
+  const [st, px, pm, up, im, sl] = await Promise.all([
+    api('/api/state'),
+    api('/api/proxy-personas').catch(() => ({ bindings: {} })),
+    api('/api/proxy/models').catch(() => ({ models: [], bindings: {}, online: false })),
+    api('/api/proxy/upstream').catch(() => null),
+    api('/api/immune').catch(() => null),
+    api('/api/sleep').catch(() => ({ report: null })),
+  ]);
+  state = st || {};
+  proxyBindings = (px && px.bindings) || {};
+  proxyModelBindings = (pm && pm.bindings) || {};
+  upstreamModels = Array.isArray(pm?.models) ? pm.models : [];
+  upstreamModelsOnline = Boolean(pm?.online);
+  upstreamCache = up;
+  immuneCache = im;
+  sleepCache = sl?.report || null;
+
+  // 侧边栏计数 & 默认开关
+  $('navPersonaCnt').textContent = personas().length;
+  $('navZombieCnt').textContent = immuneCache?.summary?.zombieCount ?? 0;
+  const defs = state.defaults || state.flags?.defaults || {};
+  $('defCollect').setAttribute('aria-checked', String(defs.defaultCollect !== false));
+  $('defInject').setAttribute('aria-checked', String(defs.defaultInject !== false));
+
+  renderHome();
+  // 异步刷一次 tobs 扫描计数
+  api('/api/tobs/scan').then((tb) => {
+    tobsCache = tb;
+    $('navTobsCnt').textContent = (tb.bots || []).length;
+    if ($('page-routing').classList.contains('active')) renderRoutingPage();
+  }).catch(() => {});
+}
+
+// ==================== 1. 首页渲染 ====================
+function renderHomeModelPanel() {
+  const sid = activeProxySession();
+  const curModel = proxyModelBindings[sid] || '';
+  $('homeModelBadge').textContent = curModel ? `${curModel}` : '跟随默认路由';
+  $('homeModelSource').textContent = upstreamModelsOnline
+    ? `已同步上游 ${upstreamModels.length} 个模型`
+    : (upstreamModels.length ? `离线兜底 ${upstreamModels.length} 个` : '上游未返回模型列表');
+
+  // 路由组（group/* 与 auto/*）快捷胶囊
+  const groups = upstreamModels.filter((m) => m.isGroup).slice(0, 14);
+  $('homeModelGroups').innerHTML = groups.length
+    ? groups.map((m) => `
+        <button class="m-pill ${m.id === curModel ? 'active' : ''}" data-hot-model="${esc(m.id)}" title="${esc(m.label || m.id)}">
+          ${m.id === curModel ? '● ' : ''}${esc(m.id)}
+        </button>`).join('')
+    : '<span class="muted">当前上游暂无 group/* 路由组，可在下方下拉选择任意模型。</span>';
+
+  $('homeModelGroups').querySelectorAll('[data-hot-model]').forEach((btn) => {
+    btn.onclick = () => setSessionModel(sid, btn.dataset.hotModel);
   });
-  const data = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
-  if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
-  return data;
-}
 
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-}
-
-async function refreshState(selectId) {
-  state = await api('/api/state');
-  await refreshPersonas();
-  renderDefaults();
-  renderProviderSelect();
-  renderPersonaSelect();
-  renderLeftList();
-  if (previewExternal) {
-    const updatedExt = (state.externalSessions || []).find((x) => x.sessionId === previewExternal.sessionId);
-    if (updatedExt) {
-      previewExternal.collect = updatedExt.collect;
-      previewExternal.inject = updatedExt.inject;
-    }
-    renderActiveSwitches();
-    renderRightPane();
-    return;
+  // 下拉过滤框
+  const kw = ($('homeModelFilter')?.value || '').trim().toLowerCase();
+  const list = kw
+    ? upstreamModels.filter((m) => m.id.toLowerCase().includes(kw) || (m.label || '').toLowerCase().includes(kw))
+    : upstreamModels;
+  const opts = [`<option value="__reset__">（跟随默认路由 / 清除会话覆写）</option>`];
+  if (curModel && !list.some((m) => m.id === curModel)) {
+    opts.push(`<option value="${esc(curModel)}">${esc(curModel)} [当前绑定]</option>`);
   }
-  const targetId = selectId || activeSessionId || state.sessions[0]?.id || '';
-  if (targetId && state.sessions.some((s) => s.id === targetId)) {
-    await loadSession(targetId);
-  } else if (!state.sessions.length) {
-    const created = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '新对话', personaId: currentPersonaId() }) });
-    state = await api('/api/state');
-    renderPersonaSelect();
-    renderLeftList();
-    await loadSession(created.session.id);
-  } else {
-    activeSessionId = '';
-    activeSession = null;
-    renderChat();
+  for (const m of list.slice(0, 120)) {
+    const sub = m.label && m.label !== m.id ? ` · ${m.label}` : '';
+    opts.push(`<option value="${esc(m.id)}">${esc(m.id)}${esc(sub)}</option>`);
   }
-  renderRightPane();
+  $('homeModelSelect').innerHTML = opts.join('');
+  $('homeModelSelect').value = curModel || '__reset__';
 }
 
-async function loadSession(sid) {
-  previewExternal = null;
-  activeSessionId = sid;
-  const r = await api('/api/sessions/' + encodeURIComponent(sid));
-  activeSession = r.session;
-  renderLeftList();
-  renderActiveSwitches();
-  if (activeSession.providerId && state.providers.some((p) => p.id === activeSession.providerId)) {
-    $('providerSel').value = activeSession.providerId;
-  }
-  renderPersonaSelect();
-  renderChat();
-}
-
-async function openExternalPreview(sid) {
+async function setSessionModel(sessionId, model) {
   try {
-    const r = await api('/api/external-sessions/' + encodeURIComponent(sid) + '/messages');
-    previewExternal = r.session;
-    renderLeftList();
-    renderActiveSwitches();
-    renderChat();
-    toast(`已读取外部会话（${(previewExternal.messages || []).length} 条干净对话）`);
+    const r = await api('/api/proxy/models', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId, model: model === '__reset__' ? '' : model }),
+    });
+    proxyModelBindings = r.bindings || {};
+    renderHome();
+    toast(r.model ? `会话(${sessionId}) 已热切模型 → ${r.model}` : `已恢复会话(${sessionId}) 默认模型路由`);
   } catch (e) {
     toast(e.message, true);
   }
 }
 
-function renderDefaults() {
-  if (!state) return;
-  const d = state.defaults;
-  $('defCollect').setAttribute('aria-checked', String(d.collect));
-  $('defInject').setAttribute('aria-checked', String(d.inject));
-  $('defHint').textContent = `采:${d.collect ? '开' : '关'} · 注:${d.inject ? '开' : '关'}`;
-}
+function renderHome() {
+  // 会话下拉（合并 proxy-default、已绑角色、已绑模型及跨端会话，统一格式：客户端名-工作区名-会话名-会话ID）
+  const sSel = $('homePxSess');
+  const prev = sSel.value || 'proxy-default';
+  const extSids = (Array.isArray(state.externalSessions) ? state.externalSessions : []).slice(0, 12).map((s) => s.id || s.sessionId).filter(Boolean);
+  const sids = Array.from(new Set(['proxy-default', ...Object.keys(proxyBindings), ...Object.keys(proxyModelBindings), ...extSids]));
+  sSel.style.maxWidth = '460px';
+  sSel.innerHTML = sids.map((s) => `<option value="${esc(s)}">${esc(formatSessionName(s))}</option>`).join('');
+  sSel.value = sids.includes(prev) ? prev : 'proxy-default';
 
-function renderProviderSelect() {
-  const sel = $('providerSel');
-  const prev = sel.value;
-  sel.innerHTML = (state.providers || []).map((p) =>
-    `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.model)})${p.hasKey ? '' : ' · 未填Key'}</option>`
-  ).join('');
-  if (prev && state.providers.some((p) => p.id === prev)) sel.value = prev;
-}
+  const curSid = activeProxySession();
+  const curPid = activeProxyPersona();
+  const curModel = proxyModelBindings[curSid] || '';
+  const curObj = personas().find((p) => p.id === curPid);
+  $('kpiActivePersona').textContent = curObj ? `${curObj.name}` : curPid;
+  $('kpiActiveSession').textContent = `${formatSessionName(curSid)} · 模型：${curModel || '默认路由'}`;
 
-function renderPersonaSelect() {
-  const sel = $('personaSel');
-  if (!sel || !state) return;
-  const list = personas();
-  const prev = sel.value;
-  sel.innerHTML = list.map((p) => {
-    const isDefault = p.id === 'default';
-    return `<option value="${esc(p.id)}">${esc(p.name || p.id)}${isDefault ? ' · 默认' : ''}${p.shareFacts === false ? ' · 独立' : ''}</option>`;
-  }).join('') || '<option value="default">默认角色</option>';
-  const want = currentPersonaId();
-  if (want && list.some((p) => p.id === want)) sel.value = want;
-  else if (prev && list.some((p) => p.id === prev)) sel.value = prev;
-}
-
-function renderActiveSwitches() {
-  const cur = previewExternal || activeSession;
-  const c = cur ? cur.collect !== false : true;
-  const i = cur ? cur.inject !== false : true;
-  $('swCollect').setAttribute('aria-checked', String(c));
-  $('swInject').setAttribute('aria-checked', String(i));
-  $('swCollect').querySelector('span:last-child').textContent = c ? '采集 · 开 (录入)' : '采集 · 关 (不录)';
-  $('swInject').querySelector('span:last-child').textContent = i ? '注入 · 开 (提取)' : '注入 · 关 (裸连)';
-}
-
-function renderLeftList() {
-  $('cntStudio').textContent = state?.sessions?.length ?? 0;
-  $('cntExt').textContent = state?.externalSessions?.length ?? 0;
-  const box = $('leftList');
-  if (leftTab === 'studio') {
-    if (!state.sessions.length) {
-      box.innerHTML = '<div class="sub" style="padding:12px;">还没有对话，点右上角新建。</div>';
-      return;
-    }
-    box.innerHTML = state.sessions.map((s) => `
-      <div class="sess-item ${s.id === activeSessionId ? 'active' : ''}" data-sid="${esc(s.id)}">
-        <div class="sess-top">
-          <div class="sess-title">${esc(s.title)}</div>
-          <button class="btn btn-xs btn-danger" data-del-sid="${esc(s.id)}" title="删除对话">×</button>
-        </div>
-        <div class="sess-badges">
-          <span class="badge ${s.collect ? 'c-on' : 'off'}">采:${s.collect ? '开' : '关'}</span>
-          <span class="badge ${s.inject ? 'i-on' : 'off'}">注:${s.inject ? '开' : '关'}</span>
-          <span>${s.messageCount} 条</span>
-        </div>
-      </div>
-    `).join('');
-    box.querySelectorAll('.sess-item').forEach((el) => {
-      el.onclick = (e) => {
-        if (e.target.dataset.delSid) return;
-        loadSession(el.dataset.sid);
-      };
-    });
-    box.querySelectorAll('[data-del-sid]').forEach((btn) => {
-      btn.onclick = async (e) => {
-        e.stopPropagation();
-        const sid = btn.dataset.delSid;
-        await api('/api/sessions/' + encodeURIComponent(sid), { method: 'DELETE' });
-        if (activeSessionId === sid) activeSessionId = '';
-        toast('已删除会话');
-        await refreshState();
-      };
-    });
-  } else {
-    const ext = state.externalSessions || [];
-    const sc = state.syncConfig || { watchDirs: [], autoSync: true, crossSessionEnabled: true };
-    const ls = state.lastSync;
-    let html = `
-      <div class="card" style="margin-bottom:10px;">
-        <h4>自动读取与后台同步 <button class="btn btn-primary btn-xs" id="btnSyncNow">🔄 立即同步</button></h4>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-          <button class="sw-pill collect btn-xs" id="swAutoSync" aria-checked="${sc.autoSync}"><span class="dot"></span>后台同步:${sc.autoSync ? '开' : '关'}</button>
-          <button class="sw-pill inject btn-xs" id="swCrossSess" aria-checked="${sc.crossSessionEnabled}"><span class="dot"></span>跨会话记忆:${sc.crossSessionEnabled ? '开' : '关'}</button>
-        </div>
-        ${ls ? `<div class="sub" style="margin-bottom:6px;">上次同步：扫描 ${ls.scanned}｜+${ls.appendedTurns} 条原文｜关采集跳过 ${ls.skippedCollectOff}</div>` : ''}
-        <div class="sub" style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;">
-          <span>监控目录（${(sc.watchDirs || []).length} 个）：</span>
-          ${(sc.defaultDirs && sc.defaultDirs.length) ? '<button class="btn btn-xs" id="btnRestoreDshDir" title="恢复包含本机 ~/.dsh/sessions 目录">恢复默认</button>' : ''}
-        </div>
-        <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:6px;">
-          ${(sc.watchDirs || []).map((d) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:11px;background:rgba(2,6,23,.5);padding:3px 6px;border-radius:6px;">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(d)}">${esc(d)}</span>
-              <button class="btn btn-xs btn-danger" data-rm-dir="${esc(d)}">×</button>
-            </div>`).join('') || '<div class="sub">尚未配置目录</div>'}
-        </div>
-        <div style="display:flex;gap:4px;">
-          <input id="newWatchDir" placeholder="添加会话目录（如 ~/.dsh/sessions）" style="flex:1;padding:4px 7px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg);font-size:11px;" />
-          <button class="btn btn-xs" id="btnAddDir">+</button>
-        </div>
-      </div>`;
-    if (!ext.length) {
-      html += '<div class="sub" style="padding:8px;">未发现外部会话文件（可点击上方「恢复默认」加入 ~/.dsh/sessions）。</div>';
-    } else {
-      html += ext.map((r) => `
-        <div class="ext-card ${previewExternal && previewExternal.sessionId === r.sessionId ? 'active' : ''}" data-ext-card="${esc(r.sessionId)}" style="cursor:pointer;${previewExternal && previewExternal.sessionId === r.sessionId ? 'border-color:var(--accent);' : ''}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;">
-            <div class="sess-title" style="font-size:12.5px;" title="${esc(r.title || r.sessionId)}">${esc(r.title || r.sessionId)}</div>
-            <span class="badge">${esc((r.source || 'ext').toUpperCase())}</span>
-          </div>
-          <div class="sub" style="margin-bottom:6px;">${esc(r.workspace || '')}${r.messageCount ? ` · ${r.messageCount} 条` : ''} · ${esc((r.updatedAt || '').slice(5, 16))}</div>
-          <div class="ext-actions">
-            <button class="sw-pill collect btn-xs" data-ext-c="${esc(r.sessionId)}" aria-checked="${r.collect}"><span class="dot"></span>采:${r.collect ? '开' : '关'}</button>
-            <button class="sw-pill inject btn-xs" data-ext-i="${esc(r.sessionId)}" aria-checked="${r.inject}"><span class="dot"></span>注:${r.inject ? '开' : '关'}</button>
-            <button class="btn btn-xs" data-ext-view="${esc(r.sessionId)}">查看</button>
-          </div>
-        </div>
-      `).join('');
-    }
-    box.innerHTML = html;
-
-    const btnRestore = $('btnRestoreDshDir');
-    if (btnRestore) {
-      btnRestore.onclick = async () => {
-        const merged = Array.from(new Set([...(sc.defaultDirs || []), ...(sc.watchDirs || [])]));
-        await api('/api/sync/config', { method: 'POST', body: JSON.stringify({ watchDirs: merged }) });
-        toast('已恢复默认 DSH 会话监控目录');
-        await refreshState(activeSessionId);
-      };
-    }
-
-    const btnSync = $('btnSyncNow');
-    if (btnSync) {
-      btnSync.onclick = async () => {
-        btnSync.disabled = true; btnSync.textContent = '同步中…';
-        try {
-          const r = await api('/api/sync/run', { method: 'POST' });
-          toast(`同步完成：扫描 ${r.summary.scanned} 个，新增 ${r.summary.appendedTurns} 条原文`);
-          await refreshState(activeSessionId);
-        } catch (e) { toast(e.message, true); }
-        finally { btnSync.disabled = false; btnSync.textContent = '🔄 立即同步'; }
-      };
-    }
-    const swAuto = $('swAutoSync');
-    if (swAuto) {
-      swAuto.onclick = async () => {
-        await api('/api/sync/config', { method: 'POST', body: JSON.stringify({ autoSync: !sc.autoSync }) });
-        toast(`后台定时同步已${!sc.autoSync ? '开启' : '关闭'}`);
-        await refreshState(activeSessionId);
-      };
-    }
-    const swCross = $('swCrossSess');
-    if (swCross) {
-      swCross.onclick = async () => {
-        await api('/api/sync/config', { method: 'POST', body: JSON.stringify({ crossSessionEnabled: !sc.crossSessionEnabled }) });
-        toast(`跨会话近期记忆联动已${!sc.crossSessionEnabled ? '开启' : '关闭'}`);
-        await refreshState(activeSessionId);
-      };
-    }
-    const btnAddDir = $('btnAddDir');
-    if (btnAddDir) {
-      btnAddDir.onclick = async () => {
-        const v = ($('newWatchDir').value || '').trim();
-        if (!v) return toast('请输入目录路径', true);
-        await api('/api/sync/config', { method: 'POST', body: JSON.stringify({ watchDirs: [...(sc.watchDirs || []), v] }) });
-        toast('已添加监控目录');
-        await refreshState(activeSessionId);
-      };
-    }
-    box.querySelectorAll('[data-rm-dir]').forEach((b) => {
-      b.onclick = async () => {
-        const target = b.dataset.rmDir;
-        await api('/api/sync/config', { method: 'POST', body: JSON.stringify({ watchDirs: (sc.watchDirs || []).filter((x) => x !== target) }) });
-        toast('已移除监控目录');
-        await refreshState(activeSessionId);
-      };
-    });
-    box.querySelectorAll('[data-ext-c]').forEach((b) => {
-      b.onclick = async () => {
-        const sid = b.dataset.extC;
-        const cur = b.getAttribute('aria-checked') === 'true';
-        await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: sid, collect: !cur }) });
-        if (previewExternal && previewExternal.sessionId === sid) previewExternal.collect = !cur;
-        renderActiveSwitches();
-        await refreshState(activeSessionId);
-      };
-    });
-    box.querySelectorAll('[data-ext-i]').forEach((b) => {
-      b.onclick = async () => {
-        const sid = b.dataset.extI;
-        const cur = b.getAttribute('aria-checked') === 'true';
-        await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: sid, inject: !cur }) });
-        if (previewExternal && previewExternal.sessionId === sid) previewExternal.inject = !cur;
-        renderActiveSwitches();
-        await refreshState(activeSessionId);
-      };
-    });
-    box.querySelectorAll('[data-ext-view]').forEach((b) => {
-      b.onclick = (e) => { e.stopPropagation(); openExternalPreview(b.dataset.extView); };
-    });
-    box.querySelectorAll('[data-ext-card]').forEach((card) => {
-      card.onclick = (e) => {
-        if (e.target.closest('button')) return;
-        openExternalPreview(card.dataset.extCard);
-      };
-    });
+  if (immuneCache?.summary) {
+    const s = immuneCache.summary;
+    $('kpiNodes').textContent = `${s.liveNodes} / ${s.deadNodes}`;
+    $('kpiEvidence').textContent = `原话胶囊 ${s.withEvidence} · 替代谱系 ${s.withSupersedes}`;
+    $('kpiZombies').textContent = s.zombieCount;
+    $('kpiRefRate').textContent = `30天引用率 ${((s.usegateRefRate || 0) * 100).toFixed(1)}%`;
   }
-}
 
-function renderChat() {
-  const feed = $('chatFeed');
-  if (previewExternal) {
-    const msgs = previewExternal.messages || [];
-    const header = `
-      <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-        <div>
-          <div style="font-weight:700;font-size:13px;">📂 外部会话只读预览：${esc(previewExternal.title || previewExternal.sessionId)}</div>
-          <div class="sub">${esc(previewExternal.workspace || '')} · ${esc(previewExternal.sessionId)} · 共 ${msgs.length} 条干净对话</div>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <button class="btn btn-primary btn-xs" id="btnExtractExt">🧠 抽取此会话记忆</button>
-          <button class="btn btn-xs" id="btnBackStudio">返回工作台对话</button>
-        </div>
-      </div>`;
-    feed.innerHTML = header + (msgs.length
-      ? msgs.map((m) => `
-          <div class="msg ${m.role}">
-            <div class="bubble">${esc(m.content)}</div>
-            <div class="msg-meta"><span class="meta-tag">${esc((m.at || '').slice(5, 19).replace('T', ' '))}</span></div>
-          </div>`).join('')
-      : '<div class="sub" style="padding:16px;">这个会话暂无可读对话正文。</div>');
-    $('btnBackStudio').onclick = () => { previewExternal = null; renderLeftList(); renderActiveSwitches(); renderChat(); };
-    $('btnExtractExt').onclick = async () => {
-      const b = $('btnExtractExt');
-      b.disabled = true; b.textContent = '抽取中…';
-      try {
-        const r = await api(`/api/external-sessions/${encodeURIComponent(previewExternal.sessionId)}/extract`, {
-          method: 'POST',
-          body: JSON.stringify({ providerId: $('providerSel').value }),
-        });
-        lastExtract = r;
-        rightTab = 'inspect';
-        document.querySelectorAll('[data-rtab]').forEach((x) => x.classList.toggle('active', x.dataset.rtab === 'inspect'));
-        await refreshState(activeSessionId);
-        toast(`抽取完成：写入 ${(r.written||[]).length} 条，拦截 ${(r.refused||[]).length} 条`);
-      } catch (e) { toast(e.message, true); }
-      finally { b.disabled = false; b.textContent = '🧠 抽取此会话记忆'; }
-    };
-    feed.scrollTop = feed.scrollHeight;
-    return;
-  }
-  if (!activeSession || !activeSession.messages?.length) {
-    feed.innerHTML = `
-      <div class="empty-hero">
-        <h2>独立海马体 · 随时换脑测试</h2>
-        <div>点上方 <b>「采集 · 录入数据」</b> 和 <b>「注入 · 提取数据」</b> 可分别控制本对话是否录库、是否取记忆。<br/>
-        点 <b>「模型设置」</b> 填入任意 DeepSeek / GLM / Gemini / Ollama 接口即可直接对话；<br/>
-        即使还没填 Key，也可以先点下方 <b>「预览本句注入」</b> 实时检验记忆核输出。</div>
-      </div>`;
-    return;
-  }
-  feed.innerHTML = activeSession.messages.map((m) => {
-    const meta = m.meta;
-    let metaHtml = '';
-    if (m.role === 'assistant' && meta) {
-      const injTag = meta.injected
-        ? `<span class="meta-tag inj">已注入 · ${esc(meta.turnMode)}态 · ${meta.injectChars}字 · 命中${(meta.pickedIds||[]).length}条</span>`
-        : `<span class="meta-tag">未注入 (${esc(meta.injectReason || 'off')})</span>`;
-      const colTag = meta.collectedRaw
-        ? `<span class="meta-tag col">已录原文</span>`
-        : `<span class="meta-tag">未采集</span>`;
-      const refTag = (meta.referencedIds && meta.referencedIds.length)
-        ? `<span class="meta-tag inj">归因引用 ${meta.referencedIds.join(',')}</span>` : '';
-      metaHtml = `<div class="msg-meta">${injTag}${colTag}${refTag}<span class="meta-tag">${esc(meta.model || '')} · ${meta.durMs || 0}ms</span></div>`;
-    }
-    return `
-      <div class="msg ${m.role}">
-        <div class="bubble">${esc(m.content)}</div>
-        ${metaHtml}
-      </div>`;
+  const up = upstreamCache?.upstream || upstreamCache?.proxy?.upstream || '未获取到上游';
+  const preset = upstreamCache?.preset || upstreamCache?.proxy?.preset || '';
+  const upLabel = preset ? preset.toUpperCase() : (up.includes('3425') ? 'MAGPIE' : (up.includes('3738') ? 'MODELHUB' : 'CUSTOM'));
+  const mMap = upstreamCache?.modelMap || upstreamCache?.proxy?.modelMap || {};
+  const mapEntries = Object.entries(mMap);
+  $('kpiUpstream').textContent = upLabel;
+  $('kpiUpstreamUrl').textContent = up;
+  $('kpiModelMap').textContent = mapEntries.length ? `(${mapEntries.map(([k, v]) => `${k}→${v}`).join(', ')})` : '';
+  const pxRunning = upstreamCache?.proxy?.ok !== false;
+  $('navProxyStatus').textContent = pxRunning ? `3739 在线 → ${upLabel}` : '3739 反代未运行';
+
+  // 动态渲染后端真实探测到的网关（在线绿点 / 离线灰点，一键切换）
+  const gws = upstreamCache?.gateways || {};
+  const gwHtml = Object.entries(gws).map(([key, info]) => {
+    const active = preset === key || (info?.url && info.url === up);
+    const dotColor = info?.online ? 'var(--emerald)' : '#64748b';
+    return `<button class="btn btn-sm ${active ? 'btn-primary' : ''}" data-gw-switch="${esc(key)}" title="${esc(info?.url || '')} (${info?.online ? '在线' : '离线'})"><span style="width:7px;height:7px;border-radius:50%;background:${dotColor};display:inline-block;"></span>${esc(key)}${info?.online ? '' : ' (离线)'}</button>`;
   }).join('');
-  feed.scrollTop = feed.scrollHeight;
-}
-
-/* ─────────────── 体检与快照（Studio 侧入口） ───────────────
-   这一栏只回答两个问题：库现在健不健康、刚才那条脏记忆能不能退回去。
-   数据一律走本地接口（fetch('/api/health') / fetch('/api/snapshots')），
-   面板里绝不自己重算一遍 —— 一旦自己算，它和 CLI 的说法就会分叉，
-   到时候不知道该信哪个。也正因为如此，这里用裸 fetch 而不是 api()：
-   api() 见 ok:false 就抛异常，而体检报告 ok:false 恰恰是最该完整显示的那份。 */
-let healthCache = null;
-let healthError = '';
-let healthBusy = false;
-let enhancerCache = null;
-
-function levelWord(level) {
-  if (level === 'fail') return '严重';
-  if (level === 'warn') return '注意';
-  return '正常';
-}
-
-function levelColor(level) {
-  if (level === 'fail') return 'var(--danger)';
-  if (level === 'warn') return 'var(--amber)';
-  return 'var(--green)';
-}
-
-function renderHealthPane() {
-  const h = healthCache;
-  if (healthError) {
-    return `<div class="card">
-      <h4>记忆体检 <span class="sub" style="color:var(--danger);">读不到</span></h4>
-      <div class="pre-block">${esc(healthError)}</div>
-      <button class="btn btn-xs" id="hRefresh" style="margin-top:8px;">重新体检</button>
-    </div>`;
-  }
-  if (!h) {
-    return `<div class="card"><h4>记忆体检</h4><div class="sub">正在体检…</div></div>`;
-  }
-
-  const st = h.stats || {};
-  const sum = h.summary || {};
-  const checks = Array.isArray(h.checks) ? h.checks : [];
-  const snaps = Array.isArray(h.snapshots) ? h.snapshots : [];
-  const ug = h.usegate && typeof h.usegate === 'object' ? h.usegate : {};
-  const dg = h.digest && typeof h.digest === 'object' ? h.digest : {};
-
-  const okBanner = h.ok
-    ? `<span style="color:var(--green);">✓ 全部通过</span>`
-    : `<span style="color:var(--danger);">✗ ${sum.fails ?? 0} 项严重</span>`;
-
-  const checkRows = checks.map((c) => `
-    <div style="display:flex;gap:8px;align-items:baseline;padding:5px 0;border-top:1px dashed var(--border);">
-      <span style="flex:0 0 auto;font-size:11px;font-weight:700;color:${levelColor(c.level)};">${esc(levelWord(c.level))}</span>
-      <span style="flex:0 0 auto;font-family:var(--mono);font-size:11px;color:#94a3b8;">${esc(c.name)}</span>
-      <span class="sub" style="flex:1 1 auto;word-break:break-word;">${esc(c.detail || '')}</span>
-    </div>`).join('');
-
-  const never = Array.isArray(ug.neverReferenced) ? ug.neverReferenced.slice(0, 5) : [];
-  const ugLine = ug.error
-    ? `<div class="sub" style="color:var(--amber);">使用闸日志读不出来：${esc(ug.error)}</div>`
-    : `<div class="stat-grid">
-         <div class="stat-box"><div class="stat-v">${ug.injects ?? 0}</div><div class="stat-k">注入次数</div></div>
-         <div class="stat-box"><div class="stat-v">${Math.round((ug.referencedRatio ?? 0) * 100)}%</div><div class="stat-k">注入被引用比例</div></div>
-         <div class="stat-box"><div class="stat-v">${ug.memoriesReferenced ?? 0}/${ug.memoriesInjected ?? 0}</div><div class="stat-k">记忆覆盖 ${Math.round((ug.memoryCoverage ?? 0) * 100)}%</div></div>
-         <div class="stat-box"><div class="stat-v">${never.length}</div><div class="stat-k">零引用僵尸 Top5</div></div>
-       </div>
-       ${never.length ? `<div class="pre-block" style="margin-top:8px;">${esc(never.join('\n'))}</div>` : `<div class="sub" style="margin-top:6px;">没有「注入过却一次没被引用」的条目。</div>`}`;
-
-  const dgCounts = dg.counts && typeof dg.counts === 'object' ? dg.counts : {};
-  const dgLine = Object.keys(dgCounts).length
-    ? Object.entries(dgCounts).map(([k, v]) => `${k} ${v}`).join(' · ')
-    : '没有待整理项';
-
-  const snapRows = snaps.length
-    ? snaps.map((s) => `
-        <div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px dashed var(--border);">
-          <div style="flex:1 1 auto;min-width:0;">
-            <div style="font-family:var(--mono);font-size:11.5px;word-break:break-all;">${esc(s.name)}</div>
-            <div class="sub">${esc(s.at || '')} · ${esc(s.sizeText || '')}${s.nodes != null ? ` · ${s.nodes} 节点` : ''}${s.why && s.why !== 'manual' ? ` · ${esc(s.why)}` : ''}${s.error ? ` · <span style="color:var(--danger);">清单损坏：${esc(s.error)}</span>` : ''}</div>
-          </div>
-          <button class="btn btn-xs" data-snap-restore="${esc(s.name)}">回滚到此版本</button>
-        </div>`).join('')
-    : `<div class="sub">还没有任何快照。</div>`;
-
-  const enh = enhancerCache;
-  const enhRunning = Boolean(enh && (enh.embedding?.ok || enh.rerank?.ok || enh.expand?.ok));
-  const px = enh?.proxy || null;
-  const up = proxyUpstreamCache || null;
-  const curPreset = up?.preset || px?.preset || '';
-  const curUpstream = up?.upstream || px?.upstream || '';
-  const gwMagOnline = Boolean(up?.gateways?.magpie?.online);
-  const gwMhOnline = Boolean(up?.gateways?.modelhub?.online);
-  const upstreamSwitchBar = `
-    <div style="margin:6px 0 10px;padding:7px 9px;border-radius:7px;background:rgba(99,102,241,0.07);border:1px solid rgba(99,102,241,0.22);font-size:11.5px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
-        <span>3739 上游网关：<strong style="color:var(--accent);">${esc(curPreset === 'magpie' ? 'Magpie (3425)' : curPreset === 'modelhub' ? 'ModelHub (3738)' : (curUpstream || '未配置'))}</strong></span>
-        <span class="sub">Magpie ${gwMagOnline ? '<span style="color:var(--green);">●</span>' : '○'} · ModelHub ${gwMhOnline ? '<span style="color:var(--green);">●</span>' : '○'}</span>
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button class="btn btn-xs ${curPreset === 'magpie' ? 'btn-primary' : ''}" id="pxUpMagpie" title="跳过 ModelHub，3739 反代直接转发至本机 Magpie (127.0.0.1:3425/v1)">🐦 切 Magpie</button>
-        <button class="btn btn-xs ${curPreset === 'modelhub' ? 'btn-primary' : ''}" id="pxUpModelHub" title="3739 反代转发至本机 ModelHub (127.0.0.1:3738/v1)">🔀 切 ModelHub</button>
-        <button class="btn btn-xs ${curPreset === 'custom' ? 'btn-primary' : ''}" id="pxUpCustom" title="填写任意 OpenAI 兼容上游 Base URL">🔗 自定义上游</button>
-      </div>
-    </div>`;
-  const proxyLine = px
-    ? (px.degraded
-      ? `<div style="padding:8px;margin-bottom:8px;border-radius:6px;background:rgba(245,158,11,0.14);border:1px solid var(--amber);font-size:12px;color:var(--amber);">⚠️ ${esc(px.fallbackHint || '伴随反代启动失败，已自动降级')}</div>`
-      : px.status === 'running' || px.status === 'reused'
-        ? `<div style="margin-bottom:4px;font-size:12px;">透明反代： <span style="color:var(--green);font-weight:700;">● 运行中</span> <span class="sub">${esc(px.url)} → ${esc(curUpstream || px.upstream)}</span></div>${upstreamSwitchBar}`
-        : `<div class="sub" style="margin-bottom:6px;">透明反代：未启用（${esc(px.status)}）</div>${upstreamSwitchBar}`)
-    : upstreamSwitchBar;
-  const enhDot = (item) => !item?.configured
-    ? `<span class="sub">未配置</span>`
-    : item.ok
-      ? `<span style="color:var(--green);font-weight:700;">● 在线 (${item.ms}ms)</span>`
-      : `<span style="color:var(--amber);">○ 离线（自动降级 BM25）</span>`;
-  const enhCard = `
-    <div class="card">
-      <h4>⚡ 透明反代与本地向量增强 <span class="sub">${enh ? (enhRunning ? 'GPU 加速中' : 'BM25 模式') : '检测中…'}</span></h4>
-      ${enh ? `
-        ${proxyLine}
-        <div style="display:flex;flex-direction:column;gap:4px;font-size:12px;margin-bottom:10px;">
-          <div>Embedding (B 路)：${enhDot(enh.embedding)}</div>
-          <div>Rerank (A2 精排)：${enhDot(enh.rerank)}</div>
-          <div>Expand (A1 扩词/LoRA)：${enhDot(enh.expand)}</div>
-          <div class="sub" style="margin-top:4px;">本地向量缓存：${enh.vectors?.ok ? `${enh.vectors.count} 条 · ${enh.vectors.dim} 维 · ${esc(enh.vectors.model)}` : '尚未生成 vectors.f32'}</div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          ${enh.canControl
-            ? `<button class="btn ${enhRunning ? '' : 'btn-primary'} btn-xs" id="eToggle" style="flex:1;justify-content:center;">${enhRunning ? '⏹ 停止本地向量加速' : '▶ 启动本地向量加速'}</button>`
-            : `<span class="sub">在 memory/enhancer-control.json 配置脚本后可一键启停</span>`}
-          <button class="btn btn-xs" id="eSync" ${enh.embedding?.ok ? '' : 'disabled'}>🔄 同步向量</button>
-        </div>
-      ` : '<div class="sub">正在探活本地接口…</div>'}
-    </div>`;
-
-  return `
-    ${enhCard}
-    <div class="card">
-      <h4>记忆体检 <span class="sub">${esc(String(h.at || '').replace('T', ' ').slice(0, 19))}</span></h4>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-        <div style="font-size:12.5px;">${okBanner} <span class="sub">共 ${sum.total ?? checks.length} 项 · 注意 ${sum.warns ?? 0}</span></div>
-        <button class="btn btn-xs" id="hRefresh">重新体检</button>
-      </div>
-      <div class="stat-grid">
-        <div class="stat-box"><div class="stat-v">${st.alive ?? '-'}</div><div class="stat-k">活节点（总数 ${st.total ?? '-'}）</div></div>
-        <div class="stat-box"><div class="stat-v">${st.dead ?? 0}</div><div class="stat-k">已归档 / 死节点</div></div>
-      </div>
-      <div style="margin-top:8px;">${checkRows}</div>
-    </div>
-
-    <div class="card">
-      <h4>使用闸 · 注入有没有被用上 <span class="sub">从日志读，不改任何东西</span></h4>
-      ${ugLine}
-    </div>
-
-    <div class="card">
-      <h4>整理日报 <span class="sub">${dg.date ? esc(dg.date) : '今日'}</span></h4>
-      <div class="stat-grid">
-        <div class="stat-box"><div class="stat-v">${dg.total ?? 0}</div><div class="stat-k">待处理条目</div></div>
-        <div class="stat-box"><div class="stat-v">${dg.review ?? 0}</div><div class="stat-k">需人看</div></div>
-      </div>
-      <div class="sub" style="margin-top:8px;">${esc(dgLine)}</div>
-    </div>
-
-    <div class="card">
-      <h4>快照 <span class="sub">回滚前会自动再打一份，退得回来</span></h4>
-      <div class="field"><label>备注（可选，只留英文数字，会进快照名）</label><input id="hSnapNote" placeholder="例如 before-cleanup" /></div>
-      <button class="btn btn-primary btn-xs" id="hSnap" style="width:100%;justify-content:center;">📦 一键快照</button>
-      <div id="hSnapList" style="margin-top:10px;">${snapRows}</div>
-    </div>`;
-}
-
-let proxyUpstreamCache = null;
-
-async function loadHealth() {
-  healthBusy = true;
-  healthError = '';
-  try {
-    const [r, re, ru] = await Promise.all([
-      fetch('/api/health'),
-      fetch('/api/enhancer').catch(() => null),
-      fetch('/api/proxy/upstream').catch(() => null),
-    ]);
-    const data = await r.json().catch(() => null);
-    if (!data) throw new Error('HTTP ' + r.status + '（返回体不是 JSON）');
-    healthCache = data;
-    if (data.ok === false && data.error) healthError = String(data.error);
-    if (re && re.ok) enhancerCache = await re.json().catch(() => null);
-    if (ru && ru.ok) proxyUpstreamCache = await ru.json().catch(() => null);
-  } catch (e) {
-    healthError = String(e?.message ?? e);
-  } finally {
-    healthBusy = false;
-  }
-  if (rightTab === 'health') {
-    $('rightPane').innerHTML = renderHealthPane();
-    wireHealthPane();
-  }
-}
-
-function wireHealthPane() {
-  const bRefresh = $('hRefresh');
-  if (bRefresh) bRefresh.onclick = async () => { await loadHealth(); toast('已重新体检'); };
-
-  const switchUpstream = async (payload, label) => {
-    try {
-      const r = await api('/api/proxy/upstream', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      toast(`已切换 3739 上游 → ${label}（${r.upstream}，${r.hotApplied ? '已热生效' : '已持久化'}）`);
-      await loadHealth();
-    } catch (e) {
-      toast('切换上游失败：' + (e?.message || e), true);
-    }
-  };
-  if ($('pxUpMagpie')) $('pxUpMagpie').onclick = () => switchUpstream({ preset: 'magpie' }, 'Magpie (3425)');
-  if ($('pxUpModelHub')) $('pxUpModelHub').onclick = () => switchUpstream({ preset: 'modelhub' }, 'ModelHub (3738)');
-  if ($('pxUpCustom')) $('pxUpCustom').onclick = () => {
-    const cur = proxyUpstreamCache?.upstream || 'https://api.deepseek.com/v1';
-    const next = prompt('请输入自定义 OpenAI 兼容上游 Base URL（如 https://api.deepseek.com/v1）：', cur);
-    if (!next || !next.trim()) return;
-    switchUpstream({ preset: 'custom', upstream: next.trim() }, '自定义上游');
-  };
-
-  const bToggle = $('eToggle');
-  if (bToggle) bToggle.onclick = async () => {
-    bToggle.disabled = true;
-    const prev = bToggle.textContent;
-    bToggle.textContent = '切换中…';
-    try {
-      const r = await fetch('/api/enhancer/toggle', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'toggle' }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || !d.ok) throw new Error(d.error || d.detail || ('HTTP ' + r.status));
-      toast(d.action === 'start' ? '已启动本地向量加速' : '已停止本地向量并释放显存');
-      await loadHealth();
-    } catch (e) {
-      toast('切换失败：' + (e?.message || e), true);
-      bToggle.disabled = false;
-      bToggle.textContent = prev;
-    }
-  };
-
-  const bSync = $('eSync');
-  if (bSync) bSync.onclick = async () => {
-    bSync.disabled = true;
-    bSync.textContent = '同步中…';
-    try {
-      const r = await fetch('/api/enhancer/sync-vectors', { method: 'POST' });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
-      toast(`已同步 ${d.total} 条向量（复用 ${d.reused} / 新增 ${d.computed}）`);
-      await loadHealth();
-    } catch (e) {
-      toast('同步失败：' + (e?.message || e), true);
-      bSync.disabled = false;
-      bSync.textContent = '🔄 同步向量';
-    }
-  };
-
-  const bSnap = $('hSnap');
-  if (bSnap) bSnap.onclick = async () => {
-    const note = ($('hSnapNote')?.value || '').trim();
-    bSnap.disabled = true; bSnap.textContent = '打包中…';
-    try {
-      const r = await fetch('/api/snapshots', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ note }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) throw new Error(data.error || ('HTTP ' + r.status));
-      toast(`快照已建：${data.snapshot?.name ?? ''}`);
-      await loadHealth();
-    } catch (e) {
-      toast('快照失败：' + String(e?.message ?? e), true);
-      bSnap.disabled = false; bSnap.textContent = '📦 一键快照';
-    }
-  };
-
-  document.querySelectorAll('[data-snap-restore]').forEach((b) => {
-    b.onclick = async () => {
-      const name = b.dataset.snapRestore;
-      // 二次确认走 confirm()：回滚是**覆盖写**，把当前记忆库整个换成那一刻的样子。
-      // 回滚前服务端会先自动打一份 before-restore 快照，所以退得回来 —— 但要人亲口点一次。
-      const ok = confirm(
-        `确定回滚到快照 ${name} 吗？\n\n` +
-        `· 当前记忆库会被这个快照的内容整体替换\n` +
-        `· 回滚前会自动再打一份快照（名字带 before-restore），所以还能退回来\n` +
-        `· 期间新写入的记忆会消失`
-      );
-      if (!ok) return;
-      b.disabled = true; b.textContent = '回滚中…';
-      try {
-        const r = await fetch('/api/snapshots/restore', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ name }),
-        });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok || !data.ok) throw new Error(data.error || ('HTTP ' + r.status));
-        toast(`已回滚到 ${data.restored}，写入 ${(data.written || []).length} 个文件`);
-        await loadHealth();
-        await refreshState(activeSessionId);
-      } catch (e) {
-        toast('回滚失败：' + String(e?.message ?? e), true);
-        b.disabled = false; b.textContent = '回滚到此版本';
-      }
-    };
-  });
-}
-
-// ===== 习惯层（P9）=====
-// 每轮必带的硬约束：读 / 加 / 删都走 /api/habits，判定全在后端（src/habits.mjs），
-// 前端只负责把「超限 / 重复」的原因原样显示出来 —— 界面上永远不该出现"悄悄少了一条"。
-let habitsCache = null;
-
-async function loadHabits() {
-  const box = $('habitList');
-  if (!box) return;
-  try {
-    habitsCache = await api('/api/habits?personaId=' + encodeURIComponent(currentPersonaId()));
-    renderHabits();
-  } catch (e) {
-    box.innerHTML = `<span style="color:var(--amber);">习惯层读不出来：${esc(e.message)}</span>`;
-  }
-}
-
-function renderHabits() {
-  const box = $('habitList'), sub = $('habitSub'), warnBox = $('habitWarn');
-  const h = habitsCache;
-  if (!box || !h) return;
-  if (sub) sub.textContent = `${h.count}/${h.maxItems} 条 · ${h.chars}/${h.maxChars} 字 · 每轮必带`;
-  if (warnBox) warnBox.innerHTML = h.warn ? `<div class="habit-warn">${esc(h.warn)}</div>` : '';
-  box.innerHTML = (h.items || []).map((it) => `
-    <div class="habit-row">
-      <span class="habit-scope">${esc(it.scope)}</span>
-      <span class="habit-text">${esc(it.text)}</span>
-      <button class="btn btn-xs btn-danger" data-habit-index="${it.index}" title="删掉这一条">删</button>
-    </div>`).join('') || '<span class="sub">这个角色还没有习惯 —— 没有习惯层就不占一个字、不留噪音。</span>';
-  box.querySelectorAll('[data-habit-index]').forEach((b) => {
-    b.onclick = async () => {
-      try {
-        await api('/api/habits', {
-          method: 'DELETE',
-          body: JSON.stringify({ personaId: currentPersonaId(), index: Number(b.dataset.habitIndex) }),
-        });
-        toast('已删掉一条习惯');
-        await loadHabits();
-      } catch (e) { toast(e.message, true); await loadHabits(); }
-    };
-  });
-}
-
-function renderRightPane() {
-  const pane = $('rightPane');
-  if (rightTab === 'inspect') {
-    let html = '';
-    if (lastExtract) {
-      html += `
-        <div class="card">
-          <h4>最近一次抽取结果 <span class="sub">写入 ${(lastExtract.written||[]).length} / 拦截 ${(lastExtract.refused||[]).length}</span></h4>
-          <div class="pre-block">${esc(
-            (lastExtract.written||[]).map((w) => `✓ ${w.id} [${w.kind}] ${w.text}`).concat(
-              (lastExtract.refused||[]).map((r) => `✗ (${r.reason}) ${r.text}`)
-            ).join('\n') || '本对话暂无新增长期事实'
-          )}</div>
-        </div>`;
-    }
-    if (!lastInspect) {
-      html += `<div class="card"><h4>本轮海马体透视</h4><div class="sub">发一条消息，或点左下角「🔍 预览本句注入」，这里会实时展示本轮注入的每一个分块与字数。</div></div>`;
-    } else {
-      const x = lastInspect;
-      html += `
-        <div class="card">
-          <h4>注入摘要 <span class="sub">${x.injected ? `${esc(x.turnMode)} 态 · ${x.chars} 字` : `未注入 (${esc(x.reason)})`}</span></h4>
-          <div class="stat-grid">
-            <div class="stat-box"><div class="stat-v">${x.chars} 字</div><div class="stat-k">本轮注入体量</div></div>
-            <div class="stat-box"><div class="stat-v">${(x.picked||[]).length} 条</div><div class="stat-k">事实召回 (${esc(x.confidence)})</div></div>
-          </div>
-        </div>`;
-      const blocks = x.blocks || {};
-      const names = [
-        ['pinned', '【永久档】'],
-        ['exemplars', '【说话的样子】'],
-        ['task', '【当前任务】'],
-        ['memory', '【想起】'],
-        ['recentCross', '【刚聊过·跨会话】'],
-        ['narrative', '【那时候】'],
-        ['habits', '【执行习惯 · 出话前逐条照做】'],
-      ];
-      for (const [k, label] of names) {
-        if (blocks[k]) {
-          html += `<div class="card"><h4>${label} <span class="sub">${[...blocks[k]].length} 字</span></h4><div class="pre-block">${esc(blocks[k])}</div></div>`;
-        }
-      }
-      if (!x.injected) {
-        html += `<div class="card"><h4>说明</h4><div class="sub">${x.reason === 'session-inject-off' ? '当前会话的「注入 · 提取数据」开关处于关闭状态，模型将完全裸连、不接收记忆核内容。' : '本轮无匹配块。'}</div></div>`;
-      }
-    }
-    pane.innerHTML = html;
-  } else if (rightTab === 'write') {
-    const canCol = activeSession ? activeSession.collect !== false : true;
-    const pid = currentPersonaId();
-    pane.innerHTML = `
-      <div class="card">
-        <h4>习惯层 <span class="sub" id="habitSub">每轮必带 · 硬上限 20 条 / 600 字</span></h4>
-        <div id="habitWarn"></div>
-        <div id="habitList" class="sub">加载中…</div>
-        <div class="field" style="margin-top:10px;">
-          <label>新习惯（触发条件 → 动作，一行说完）</label>
-          <div class="row-flex">
-            <select class="compact" id="habitScope" style="width:88px;"><option value="all">all</option><option value="chat">chat</option><option value="work">work</option></select>
-            <input id="habitText" placeholder="例如：跟主人日常聊天 → 一行说完，不用句号" />
-            <button class="btn btn-primary btn-xs" id="btnHabitAdd">添加</button>
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <h4>当前角色 <span class="sub">示范锚点与记忆按角色隔离</span></h4>
-        <div class="row-flex">
-          <span class="badge i-on">${esc(personaName(pid))}</span>
-          <span class="sub">${esc(pid)}</span>
-        </div>
-      </div>
-      <div class="card">
-        <h4>手动记住一条 <span class="sub">${canCol ? '当前会话允许采集' : '当前会话采集已关'}</span></h4>
-        <div class="field"><label>事实正文（一条只装一件事）</label><textarea id="remText" rows="3" placeholder="例如：用户偏好早上喝美式咖啡"></textarea></div>
-        <div class="field"><label>类别</label>
-          <select id="remKind"><option value="work">work · 工作</option><option value="life">life · 日常</option><option value="style">style · 风格</option><option value="skill">skill · 技能</option></select>
-        </div>
-        <div class="field"><label>标签（逗号分隔）</label><input id="remTags" placeholder="架构, 独立" /></div>
-        <button class="btn btn-primary btn-xs" id="btnRemember">写入记忆核</button>
-      </div>
-      <div class="card">
-        <h4>新增言行示范锚点（${exemplarsCache.length} 条在位）</h4>
-        <div class="field"><label>场景</label><input id="exScene" placeholder="例如：被催更 / 守底线" /></div>
-        <div class="field"><label>对方原话</label><input id="exUser" placeholder="对方怎么说" /></div>
-        <div class="field"><label>助手回法</label><input id="exReply" placeholder="自然短句怎么回" /></div>
-        <button class="btn btn-xs" id="btnAddEx">追加示范锚点</button>
-        <div class="pre-block" style="margin-top:8px;">${esc(exemplarsCache.map((e) => `${e.id} [${e.scene}] ${e.user} → ${e.reply}`).join('\n') || '暂无')}</div>
-      </div>`;
-    $('btnRemember').onclick = async () => {
-      try {
-        const r = await api('/api/memory/remember', {
-          method: 'POST',
-          body: JSON.stringify({
-            sessionId: activeSessionId,
-            personaId: pid,
-            text: $('remText').value,
-            kind: $('remKind').value,
-            tags: $('remTags').value,
-          }),
-        });
-        $('remText').value = '';
-        toast(`已记住 ${r.id}`);
-        await refreshState(activeSessionId);
-      } catch (e) { toast(e.message, true); }
-    };
-    $('btnAddEx').onclick = async () => {
-      try {
-        const r = await api('/api/exemplars', {
-          method: 'POST',
-          body: JSON.stringify({ personaId: pid, scene: $('exScene').value, user: $('exUser').value, reply: $('exReply').value }),
-        });
-        exemplarsCache = r.items || [];
-        $('exScene').value = ''; $('exUser').value = ''; $('exReply').value = '';
-        toast(`已追加示范 ${r.item.id}`);
-        renderRightPane();
-      } catch (e) { toast(e.message, true); }
-    };
-    $('btnHabitAdd').onclick = async () => {
-      const text = $('habitText').value.trim();
-      if (!text) return toast('先写一条习惯再添加', true);
-      try {
-        await api('/api/habits', {
-          method: 'POST',
-          body: JSON.stringify({ personaId: pid, scope: $('habitScope').value, text }),
-        });
-        $('habitText').value = '';
-        toast('已加入习惯层');
-      } catch (e) {
-        // 重复 / 超限都是 400，原因由后端给，这里只负责说人话并保持列表是最新的
-        toast(e.message, true);
-      }
-      await loadHabits();
-    };
-    loadHabits();
-  } else if (rightTab === 'health') {
-    pane.innerHTML = renderHealthPane();
-    wireHealthPane();
-  } else {
-    const l = state?.ledger;
-    const p = state?.pinned;
-    pane.innerHTML = `
-      <div class="card">
-        <h4>记忆库体检账本</h4>
-        <div class="stat-grid">
-          <div class="stat-box"><div class="stat-v">${l?.library?.live ?? '-'}</div><div class="stat-k">活节点（死 ${l?.library?.dead ?? 0}）</div></div>
-          <div class="stat-box"><div class="stat-v">${l?.inject?.avgChars ?? '-'} 字</div><div class="stat-k">平均注入体量</div></div>
-          <div class="stat-box"><div class="stat-v">${l?.raw?.files ?? 0} 份</div><div class="stat-k">原文层 (${((l?.raw?.bytes||0)/1024).toFixed(1)} KB)</div></div>
-          <div class="stat-box"><div class="stat-v">${l?.usegate?.memoriesReferenced ?? 0}</div><div class="stat-k">归因命中条次</div></div>
-        </div>
-      </div>
-      <div class="card">
-        <h4>脱钩验证 · 永久档与状态文件</h4>
-        <div class="pre-block">${esc(
-          `库根：${state?.root || ''}\n` +
-          `永久档：${p?.found ? `${p.path} (${p.chars} 字)` : '未找到'}\n` +
-          `开关表：${state?.flagsFile || ''}\n` +
-          `近重复疑似：${l?.library?.nearDupSuspects ?? 0} 组`
-        )}</div>
-      </div>`;
-  }
-}
-
-function renderProvModal() {
-  const list = state?.providers || [];
-  $('provList').innerHTML = list.map((p) => `
-    <div class="ext-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <div>
-        <div style="font-weight:600;font-size:13px;">${esc(p.name)} <span class="sub">(${esc(p.model)})</span></div>
-        <div class="sub">${esc(p.baseUrl)} · Key: ${p.hasKey ? esc(p.apiKeyMasked) : '未设置'}</div>
-      </div>
-      <div style="display:flex;gap:6px;">
-        <button class="btn btn-xs" data-pedit="${esc(p.id)}">编辑</button>
-        <button class="btn btn-xs" data-ptest="${esc(p.id)}">测连通</button>
-        <button class="btn btn-xs btn-danger" data-pdel="${esc(p.id)}">删</button>
-      </div>
-    </div>
-  `).join('');
-  $('provList').querySelectorAll('[data-pedit]').forEach((b) => {
+  $('kpiGatewayPills').innerHTML = gwHtml || '<span class="muted">未探测到预设网关</span>';
+  $('kpiGatewayPills').querySelectorAll('[data-gw-switch]').forEach((b) => {
     b.onclick = () => {
-      const p = state.providers.find((x) => x.id === b.dataset.pedit);
-      if (!p) return;
-      $('pfId').value = p.id;
-      $('pfName').value = p.name;
-      $('pfUrl').value = p.baseUrl;
-      $('pfModel').value = p.model;
-      $('pfKey').value = '';
-      $('pfTemp').value = p.temperature ?? 0.7;
-      $('pfSys').value = p.systemPrompt || '';
-      $('provFormTitle').textContent = `编辑模型档案：${p.name}`;
+      const k = b.dataset.gwSwitch;
+      setUpstream({ preset: k, upstream: gws[k]?.url });
     };
   });
-  $('provList').querySelectorAll('[data-ptest]').forEach((b) => {
-    b.onclick = async () => {
-      b.disabled = true; b.textContent = '测试中…';
+
+  // 角色大卡片网格（一点即热切！）
+  $('homePersonaCards').innerHTML = personas().map((p) => {
+    const on = p.id === curPid;
+    return `
+      <button class="p-card ${on ? 'active' : ''}" data-hot-pid="${esc(p.id)}">
+        <div class="p-card-top">
+          <div class="p-card-name">${esc(p.name || p.id)}</div>
+          ${on ? '<span class="tag live">● 生效中</span>' : ''}
+        </div>
+        <div class="p-card-id">${esc(p.id)}</div>
+        <div class="p-card-tags">
+          <span class="tag ${p.shareFacts === false ? 'iso' : ''}">${p.shareFacts === false ? '独立隔离' : '共享事实'}</span>
+          <span class="tag mode">${esc(p.distillMode || 'strict')}</span>
+          <span class="tag">永久档 ${p.pinnedChars ?? 0} 字</span>
+        </div>
+      </button>`;
+  }).join('');
+
+  $('homePersonaCards').querySelectorAll('[data-hot-pid]').forEach((card) => {
+    card.onclick = async () => {
+      const pid = card.dataset.hotPid;
+      const sid = activeProxySession();
       try {
-        const r = await api(`/api/providers/${encodeURIComponent(b.dataset.ptest)}/test`, { method: 'POST' });
-        toast(`连通成功 (${r.durMs}ms)：${r.reply}`);
+        const r = await api('/api/proxy-personas', { method: 'POST', body: JSON.stringify({ sessionId: sid, personaId: pid }) });
+        proxyBindings = r.bindings || {};
+        renderHome();
+        toast(`3739 反代(${sid}) 已实时切换为「${pid}」，下轮立即生效`);
       } catch (e) { toast(e.message, true); }
-      finally { b.disabled = false; b.textContent = '测连通'; }
     };
   });
-  $('provList').querySelectorAll('[data-pdel]').forEach((b) => {
+
+  // 渲染会话级模型面板
+  renderHomeModelPanel();
+
+  // 跨端会话采集/注入/模型总控（统一格式：客户端名-工作区名-会话名-会话ID）
+  const extList = Array.isArray(state.externalSessions) ? state.externalSessions : [];
+  const stuList = Array.isArray(state.sessions) ? state.sessions : [];
+  const allRows = [
+    ...extList.slice(0, 10).map((s) => ({
+      id: s.id || s.sessionId,
+      displayName: formatSessionName(s),
+      collect: s.collect !== false,
+      inject: s.inject !== false,
+    })),
+    ...stuList.slice(0, 4).map((s) => ({
+      id: s.id,
+      displayName: formatSessionName({ ...s, sessionId: s.id, source: 'studio', workspace: 'studio' }),
+      collect: s.collect !== false,
+      inject: s.inject !== false,
+    })),
+  ];
+  const quickModelOpts = upstreamModels.slice(0, 40);
+  $('homeSessionSwitches').innerHTML = allRows.length
+    ? allRows.map((s) => {
+        const boundM = proxyModelBindings[s.id] || '';
+        const mOpts = [
+          `<option value="__reset__">模型：默认</option>`,
+          ...(boundM && !quickModelOpts.some((m) => m.id === boundM) ? [`<option value="${esc(boundM)}" selected>${esc(boundM)}</option>`] : []),
+          ...quickModelOpts.map((m) => `<option value="${esc(m.id)}" ${m.id === boundM ? 'selected' : ''}>${esc(m.id)}</option>`),
+        ].join('');
+        return `
+        <div class="row-item">
+          <div class="row-main">
+            <div class="row-title mono" style="font-size:12.5px;">${esc(s.displayName)}</div>
+          </div>
+          <div class="row-ops">
+            <select class="sess-model-sel" data-sess-model="${esc(s.id)}" title="为该会话单独指定 3739 模型">${mOpts}</select>
+            <button class="sw collect btn-sm" data-sw-c="${esc(s.id)}" aria-checked="${s.collect}"><span class="dot"></span>采集</button>
+            <button class="sw inject btn-sm" data-sw-i="${esc(s.id)}" aria-checked="${s.inject}"><span class="dot"></span>注入</button>
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="muted">暂无活跃会话，点右上角「同步跨端会话」扫描 DSH/外部记录。</div>';
+
+  $('homeSessionSwitches').querySelectorAll('[data-sess-model]').forEach((sel) => {
+    sel.onchange = () => setSessionModel(sel.dataset.sessModel, sel.value);
+  });
+
+  $('homeSessionSwitches').querySelectorAll('[data-sw-c]').forEach((b) => {
     b.onclick = async () => {
-      await api(`/api/providers/${encodeURIComponent(b.dataset.pdel)}`, { method: 'DELETE' });
-      toast('已删除模型档案');
-      await refreshState(activeSessionId);
-      renderProvModal();
+      const cur = b.getAttribute('aria-checked') === 'true';
+      await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: b.dataset.swC, collect: !cur }) });
+      await loadAll();
+      toast(`已${!cur ? '开启' : '关闭'}采集`);
+    };
+  });
+  $('homeSessionSwitches').querySelectorAll('[data-sw-i]').forEach((b) => {
+    b.onclick = async () => {
+      const cur = b.getAttribute('aria-checked') === 'true';
+      await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: b.dataset.swI, inject: !cur }) });
+      await loadAll();
+      toast(`已${!cur ? '开启' : '关闭'}注入`);
+    };
+  });
+
+  // 当前激活角色的习惯层
+  loadHomeHabits(curPid);
+}
+
+async function loadHomeHabits(pid) {
+  $('homeHabitOwner').textContent = `（${pid}）`;
+  try {
+    const r = await api('/api/habits?personaId=' + encodeURIComponent(pid));
+    const items = r.items || [];
+    $('homeHabitList').innerHTML = items.length
+      ? items.map((h) => `
+          <div class="row-item" style="padding:8px 10px;">
+            <div class="row-main"><div style="font-size:12.5px;">${esc(h.text)}</div></div>
+            <button class="btn btn-danger btn-sm" data-del-habit="${esc(h.id)}">删</button>
+          </div>`).join('')
+      : '<div class="muted">该角色尚未设置习惯（0 字零噪音，随时可在上方添加）。</div>';
+    $('homeHabitList').querySelectorAll('[data-del-habit]').forEach((b) => {
+      b.onclick = async () => {
+        await api('/api/habits', { method: 'DELETE', body: JSON.stringify({ id: b.dataset.delHabit, personaId: pid }) });
+        loadHomeHabits(pid);
+        toast('已删除习惯');
+      };
+    });
+  } catch {
+    $('homeHabitList').innerHTML = '<div class="muted">习惯加载失败</div>';
+  }
+}
+
+$('homePxSess').onchange = () => renderHome();
+$('homeModelFilter').oninput = () => renderHomeModelPanel();
+$('btnHomeModelApply').onclick = () => setSessionModel(activeProxySession(), $('homeModelSelect').value);
+$('btnHomeModelReset').onclick = () => setSessionModel(activeProxySession(), '__reset__');
+$('btnRefreshModels').onclick = async () => {
+  try {
+    const pm = await api('/api/proxy/models');
+    proxyModelBindings = pm.bindings || {};
+    upstreamModels = Array.isArray(pm.models) ? pm.models : [];
+    upstreamModelsOnline = Boolean(pm.online);
+    renderHome();
+    toast(upstreamModelsOnline ? `已同步上游 ${upstreamModels.length} 个模型` : '上游暂未响应，已保留兜底列表');
+  } catch (e) { toast(e.message, true); }
+};
+$('btnHomePxReset').onclick = async () => {
+  const sid = activeProxySession();
+  const r = await api('/api/proxy-personas', { method: 'POST', body: JSON.stringify({ sessionId: sid, personaId: '' }) });
+  proxyBindings = r.bindings || {};
+  renderHome();
+  toast(`已恢复 ${sid} 默认角色`);
+};
+$('btnGoCardImport').onclick = () => {
+  switchPage('personas');
+  toggleDropZone(true);
+};
+$('btnHomeHabitAdd').onclick = async () => {
+  const text = $('homeHabitInput').value.trim();
+  if (!text) return;
+  const pid = activeProxyPersona();
+  await api('/api/habits', { method: 'POST', body: JSON.stringify({ text, personaId: pid }) });
+  $('homeHabitInput').value = '';
+  loadHomeHabits(pid);
+  toast(`已添加习惯到 ${pid}`);
+};
+$('btnRunSyncNow').onclick = async () => {
+  const r = await api('/api/sync/run', { method: 'POST' });
+  await loadAll();
+  toast(`同步完成：新增 ${r.added ?? 0} 条`);
+};
+$('defCollect').onclick = async () => {
+  const next = $('defCollect').getAttribute('aria-checked') !== 'true';
+  await api('/api/defaults', { method: 'POST', body: JSON.stringify({ defaultCollect: next }) });
+  await loadAll();
+};
+$('defInject').onclick = async () => {
+  const next = $('defInject').getAttribute('aria-checked') !== 'true';
+  await api('/api/defaults', { method: 'POST', body: JSON.stringify({ defaultInject: next }) });
+  await loadAll();
+};
+
+// ==================== 2. 角色与拆卡页 ====================
+function renderPersonasPage() {
+  const presets = state.voicePresets || [
+    { id: 'chat-short', label: '即时打字流' },
+    { id: 'deep-chat', label: '松弛深聊流' },
+    { id: 'direct-partner', label: '直球搭子流' },
+    { id: 'immersive', label: '沉浸叙事流' },
+  ];
+  $('pePreset').innerHTML = presets.map((v) => `<option value="${esc(v.id)}">${esc(v.label || v.id)}</option>`).join('');
+  if (!editPid || !personas().some((x) => x.id === editPid)) editPid = activeProxyPersona();
+  fillPersonaForm(personas().find((x) => x.id === editPid) || personas()[0]);
+}
+
+function renderPersonaSideList() {
+  $('personaSideList').innerHTML = personas().map((p) => `
+    <div class="row-item" data-pick-pid="${esc(p.id)}" style="cursor:pointer;${p.id === editPid ? 'border-color:var(--cyan);background:var(--cyan-soft);' : ''}">
+      <div class="row-main">
+        <div class="row-title">${esc(p.name || p.id)}</div>
+        <div class="row-sub mono">${esc(p.id)} · ${esc(p.distillMode || 'strict')}</div>
+      </div>
+    </div>`).join('');
+  $('personaSideList').querySelectorAll('[data-pick-pid]').forEach((el) => {
+    el.onclick = () => {
+      const p = personas().find((x) => x.id === el.dataset.pickPid);
+      if (p) fillPersonaForm(p);
     };
   });
 }
 
-// ===== 角色设置弹窗 =====
-async function refreshPersonas(force) {
-  // /api/state 已带 personas 时直接用；否则退回 /api/personas（后端可能尚未落地）
-  if (!force && Array.isArray(state?.personas) && state.personas.length) return;
-  let got = false;
-  try {
-    const r = await api('/api/personas');
-    if (Array.isArray(r.personas) && r.personas.length) { state.personas = r.personas; got = true; }
-    if (Array.isArray(r.voicePresets) && r.voicePresets.length) state.voicePresets = r.voicePresets;
-  } catch {}
-  if (!got && (!Array.isArray(state?.personas) || !state.personas.length)) {
-    state.personas = [{ id: 'default', name: '默认角色', shareFacts: true, voicePreset: voicePresets()[0]?.id || '' }];
-  }
-}
-
-function blankPersona() {
-  return {
-    id: '', name: '', userTitle: '', assistantTitle: '', shareFacts: true, distillMode: 'strict',
-    voicePreset: voicePresets()[0]?.id || '', rhythmHint: '', antiAiRules: [], pinnedText: '# 永久档\n- ',
-  };
-}
-
-let proxyBindings = {};
-async function refreshProxyPersonas() {
-  try {
-    const r = await api('/api/proxy-personas');
-    proxyBindings = (r && typeof r.bindings === 'object' && r.bindings) ? r.bindings : {};
-  } catch {
-    proxyBindings = {};
-  }
-  renderProxySwitcher();
-}
-
-function renderProxySwitcher() {
-  const sSel = $('pxSessSel');
-  const pSel = $('pxPersonaSel');
-  const st = $('pxStatus');
-  if (!sSel || !pSel) return;
-  const prevSid = sSel.value || 'proxy-default';
-  const sids = Array.from(new Set(['proxy-default', ...Object.keys(proxyBindings)]));
-  sSel.innerHTML = sids.map((sid) => `<option value="${esc(sid)}">${esc(sid)}${sid === 'proxy-default' ? '（QQ/DSH 缺省）' : ''}</option>`).join('');
-  sSel.value = sids.includes(prevSid) ? prevSid : 'proxy-default';
-  const curSid = sSel.value;
-  const curPid = proxyBindings[curSid] || 'default';
-  pSel.innerHTML = personas().map((p) => `<option value="${esc(p.id)}">${esc(p.id)}（${esc(p.name || p.id)}）</option>`).join('');
-  pSel.value = personas().some((p) => p.id === curPid) ? curPid : 'default';
-  if (st) st.textContent = proxyBindings[curSid] ? `当前生效：${proxyBindings[curSid]}` : '当前生效：default（缺省）';
-}
-
-function editPersona(p) {
-  personaDraftId = p.id || '';
-  presetPickerId = p.voicePreset || voicePresets()[0]?.id || '';
+function fillPersonaForm(p) {
+  editPid = p.id || '';
   $('peIdInput').value = p.id || '';
-  $('peIdInput').disabled = !!p.id; // 已有角色不允许改 id
+  $('peIdInput').disabled = !!p.id;
   $('peName').value = p.name || '';
   $('peUserTitle').value = p.userTitle || '';
   $('peAssistantTitle').value = p.assistantTitle || '';
-  const share = p.shareFacts !== false;
-  $('peShareFacts').setAttribute('aria-checked', String(share));
-  $('peShareLabel').textContent = share ? '共享客观事实' : '完全独立隔离';
-  if ($('peDistillMode')) $('peDistillMode').value = p.distillMode || 'strict';
+  const sh = p.shareFacts !== false;
+  $('peShareFacts').setAttribute('aria-checked', String(sh));
+  $('peShareLabel').textContent = sh ? '共享客观事实' : '完全独立隔离';
+  $('peDistillMode').value = p.distillMode || 'strict';
+  $('pePreset').value = p.voicePreset || 'chat-short';
   $('peRhythm').value = p.rhythmHint || '';
-  $('peAntiAi').value = Array.isArray(p.antiAiRules) ? p.antiAiRules.join('\n') : (p.antiAiRules || '');
+  $('peAntiAi').value = Array.isArray(p.antiAiRules) ? p.antiAiRules.join('\n') : '';
   $('pePinned').value = p.pinnedText || '';
   $('btnDelPersona').disabled = p.id === 'default';
-  $('btnDelPersona').style.opacity = p.id === 'default' ? '.45' : '1';
-  $('peHint').textContent = p.id === 'default' ? '默认角色不可删除' : '';
-  renderPersonaList();
-  renderPresets();
+  $('peHint').textContent = p.id ? `编辑角色 ${p.id}` : '新建角色模式';
+  renderPersonaSideList();
 }
 
-function renderPersonaList() {
-  const box = $('personaList');
-  const list = personas();
-  box.innerHTML = list.map((p) => `
-    <div class="persona-item ${p.id === personaDraftId ? 'active' : ''}" data-pid="${esc(p.id)}">
-      <div class="p-name">${esc(p.name || p.id)}</div>
-      <div class="p-id">${esc(p.id)}${p.shareFacts === false ? ' · <span class="p-tag">独立隔离</span>' : ''}</div>
-    </div>`).join('');
-  box.querySelectorAll('[data-pid]').forEach((el) => {
-    el.onclick = () => {
-      const p = personas().find((x) => x.id === el.dataset.pid);
-      if (p) editPersona(p);
-    };
-  });
-}
-
-function renderPresets() {
-  const box = $('pePresets');
-  box.innerHTML = voicePresets().map((v) => `
-    <div class="preset-card ${v.id === presetPickerId ? 'on' : ''}" data-vpid="${esc(v.id)}">
-      <div class="p-label">${esc(v.label || v.id)}</div>
-      <div class="p-desc">${esc(v.desc || '')}</div>
-    </div>`).join('');
-  box.querySelectorAll('[data-vpid]').forEach((el) => {
-    el.onclick = () => {
-      presetPickerId = el.dataset.vpid;
-      const v = voicePresets().find((x) => x.id === presetPickerId);
-      // 选中预设自动填节奏，但仍可手改
-      if (v && v.rhythmHint) $('peRhythm').value = v.rhythmHint;
-      const anti = v && (v.antiAiRules || v.antiAi);
-      if (anti) $('peAntiAi').value = Array.isArray(anti) ? anti.join('\n') : String(anti);
-      renderPresets();
-    };
-  });
-}
-
-async function openPersonaModal() {
-  await refreshPersonas();
-  personaCache = null;
-  $('personaModal').classList.add('open');
-  const first = personas().find((p) => p.id === currentPersonaId()) || personas()[0] || blankPersona();
-  editPersona(first);
-  await refreshProxyPersonas();
-}
-
-$('pxSessSel').onchange = () => renderProxySwitcher();
-$('btnPxApply').onclick = async () => {
-  try {
-    const sid = $('pxSessSel').value || 'proxy-default';
-    const pid = $('pxPersonaSel').value || 'default';
-    const r = await api('/api/proxy-personas', { method: 'POST', body: JSON.stringify({ sessionId: sid, personaId: pid }) });
-    proxyBindings = r.bindings || {};
-    renderProxySwitcher();
-    toast(`反代会话 ${sid} 已实时切换为「${pid}」，下轮立即生效`);
-  } catch (e) { toast(e.message, true); }
-};
-$('btnPxReset').onclick = async () => {
-  try {
-    const sid = $('pxSessSel').value || 'proxy-default';
-    const r = await api('/api/proxy-personas', { method: 'POST', body: JSON.stringify({ sessionId: sid, personaId: '' }) });
-    proxyBindings = r.bindings || {};
-    renderProxySwitcher();
-    toast(`反代会话 ${sid} 已恢复缺省角色 default`);
-  } catch (e) { toast(e.message, true); }
-};
-
-$('btnPersonas').onclick = () => { openPersonaModal(); };
-$('btnClosePersona').onclick = () => $('personaModal').classList.remove('open');
-
-$('btnNewPersona').onclick = () => {
-  editPersona(blankPersona());
-  $('peHint').textContent = '新建角色：填一个英文 ID 与名称即可保存，或点左侧「拖入/粘贴一键拆卡」自动拆分';
-};
-
-function toggleCardImport(forceShow) {
-  const box = $('cardImportBox');
-  if (!box) return;
-  const show = typeof forceShow === 'boolean' ? forceShow : box.style.display === 'none';
-  box.style.display = show ? 'block' : 'none';
+function toggleDropZone(force) {
+  const z = $('cardDropZone');
+  const show = typeof force === 'boolean' ? force : z.style.display === 'none';
+  z.style.display = show ? 'block' : 'none';
   if (show) {
-    // 拆卡新建永远切到空白新角色态，解锁 ID 输入框，严防误覆写当前选中的已有角色
-    editPersona(blankPersona());
-    $('peShareFacts').setAttribute('aria-checked', 'false');
-    $('peShareLabel').textContent = '完全独立隔离';
-    $('peHint').textContent = '拆卡新建：请填写新角色英文 ID（或拖入文件自动生成），默认完全独立隔离';
-    $('cardSplitInfo').textContent = '';
+    fillPersonaForm({ id: '', name: '', userTitle: '', assistantTitle: '', shareFacts: false, distillMode: 'strict', voicePreset: 'chat-short', rhythmHint: '', antiAiRules: [], pinnedText: '' });
+    $('cardSplitMsg').textContent = '';
   }
 }
 
-$('btnToggleCardImport').onclick = () => toggleCardImport();
-$('btnCloseCardImport').onclick = () => toggleCardImport(false);
-$('btnPickCardFile').onclick = () => $('cardFileInput').click();
-
-function loadCardFile(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    $('cardRawText').value = String(reader.result || '');
-    const baseName = String(file.name || '').replace(/\.[^.]+$/, '').trim();
-    if (baseName && !$('peName').value.trim()) $('peName').value = baseName;
-    if (!$('peIdInput').value.trim() && !personaDraftId) {
-      const asciiSlug = baseName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28);
-      $('peIdInput').value = asciiSlug || ('card-' + Date.now().toString(36).slice(-5));
-    }
-    $('cardSplitInfo').textContent = `已载入 ${file.name}（${$('cardRawText').value.length} 字）`;
-  };
-  reader.readAsText(file, 'utf-8');
-}
-
-$('cardFileInput').onchange = (e) => {
-  const f = e.target.files && e.target.files[0];
-  if (f) loadCardFile(f);
-  e.target.value = '';
+$('btnNewPersona').onclick = () => {
+  $('cardDropZone').style.display = 'none';
+  fillPersonaForm({ id: '', name: '', userTitle: '', assistantTitle: '', shareFacts: true, distillMode: 'strict', voicePreset: 'chat-short', rhythmHint: '', antiAiRules: [], pinnedText: '# 永久档\n- ' });
 };
-
-const cardBoxEl = $('cardImportBox');
-if (cardBoxEl) {
-  cardBoxEl.ondragover = (e) => { e.preventDefault(); cardBoxEl.style.background = 'rgba(16,185,129,.18)'; };
-  cardBoxEl.ondragleave = () => { cardBoxEl.style.background = 'rgba(16,185,129,.08)'; };
-  cardBoxEl.ondrop = (e) => {
-    e.preventDefault();
-    cardBoxEl.style.background = 'rgba(16,185,129,.08)';
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) loadCardFile(f);
-  };
-}
-
-async function runCardImport(dryRun) {
-  try {
-    const cardText = ($('cardRawText').value || '').trim();
-    if (!cardText) return toast('请先粘贴设定文本或拖入源文件', true);
-    let rawId = ($('peIdInput').value || '').trim();
-    if (!rawId) {
-      rawId = 'card-' + Date.now().toString(36).slice(-5);
-      $('peIdInput').value = rawId;
-    }
-    const personaId = rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-    if (!personaId || personaId === 'default') return toast('请填写非 default 的英文角色 ID', true);
-    if (!dryRun && personas().some((x) => x.id === personaId)) {
-      if (!confirm(`角色「${personaId}」已存在，确认用本次拆卡内容覆盖它？点取消可改填新的角色 ID。`)) return;
-    }
-    const payload = {
-      personaId,
-      name: $('peName').value.trim(),
-      cardText,
-      shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true',
-      voicePreset: presetPickerId || 'chat-short',
-      distillMode: $('peDistillMode') ? $('peDistillMode').value : 'strict',
-      userTitle: $('peUserTitle').value.trim(),
-      assistantTitle: $('peAssistantTitle').value.trim(),
-      dryRun,
-    };
-    const r = await api('/api/import-card', { method: 'POST', body: JSON.stringify(payload) });
-    if (dryRun) {
-      $('cardSplitInfo').textContent = `预览：原文 ${r.sourceChars} 字 → 永久档 ${r.pinnedChars} 字 + 记忆 ${r.nodeCount} 条 + 示范 ${r.exemplarCount} 条`;
-      if (r.name && !$('peName').value.trim()) $('peName').value = r.name;
-      toast(`预览完成：将拆出 ${r.pinnedChars} 字永久档 + ${r.nodeCount} 条记忆 + ${r.exemplarCount} 条示范`);
-      return;
-    }
-    await refreshState(activeSessionId);
-    await refreshPersonas(true);
-    renderPersonaSelect();
-    await refreshProxyPersonas();
-    const created = personas().find((x) => x.id === r.personaId);
-    if (created) editPersona(created);
-    $('cardSplitInfo').textContent = `已导入 ${r.personaId}：永久档 ${r.pinnedChars} 字 + 记忆 ${r.nodesWritten} 条 + 示范 ${r.exemplarsWritten} 条`;
-    toast(`拆卡建角成功「${r.name}」（记忆 ${r.nodesWritten} 条 / 示范 ${r.exemplarsWritten} 条）`);
-  } catch (e) { toast(e.message, true); }
-}
-
-$('btnPreviewCardSplit').onclick = () => runCardImport(true);
-$('btnRunCardSplit').onclick = () => runCardImport(false);
-
+$('btnToggleDrop').onclick = () => toggleDropZone();
+$('btnCloseDrop').onclick = () => toggleDropZone(false);
 $('peShareFacts').onclick = () => {
-  const cur = $('peShareFacts').getAttribute('aria-checked') === 'true';
-  const next = !cur;
+  const next = $('peShareFacts').getAttribute('aria-checked') !== 'true';
   $('peShareFacts').setAttribute('aria-checked', String(next));
   $('peShareLabel').textContent = next ? '共享客观事实' : '完全独立隔离';
 };
 
+function readDropFile(f) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    $('cardRawText').value = String(rd.result || '');
+    const base = String(f.name || '').replace(/\.[^.]+$/, '').trim();
+    if (base && !$('peName').value.trim()) $('peName').value = base;
+    if (!$('peIdInput').value.trim()) {
+      const slug = base.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28);
+      $('peIdInput').value = slug || ('card-' + Date.now().toString(36).slice(-5));
+    }
+    $('cardSplitMsg').textContent = `已载入 ${f.name}（${$('cardRawText').value.length} 字）`;
+  };
+  rd.readAsText(f, 'utf-8');
+}
+$('btnPickCardFile').onclick = () => $('cardFileInput').click();
+$('cardFileInput').onchange = (e) => { if (e.target.files?.[0]) readDropFile(e.target.files[0]); e.target.value = ''; };
+$('cardDropZone').ondragover = (e) => { e.preventDefault(); $('cardDropZone').classList.add('drag'); };
+$('cardDropZone').ondragleave = () => $('cardDropZone').classList.remove('drag');
+$('cardDropZone').ondrop = (e) => { e.preventDefault(); $('cardDropZone').classList.remove('drag'); if (e.dataTransfer?.files?.[0]) readDropFile(e.dataTransfer.files[0]); };
+
+async function runCardSplit(dryRun) {
+  try {
+    const cardText = $('cardRawText').value.trim();
+    if (!cardText) return toast('请先粘贴文本或拖入文件', true);
+    let rawId = $('peIdInput').value.trim();
+    if (!rawId) { rawId = 'card-' + Date.now().toString(36).slice(-5); $('peIdInput').value = rawId; }
+    const personaId = rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!personaId || personaId === 'default') return toast('请填写非 default 英文 ID', true);
+    if (!dryRun && personas().some((x) => x.id === personaId)) {
+      if (!confirm(`角色「${personaId}」已存在，确认覆盖？`)) return;
+    }
+    const r = await api('/api/import-card', {
+      method: 'POST',
+      body: JSON.stringify({
+        personaId,
+        name: $('peName').value.trim(),
+        cardText,
+        shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true',
+        distillMode: $('peDistillMode').value,
+        voicePreset: $('pePreset').value,
+        userTitle: $('peUserTitle').value.trim(),
+        assistantTitle: $('peAssistantTitle').value.trim(),
+        dryRun,
+      }),
+    });
+    if (dryRun) {
+      $('cardSplitMsg').textContent = `预览：${r.sourceChars}字 → 永久档 ${r.pinnedChars}字 + 记忆 ${r.nodeCount}条 + 示范 ${r.exemplarCount}条`;
+      return toast('拆卡预览完成');
+    }
+    await loadAll();
+    editPid = r.personaId;
+    renderPersonasPage();
+    toast(`拆卡建角成功「${r.name}」（记忆 ${r.nodesWritten} 条）`);
+  } catch (e) { toast(e.message, true); }
+}
+$('btnPreviewCard').onclick = () => runCardSplit(true);
+$('btnCommitCard').onclick = () => runCardSplit(false);
+
 $('btnSavePersona').onclick = async () => {
   try {
-    const rawId = personaDraftId || ($('peIdInput').value || '').trim();
-    const id = rawId.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-    if (!id) return toast('请填写角色 ID（英文/数字）', true);
-    if (!$('peName').value.trim()) return toast('请填写角色名称', true);
-    const body = {
-      id,
-      name: $('peName').value.trim(),
-      userTitle: $('peUserTitle').value.trim(),
-      assistantTitle: $('peAssistantTitle').value.trim(),
-      shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true',
-      distillMode: $('peDistillMode') ? $('peDistillMode').value : 'strict',
-      voicePreset: presetPickerId,
-      rhythmHint: $('peRhythm').value,
-      antiAiRules: $('peAntiAi').value.split('\n').map((s) => s.trim()).filter(Boolean),
-      pinnedText: $('pePinned').value,
-    };
-    const r = await api('/api/personas', { method: 'POST', body: JSON.stringify(body) });
-    const saved = r.persona || body;
-    await refreshState(activeSessionId);
-    await refreshPersonas(true);
-    renderPersonaSelect();
-    editPersona(saved);
-    toast(`角色「${saved.name || id}」已保存`);
+    const id = (editPid || $('peIdInput').value.trim()).toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+    if (!id || !$('peName').value.trim()) return toast('请填写角色 ID 与名称', true);
+    await api('/api/personas', {
+      method: 'POST',
+      body: JSON.stringify({
+        id,
+        name: $('peName').value.trim(),
+        userTitle: $('peUserTitle').value.trim(),
+        assistantTitle: $('peAssistantTitle').value.trim(),
+        shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true',
+        distillMode: $('peDistillMode').value,
+        voicePreset: $('pePreset').value,
+        rhythmHint: $('peRhythm').value,
+        antiAiRules: $('peAntiAi').value.split('\n').map((s) => s.trim()).filter(Boolean),
+        pinnedText: $('pePinned').value,
+      }),
+    });
+    editPid = id;
+    await loadAll();
+    renderPersonasPage();
+    toast(`角色「${id}」已保存`);
   } catch (e) { toast(e.message, true); }
 };
 
 $('btnDelPersona').onclick = async () => {
-  const id = personaDraftId;
-  if (!id || id === 'default') return toast('默认角色不可删除', true);
-  if (!confirm(`确认删除角色「${personaName(id)}」？它的永久档将不再出现在列表里。`)) return;
-  try {
-    await api('/api/personas/' + encodeURIComponent(id), { method: 'DELETE' });
-    await refreshState(activeSessionId);
-    await refreshPersonas(true);
-    renderPersonaSelect();
-    const next = personas()[0] || blankPersona();
-    editPersona(next);
-    toast(`已删除角色 ${id}`);
-  } catch (e) { toast(e.message, true); }
+  if (!editPid || editPid === 'default') return;
+  if (!confirm(`确认删除角色「${editPid}」？`)) return;
+  await api('/api/personas/' + encodeURIComponent(editPid), { method: 'DELETE' });
+  editPid = 'default';
+  await loadAll();
+  renderPersonasPage();
+  toast('角色已删除');
 };
 
-$('personaSel').onchange = async () => {
-  const pid = $('personaSel').value;
-  pendingPersonaId = pid;
-  if (!activeSessionId) return; // 还没建会话，等建会话时带上
-  try {
-    await api('/api/sessions/' + encodeURIComponent(activeSessionId), {
-      method: 'PATCH',
-      body: JSON.stringify({ personaId: pid }),
+// ==================== 3. 体检与睡眠页 ====================
+async function renderImmuneSleepPage(forceSleepRun) {
+  const sp = $('sleepPersonaSel');
+  const prev = sp.value || activeProxyPersona();
+  sp.innerHTML = personas().map((p) => `<option value="${esc(p.id)}">${esc(p.id)}（${esc(p.name)}）</option>`).join('');
+  sp.value = personas().some((x) => x.id === prev) ? prev : 'default';
+
+  const [im, sl] = await Promise.all([
+    api('/api/immune'),
+    forceSleepRun
+      ? api('/api/sleep/run', { method: 'POST', body: JSON.stringify({ personaId: sp.value, lookbackDays: 7 }) })
+      : api('/api/sleep'),
+  ]);
+  immuneCache = im;
+  sleepCache = sl?.report || null;
+  $('navZombieCnt').textContent = im.summary?.zombieCount ?? 0;
+
+  // 睡眠整理建议
+  const sBox = $('sleepListBox');
+  if (!sleepCache || !(sleepCache.suggestions || []).length) {
+    sBox.innerHTML = '<div class="muted">暂无待审核建议，点右上角「立刻反刍整理」扫描近 7 天记忆。</div>';
+  } else {
+    sBox.innerHTML = sleepCache.suggestions.map((item) => {
+      const done = item.status === 'applied' || item.status === 'rejected';
+      const detail = item.type === 'supersede_candidate'
+        ? `旧(${esc(item.oldId)})：${esc(item.oldText)}<br/>新(${esc(item.newId)})：${esc(item.newText)}`
+        : esc(item.text);
+      return `
+        <div class="row-item" style="align-items:flex-start;opacity:${done ? '.55' : '1'};">
+          <div class="row-main">
+            <div class="row-title">[${esc(item.id)}] ${esc(item.title)} <span class="tag">${item.status === 'applied' ? '✅ 已采纳' : (item.status === 'rejected' ? '已忽略' : '待审核')}</span></div>
+            <div class="row-sub" style="color:var(--text-2);margin-top:4px;">${detail}</div>
+            <div class="row-sub">理由：${esc(item.reason || '')}</div>
+          </div>
+          ${done ? '' : `<div class="row-ops"><button class="btn btn-primary btn-sm" data-sl-ok="${esc(item.id)}">✅ 采纳</button><button class="btn btn-sm" data-sl-no="${esc(item.id)}">✕ 忽略</button></div>`}
+        </div>`;
+    }).join('');
+    sBox.querySelectorAll('[data-sl-ok]').forEach((b) => {
+      b.onclick = async () => {
+        await api('/api/sleep/apply', { method: 'POST', body: JSON.stringify({ date: sleepCache.date, id: b.dataset.slOk }) });
+        toast(`已采纳 ${b.dataset.slOk}`);
+        renderImmuneSleepPage(false);
+      };
     });
-    toast(`本对话已切到角色「${personaName(pid)}」`);
-    await refreshState(activeSessionId);
-    if (rightTab === 'write') await reloadExemplars();
-  } catch (e) { toast(e.message, true); }
-};
+    sBox.querySelectorAll('[data-sl-no]').forEach((b) => {
+      b.onclick = async () => {
+        await api('/api/sleep/reject', { method: 'POST', body: JSON.stringify({ date: sleepCache.date, id: b.dataset.slNo }) });
+        toast(`已忽略 ${b.dataset.slNo}`);
+        renderImmuneSleepPage(false);
+      };
+    });
+  }
 
-async function reloadExemplars() {
-  try {
-    exemplarsCache = (await api('/api/exemplars?personaId=' + encodeURIComponent(currentPersonaId()))).items || [];
-  } catch { exemplarsCache = []; }
+  // 零引用僵尸
+  $('immuneZombieBox').innerHTML = (im.zombies || []).length
+    ? im.zombies.map((z) => `
+        <div class="row-item">
+          <div class="row-main">
+            <div class="row-title"><span class="mono">${esc(z.id)}</span> [${esc(z.kind)}] · 注入 ${z.injected} 次 / 0 引用</div>
+            <div class="row-sub">${esc(z.text)}</div>
+          </div>
+          <button class="btn btn-danger btn-sm" data-kill-z="${esc(z.id)}">墓碑切除</button>
+        </div>`).join('')
+    : '<div class="muted">暂无零引用僵尸条目。</div>';
+
+  $('immuneZombieBox').querySelectorAll('[data-kill-z]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(`确认切除僵尸节点 ${b.dataset.killZ}？`)) return;
+      await api('/api/immune/mark-dead', { method: 'POST', body: JSON.stringify({ id: b.dataset.killZ }) });
+      toast(`已切除 ${b.dataset.killZ}`);
+      renderImmuneSleepPage(false);
+    };
+  });
+
+  // 谱系与写侧日志
+  $('immuneProvBox').innerHTML = (im.recentProvenance || []).length
+    ? im.recentProvenance.slice(0, 8).map((p) => `
+        <div class="row-item" style="display:block;">
+          <div class="row-title"><span class="mono">${esc(p.id)}</span> [${esc(p.kind)} · ${esc(p.stability)}]${p.supersedes ? ` · 替代 <code>${esc(p.supersedes)}</code>` : ''}</div>
+          <div class="row-sub" style="color:var(--text-2);">${esc(p.text)}</div>
+          ${p.evidence ? `<div class="row-sub" style="color:var(--cyan);">↳ 原话胶囊：${esc(p.evidence)}</div>` : ''}
+        </div>`).join('')
+    : '<div class="muted">暂无带原话胶囊/替代谱系的新节点。</div>';
+
+  $('immuneLogBox').innerHTML = (im.writeLog || []).length
+    ? im.writeLog.slice(0, 12).map((l) => `
+        <div class="row-sub mono" style="padding:5px 0;border-bottom:1px dashed var(--border);">
+          [${esc((l.ts || '').slice(5, 16))}] <b>${esc(l.action)}</b> ${esc(l.id || l.reason || '')} · ${esc(l.textPreview || '')}
+        </div>`).join('')
+    : '<div class="muted">暂无写侧决策流水。</div>';
+
+  await loadHealthAndSnapshots();
 }
 
-// 绑定事件
-document.querySelectorAll('[data-ltab]').forEach((t) => {
-  t.onclick = () => {
-    document.querySelectorAll('[data-ltab]').forEach((x) => x.classList.remove('active'));
-    t.classList.add('active');
-    leftTab = t.dataset.ltab;
-    renderLeftList();
-  };
-});
-
-document.querySelectorAll('[data-rtab]').forEach((t) => {
-  t.onclick = async () => {
-    document.querySelectorAll('[data-rtab]').forEach((x) => x.classList.remove('active'));
-    t.classList.add('active');
-    rightTab = t.dataset.rtab;
-    if (rightTab === 'write') {
-      await reloadExemplars();
+async function loadHealthAndSnapshots() {
+  try {
+    const [h, sn] = await Promise.all([
+      api('/api/health').catch(() => null),
+      api('/api/snapshots').catch(() => ({ snapshots: [] })),
+    ]);
+    if (h) {
+      $('healthSummaryBox').innerHTML = `体检结果：<b style="color:${h.ok ? 'var(--emerald-text)' : 'var(--danger-text)'};">${h.ok ? '✅ 健康' : '⚠️ 有待处理项'}</b> · 校验项 ${(h.checks || []).length} 个`;
     }
-    if (rightTab === 'health') {
-      // 进栏再拉，不占首屏；拉了没回来之前先渲染骨架，用户看不到空白
-      if (!healthCache && !healthBusy) {
-        $('rightPane').innerHTML = renderHealthPane();
-        await loadHealth();
-        return;
-      }
-    }
-    renderRightPane();
-  };
-});
+    const snaps = sn?.snapshots || [];
+    $('snapshotListBox').innerHTML = snaps.length
+      ? snaps.slice(0, 8).map((s) => `
+          <div class="row-item" style="padding:8px 10px;">
+            <div class="row-main">
+              <div class="row-title mono">${esc(s.name)}</div>
+              <div class="row-sub">${esc(s.why || '')} · ${Math.round((s.bytes || 0) / 1024)} KB</div>
+            </div>
+            <button class="btn btn-sm" data-restore-snap="${esc(s.name)}">回滚此快照</button>
+          </div>`).join('')
+      : '<div class="muted">暂无快照，点右上角「打一份快照」备份当前记忆库。</div>';
+    $('snapshotListBox').querySelectorAll('[data-restore-snap]').forEach((b) => {
+      b.onclick = async () => {
+        const name = b.dataset.restoreSnap;
+        if (!confirm(`确认回滚到快照「${name}」？（回滚前会自动打一份保护快照）`)) return;
+        await api('/api/snapshots/restore', { method: 'POST', body: JSON.stringify({ name }) });
+        toast(`已回滚至快照 ${name}`);
+        loadAll();
+        loadHealthAndSnapshots();
+      };
+    });
+  } catch {}
+}
 
-$('btnNewSess').onclick = async () => {
-  const r = await api('/api/sessions', {
-    method: 'POST',
-    body: JSON.stringify({ title: '新对话', providerId: $('providerSel').value, personaId: currentPersonaId() }),
+$('btnCheckHealth').onclick = () => loadHealthAndSnapshots().then(() => toast('记忆库体检已刷新'));
+$('btnMakeSnapshot').onclick = async () => {
+  await api('/api/snapshots', { method: 'POST', body: JSON.stringify({ note: 'studio-manual' }) });
+  toast('已创建新快照');
+  loadHealthAndSnapshots();
+};
+
+$('btnRunSleepPage').onclick = () => renderImmuneSleepPage(true).then(() => toast('睡眠整理反刍完成'));
+$('btnReloadImmune').onclick = () => renderImmuneSleepPage(false).then(() => toast('体检已刷新'));
+$('btnQuickSleep').onclick = () => { switchPage('immune'); renderImmuneSleepPage(true).then(() => toast('睡眠整理反刍完成')); };
+
+// ==================== 4. tobs 与网关页 ====================
+async function renderRoutingPage() {
+  const up = upstreamCache?.upstream || upstreamCache?.proxy?.upstream || '';
+  const preset = upstreamCache?.preset || upstreamCache?.proxy?.preset || '';
+  $('upUrlInput').value = up;
+  const gws = upstreamCache?.gateways || {};
+  const mMap = upstreamCache?.modelMap || {};
+  const mapStr = Object.entries(mMap).map(([k, v]) => `${k} → ${v}`).join('，');
+  $('routingGatewayPills').innerHTML =
+    Object.entries(gws).map(([key, info]) => {
+      const active = preset === key || (info?.url && info.url === up);
+      const dotColor = info?.online ? 'var(--emerald)' : '#64748b';
+      return `<button class="btn btn-sm ${active ? 'btn-primary' : ''}" data-rt-gw="${esc(key)}"><span style="width:7px;height:7px;border-radius:50%;background:${dotColor};display:inline-block;"></span>${esc(key)} (${esc(info?.url || '')}) · ${info?.online ? '在线' : '离线'}</button>`;
+    }).join('') + (mapStr ? `<span class="muted mono" style="margin-left:auto;">模型映射：${esc(mapStr)}</span>` : '');
+  $('routingGatewayPills').querySelectorAll('[data-rt-gw]').forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.rtGw;
+      setUpstream({ preset: k, upstream: gws[k]?.url });
+    };
   });
-  lastInspect = null; lastExtract = null;
-  await refreshState(r.session.id);
-  toast('已新建对话（按当前默认策略初始化开关）');
-};
+  if (!tobsCache) tobsCache = await api('/api/tobs/scan').catch(() => ({ bots: [] }));
+  const bots = tobsCache?.bots || [];
+  $('navTobsCnt').textContent = bots.length;
+  $('tobsListBox').innerHTML = bots.length
+    ? bots.map((b) => `
+        <div class="row-item">
+          <div class="row-main">
+            <div class="row-title">${esc(b.name || b.slug)} <span class="tag ${b.takenOver ? 'live' : ''}">${b.takenOver ? '已接管' : '未接管'}</span></div>
+            <div class="row-sub mono">${esc(b.slug)} · ${esc(b.personaId || '')}</div>
+          </div>
+          <div class="row-ops">
+            <button class="btn btn-sm" data-tobs-sync="${esc(b.slug)}">同步卡</button>
+            <button class="btn ${b.takenOver ? 'btn-danger' : 'btn-primary'} btn-sm" data-tobs-tk="${esc(b.slug)}" data-tk-next="${!b.takenOver}">${b.takenOver ? '关闭接管' : '开启接管'}</button>
+          </div>
+        </div>`).join('')
+    : '<div class="muted">未扫描到本机 tobs Bot。</div>';
 
-$('defCollect').onclick = async () => {
-  const next = !state.defaults.collect;
-  await api('/api/defaults', { method: 'POST', body: JSON.stringify({ defaultCollect: next }) });
-  toast(`新对话默认采集已设为：${next ? '开' : '关'}`);
-  await refreshState(activeSessionId);
-};
-$('defInject').onclick = async () => {
-  const next = !state.defaults.inject;
-  await api('/api/defaults', { method: 'POST', body: JSON.stringify({ defaultInject: next }) });
-  toast(`新对话默认注入已设为：${next ? '开' : '关'}`);
-  await refreshState(activeSessionId);
-};
-
-$('swCollect').onclick = async () => {
-  const sid = previewExternal ? previewExternal.sessionId : activeSessionId;
-  if (!sid) return;
-  const cur = previewExternal ? previewExternal.collect : activeSession.collect;
-  const next = !cur;
-  await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: sid, collect: next }) });
-  if (previewExternal) previewExternal.collect = next;
-  toast(`该对话「采集」已${next ? '开启（录入数据）' : '关闭（停止录入）'}`);
-  renderActiveSwitches();
-  await refreshState(activeSessionId);
-};
-$('swInject').onclick = async () => {
-  const sid = previewExternal ? previewExternal.sessionId : activeSessionId;
-  if (!sid) return;
-  const cur = previewExternal ? previewExternal.inject : activeSession.inject;
-  const next = !cur;
-  await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: sid, inject: next }) });
-  if (previewExternal) previewExternal.inject = next;
-  toast(`该对话「注入」已${next ? '开启（提取数据）' : '关闭（裸连模型）'}`);
-  renderActiveSwitches();
-  await refreshState(activeSessionId);
-};
-
-$('providerSel').onchange = async () => {
-  if (!activeSessionId) return;
-  await api('/api/sessions/' + encodeURIComponent(activeSessionId), {
-    method: 'PATCH',
-    body: JSON.stringify({ providerId: $('providerSel').value }),
+  $('tobsListBox').querySelectorAll('[data-tobs-sync]').forEach((b) => {
+    b.onclick = async () => {
+      await api('/api/tobs/sync', { method: 'POST', body: JSON.stringify({ slug: b.dataset.tobsSync, takeover: false }) });
+      tobsCache = await api('/api/tobs/scan');
+      renderRoutingPage();
+      toast('同步完成');
+    };
   });
+  $('tobsListBox').querySelectorAll('[data-tobs-tk]').forEach((b) => {
+    b.onclick = async () => {
+      const enable = b.dataset.tkNext === 'true';
+      await api('/api/tobs/takeover', { method: 'POST', body: JSON.stringify({ slug: b.dataset.tobsTk, enable }) });
+      tobsCache = await api('/api/tobs/scan');
+      renderRoutingPage();
+      toast(enable ? '已开启 ModelHub 接管' : '已关闭接管');
+    };
+  });
+}
+
+async function setUpstream(payload) {
+  try {
+    const body = typeof payload === 'string' ? { upstream: payload } : payload;
+    await api('/api/proxy/upstream', { method: 'POST', body: JSON.stringify(body) });
+    await loadAll();
+    renderRoutingPage();
+    toast(`3739 上游已热切至 ${upstreamCache?.upstream || body.upstream || body.preset}`);
+  } catch (e) { toast(e.message, true); }
+}
+$('btnSaveUpstream').onclick = () => setUpstream($('upUrlInput').value.trim());
+$('btnSyncMH').onclick = () => api('/api/providers/sync-modelhub', { method: 'POST', body: '{}' }).then(() => loadAll()).then(() => toast('已同步 ModelHub 模型')).catch((e) => toast(e.message, true));
+$('btnSyncMagpie').onclick = () => api('/api/providers/sync-magpie', { method: 'POST', body: '{}' }).then(() => loadAll()).then(() => toast('已同步 Magpie 模型')).catch((e) => toast(e.message, true));
+$('btnRescanTobs').onclick = async () => { tobsCache = await api('/api/tobs/scan'); renderRoutingPage(); toast('重新扫描完成'); };
+$('btnSyncAllTobs').onclick = async () => {
+  const r = await api('/api/tobs/sync', { method: 'POST', body: JSON.stringify({ all: true, takeover: true }) });
+  tobsCache = await api('/api/tobs/scan');
+  await loadAll();
+  renderRoutingPage();
+  toast(`已同步 ${r.synced ?? 0} 个，接管 ${r.takenOver ?? 0} 个`);
 };
 
-$('btnProviders').onclick = () => { renderProvModal(); $('provModal').classList.add('open'); };
-$('btnCloseModal').onclick = () => $('provModal').classList.remove('open');
-$('btnSyncMagpie').onclick = async () => {
-  const btn = $('btnSyncMagpie');
-  const old = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '同步中…';
-  try {
-    const r = await api('/api/providers/sync-magpie', {
-      method: 'POST',
-      body: JSON.stringify({ magpieUrl: 'http://127.0.0.1:3425' }),
-    });
-    toast(`已同步 Magpie 的 ${r.synced.length} 个模型/路由组（跳过 ModelHub 直连 3425）`);
-    await refreshState(activeSessionId);
-    renderProvModal();
-  } catch (e) {
-    toast(e.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = old;
-  }
-};
-$('btnSyncModelHub').onclick = async () => {
-  const btn = $('btnSyncModelHub');
-  const old = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '同步中…';
-  try {
-    const r = await api('/api/providers/sync-modelhub', {
-      method: 'POST',
-      body: JSON.stringify({ hubUrl: 'http://127.0.0.1:3738' }),
-    });
-    toast(`已同步 ModelHub 的 ${r.synced.length} 个逻辑别名`);
-    await refreshState(activeSessionId);
-    renderProvModal();
-  } catch (e) {
-    toast(e.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = old;
-  }
-};
-$('btnResetForm').onclick = () => {
-  $('pfId').value = ''; $('pfName').value = ''; $('pfUrl').value = '';
-  $('pfModel').value = ''; $('pfKey').value = ''; $('pfTemp').value = '0.7'; $('pfSys').value = '';
-  $('provFormTitle').textContent = '新增 / 编辑模型档案';
-};
-$('btnSaveProv').onclick = async () => {
-  try {
-    await api('/api/providers', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: $('pfId').value || undefined,
-        name: $('pfName').value,
-        baseUrl: $('pfUrl').value,
-        model: $('pfModel').value,
-        apiKey: $('pfKey').value,
-        temperature: Number($('pfTemp').value),
-        systemPrompt: $('pfSys').value,
-      }),
-    });
-    toast('模型档案已保存');
-    await refreshState(activeSessionId);
-    renderProvModal();
-    $('btnResetForm').click();
-  } catch (e) { toast(e.message, true); }
-};
+// ==================== 5. 下级页：海马体试聊 ====================
+async function renderChatPage() {
+  const provs = state.providers || [];
+  $('chatProvSel').innerHTML = provs.map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`).join('') || '<option value="">未配置模型</option>';
+  $('chatPersonaSel').innerHTML = personas().map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`).join('');
+  $('chatPersonaSel').value = activeProxyPersona();
 
-$('btnPreview').onclick = async () => {
-  const q = ($('inputBox').value || '').trim();
-  if (!q) return toast('请先在输入框写一句话再预览', true);
-  try {
-    lastInspect = await api('/api/memory/preview', {
-      method: 'POST',
-      body: JSON.stringify({ query: q, sessionId: activeSessionId, turnMode: $('turnModeSel').value }),
-    });
-    rightTab = 'inspect';
-    document.querySelectorAll('[data-rtab]').forEach((x) => x.classList.toggle('active', x.dataset.rtab === 'inspect'));
-    renderRightPane();
-    toast(lastInspect.injected ? `预览完成：${lastInspect.turnMode}态 · ${lastInspect.chars} 字` : `本会话未注入 (${lastInspect.reason})`);
-  } catch (e) { toast(e.message, true); }
-};
+  const list = state.sessions || [];
+  if (!activeChatId && list.length) activeChatId = list[0].id;
+  $('chatSessList').innerHTML = list.map((s) => `
+    <div class="row-item" data-chat-id="${esc(s.id)}" style="cursor:pointer;padding:8px 10px;${s.id === activeChatId ? 'border-color:var(--cyan);background:var(--cyan-soft);' : ''}">
+      <div class="row-main"><div class="row-title">${esc(s.title || s.id)}</div></div>
+    </div>`).join('') || '<div class="muted">点「+ 新建」开始试聊</div>';
+  $('chatSessList').querySelectorAll('[data-chat-id]').forEach((el) => {
+    el.onclick = () => { activeChatId = el.dataset.chatId; loadChatDetail(); };
+  });
+  if (activeChatId) loadChatDetail();
+}
 
-$('btnExtract').onclick = async () => {
-  if (!activeSessionId) return;
-  $('statusLine').textContent = '正在调用模型抽取本对话长期事实…';
-  $('btnExtract').disabled = true;
-  try {
-    const r = await api(`/api/sessions/${encodeURIComponent(activeSessionId)}/extract`, {
-      method: 'POST',
-      body: JSON.stringify({ providerId: $('providerSel').value }),
-    });
-    lastExtract = r;
-    rightTab = 'inspect';
-    document.querySelectorAll('[data-rtab]').forEach((x) => x.classList.toggle('active', x.dataset.rtab === 'inspect'));
-    await refreshState(activeSessionId);
-    toast(`抽取完成：写入 ${(r.written||[]).length} 条，拦截 ${(r.refused||[]).length} 条`);
-  } catch (e) { toast(e.message, true); }
-  finally { $('btnExtract').disabled = false; $('statusLine').textContent = '就绪'; }
+async function loadChatDetail() {
+  if (!activeChatId) return;
+  const r = await api('/api/sessions/' + encodeURIComponent(activeChatId)).catch(() => null);
+  const sess = r?.session || r;
+  if (!sess) return;
+  $('chatSwCollect').setAttribute('aria-checked', String(sess.collect !== false));
+  $('chatSwInject').setAttribute('aria-checked', String(sess.inject !== false));
+  const msgs = sess.messages || [];
+  $('chatFeed').innerHTML = msgs.length
+    ? msgs.map((m) => `<div class="bubble ${m.role === 'user' ? 'user' : 'assistant'}">${esc(m.content)}</div>`).join('')
+    : '<div class="muted" style="margin:auto;">发一句试试记忆召回与注入效果。</div>';
+  $('chatFeed').scrollTop = $('chatFeed').scrollHeight;
+}
+
+$('btnNewChat').onclick = async () => {
+  const r = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '试聊调试', personaId: $('chatPersonaSel').value || 'default' }) });
+  activeChatId = r.session?.id || r.id || '';
+  await loadAll();
+  renderChatPage();
 };
 
 async function sendChat() {
-  const text = ($('inputBox').value || '').trim();
-  if (!text || !activeSessionId) return;
-  $('inputBox').value = '';
-  $('btnSend').disabled = true;
-  $('statusLine').textContent = '思考中…';
+  const text = $('chatText').value.trim();
+  if (!text) return;
+  if (!activeChatId) {
+    const r = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: text.slice(0, 14), personaId: $('chatPersonaSel').value || 'default' }) });
+    activeChatId = r.session?.id || r.id || '';
+  }
+  $('chatText').value = '';
+  $('btnSendChat').disabled = true;
   try {
-    const r = await api(`/api/sessions/${encodeURIComponent(activeSessionId)}/chat`, {
+    const r = await api('/api/chat', {
       method: 'POST',
       body: JSON.stringify({
-        text,
-        providerId: $('providerSel').value,
-        turnMode: $('turnModeSel').value,
-        personaId: currentPersonaId(),
+        sessionId: activeChatId,
+        providerId: $('chatProvSel').value,
+        personaId: $('chatPersonaSel').value || 'default',
+        message: text,
       }),
     });
-    lastInspect = r.injection;
-    await refreshState(activeSessionId);
-    $('statusLine').textContent = `完成 (${r.message?.meta?.durMs || 0}ms)`;
-  } catch (e) {
-    $('inputBox').value = text;
-    toast(e.message, true);
-    $('statusLine').textContent = '发送失败';
-  } finally {
-    $('btnSend').disabled = false;
-  }
+    if (r.injection?.text) $('chatInspectBox').textContent = r.injection.text;
+    await loadChatDetail();
+  } catch (e) { toast(e.message, true); }
+  finally { $('btnSendChat').disabled = false; }
 }
-
-$('btnSend').onclick = sendChat;
-$('inputBox').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    sendChat();
-  }
-});
-
-// ── tobs Bot 自动扫描、无感提示与 ModelHub 一键接管 ──
-let tobsScanCache = null;
-let tobsBannerDismissed = false;
-
-function renderTobsBanner() {
-  const data = tobsScanCache;
-  const dot = $('tobsDot');
-  const btnText = $('tobsBtnText');
-  const banner = $('tobsBanner');
-  if (!data || !data.found) {
-    dot.className = 'tobs-dot';
-    btnText.textContent = 'tobs Bot';
-    banner.classList.remove('show');
-    return;
-  }
-  const s = data.summary || {};
-  const mhOnline = Boolean(data.modelhub?.online);
-  btnText.textContent = `tobs (${s.takeoverCount || 0}/${s.total || 0})`;
-  if (s.shouldPrompt) {
-    dot.className = 'tobs-dot warn';
-    if (!tobsBannerDismissed) {
-      const parts = [];
-      if (s.needsSyncCount > 0) parts.push(`${s.needsSyncCount} 个待同步`);
-      if (s.needsTakeoverCount > 0) parts.push(`${s.needsTakeoverCount} 个未开启 ModelHub 接管`);
-      const mhHint = mhOnline ? 'ModelHub 在线，可一键接管' : 'ModelHub 暂未启动（可先同步角色）';
-      $('tobsBannerMsg').innerHTML = `<strong>发现 ${s.total} 个 tobs Bot</strong> · ${parts.join('，')}（${mhHint}，零改动插件与原文件）`;
-      $('btnTobsQuickAll').textContent = mhOnline ? '一键同步并开启 ModelHub 接管' : '一键同步全部角色';
-      banner.classList.add('show');
-    } else {
-      banner.classList.remove('show');
-    }
-  } else {
-    dot.className = 'tobs-dot ok';
-    banner.classList.remove('show');
-  }
-}
-
-function renderTobsModal() {
-  const data = tobsScanCache;
-  const listEl = $('tobsBotList');
-  const mhBar = $('tobsModelHubBar');
-  if (!data) {
-    mhBar.textContent = '正在扫描本机 tobs Bot…';
-    listEl.innerHTML = '';
-    return;
-  }
-  const mhOnline = Boolean(data.modelhub?.online);
-  mhBar.innerHTML = `扫描目录：<span class="mono">${esc(data.tobsDir || '')}</span> ｜ ModelHub：<strong style="color:${mhOnline ? '#6ee7b7' : '#fde68a'};">${mhOnline ? '在线 (' + esc(data.modelhub.url) + ')' : '未运行 (' + esc(data.modelhub?.url || '') + ')'}</strong>`;
-  $('btnTobsModalAll').textContent = mhOnline ? '全部一键同步并接管' : '全部一键同步角色';
-  if (!data.bots || !data.bots.length) {
-    listEl.innerHTML = '<div class="persona-note" style="padding:16px 0;">未在本机检测到 tobs Bot。</div>';
-    return;
-  }
-  listEl.innerHTML = data.bots.map((b) => {
-    const syncBadge = b.syncStatus === 'synced'
-      ? '<span class="tobs-badge ok">已同步</span>'
-      : b.syncStatus === 'outdated'
-        ? '<span class="tobs-badge warn">SOUL 有更新</span>'
-        : '<span class="tobs-badge">未同步</span>';
-    const mhBadge = b.takeover?.enabled
-      ? `<span class="tobs-badge ok">ModelHub 已接管 · ${esc(b.takeover.aliasId)}</span>`
-      : '<span class="tobs-badge info">未接管</span>';
-    const syncBtnText = b.syncStatus === 'synced' ? '重新同步' : '同步角色';
-    const tkBtn = b.takeover?.enabled
-      ? `<button class="btn btn-xs" data-tobs-off="${esc(b.slug)}">关闭接管</button>`
-      : `<button class="btn btn-primary btn-xs" data-tobs-on="${esc(b.slug)}" ${mhOnline ? '' : 'disabled title="请先启动 ModelHub"'}>开启 ModelHub 接管</button>`;
-    const copyBtn = b.takeover?.enabled
-      ? `<button class="btn btn-xs" data-tobs-copy="${esc(b.takeover.aliasId)}" title="复制 ModelHub 别名">复制别名</button>`
-      : '';
-    return `<div class="tobs-row">
-      <div class="tr-main">
-        <div class="tr-name">${esc(b.displayName)} ${syncBadge} ${mhBadge}</div>
-        <div class="tr-meta">角色：${esc(b.personaId)} ｜ 原 SOUL.md：${b.soulChars || 0} 字 ｜ 别名：modelhub / ${esc(b.takeover?.aliasId || '')}</div>
-      </div>
-      <div class="row-flex">
-        <button class="btn btn-xs" data-tobs-sync="${esc(b.slug)}">${syncBtnText}</button>
-        ${tkBtn}
-        ${copyBtn}
-      </div>
-    </div>`;
-  }).join('');
-
-  listEl.querySelectorAll('[data-tobs-sync]').forEach((btn) => {
-    btn.onclick = async () => {
-      const slug = btn.dataset.tobsSync;
-      btn.disabled = true;
-      try {
-        const r = await api('/api/tobs/sync', { method: 'POST', body: JSON.stringify({ slug, takeover: false }) });
-        tobsScanCache = r.scan || tobsScanCache;
-        renderTobsBanner();
-        renderTobsModal();
-        await refreshPersonas();
-        renderPersonaSelect();
-        toast(`已同步「${r.displayName}」→ ${r.personaId}`);
-      } catch (e) { toast(e.message, true); }
-      finally { btn.disabled = false; }
-    };
-  });
-  listEl.querySelectorAll('[data-tobs-on]').forEach((btn) => {
-    btn.onclick = async () => {
-      const slug = btn.dataset.tobsOn;
-      btn.disabled = true;
-      try {
-        const r = await api('/api/tobs/takeover', { method: 'POST', body: JSON.stringify({ slug, enable: true }) });
-        tobsScanCache = r.scan || tobsScanCache;
-        renderTobsBanner();
-        renderTobsModal();
-        await refreshPersonas();
-        renderPersonaSelect();
-        toast(r.tip || `已开启接管（别名 ${r.aliasId}）`);
-      } catch (e) { toast(e.message, true); }
-      finally { btn.disabled = false; }
-    };
-  });
-  listEl.querySelectorAll('[data-tobs-off]').forEach((btn) => {
-    btn.onclick = async () => {
-      const slug = btn.dataset.tobsOff;
-      btn.disabled = true;
-      try {
-        const r = await api('/api/tobs/takeover', { method: 'POST', body: JSON.stringify({ slug, enable: false }) });
-        tobsScanCache = r.scan || tobsScanCache;
-        renderTobsBanner();
-        renderTobsModal();
-        toast(r.tip || '已关闭接管');
-      } catch (e) { toast(e.message, true); }
-      finally { btn.disabled = false; }
-    };
-  });
-  listEl.querySelectorAll('[data-tobs-copy]').forEach((btn) => {
-    btn.onclick = async () => {
-      const val = btn.dataset.tobsCopy;
-      try {
-        await navigator.clipboard.writeText(val);
-        toast(`已复制 ModelHub 别名：${val}`);
-      } catch {
-        toast(`ModelHub 别名：${val}`);
-      }
-    };
-  });
-}
-
-async function scanTobsQuiet(openAfter = false) {
+$('btnSendChat').onclick = sendChat;
+$('chatText').onkeydown = (e) => { if (e.ctrlKey && e.key === 'Enter') sendChat(); };
+$('chatSwCollect').onclick = async () => {
+  if (!activeChatId) return;
+  const next = $('chatSwCollect').getAttribute('aria-checked') !== 'true';
+  await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: activeChatId, collect: next }) });
+  loadChatDetail();
+};
+$('chatSwInject').onclick = async () => {
+  if (!activeChatId) return;
+  const next = $('chatSwInject').getAttribute('aria-checked') !== 'true';
+  await api('/api/flags', { method: 'POST', body: JSON.stringify({ sessionId: activeChatId, inject: next }) });
+  loadChatDetail();
+};
+$('btnExtractChat').onclick = async () => {
+  if (!activeChatId) return toast('先选一个试聊会话', true);
   try {
-    tobsScanCache = await api('/api/tobs/scan');
-    renderTobsBanner();
-    if (openAfter || $('tobsModal').classList.contains('open')) renderTobsModal();
-  } catch {
-    /* 自动扫描旁路失败绝不打扰用户 */
-  }
-}
+    const r = await api('/api/sessions/' + encodeURIComponent(activeChatId) + '/extract', {
+      method: 'POST',
+      body: JSON.stringify({ providerId: $('chatProvSel').value, personaId: $('chatPersonaSel').value || 'default' }),
+    });
+    toast(`抽取完成：写入 ${(r.written || []).length} 条记忆`);
+  } catch (e) { toast(e.message, true); }
+};
 
-async function runTobsSyncAll(btnEl) {
-  const mhOnline = Boolean(tobsScanCache?.modelhub?.online);
-  if (btnEl) btnEl.disabled = true;
-  try {
-    const r = await api('/api/tobs/sync', { method: 'POST', body: JSON.stringify({ all: true, takeover: mhOnline }) });
-    tobsScanCache = r.scan || tobsScanCache;
-    renderTobsBanner();
-    if ($('tobsModal').classList.contains('open')) renderTobsModal();
-    await refreshPersonas();
-    renderPersonaSelect();
-    toast(`完成：同步 ${r.synced} 个角色，ModelHub 接管 ${r.takenOver} 个（已在 tobs 的 modelhub 下生效）`);
-  } catch (e) {
-    toast(e.message, true);
-  } finally {
-    if (btnEl) btnEl.disabled = false;
-  }
-}
+$('btnRefreshAll').onclick = () => loadAll().then(() => toast('已刷新全站状态'));
 
-$('btnTobs').onclick = () => { $('tobsModal').classList.add('open'); renderTobsModal(); scanTobsQuiet(true); };
-$('btnTobsOpen').onclick = () => { $('tobsModal').classList.add('open'); renderTobsModal(); };
-$('btnCloseTobs').onclick = () => $('tobsModal').classList.remove('open');
-$('btnTobsDismiss').onclick = () => { tobsBannerDismissed = true; $('tobsBanner').classList.remove('show'); };
-$('btnTobsRescan').onclick = () => scanTobsQuiet(true).then(() => toast('重新扫描完成'));
-$('btnTobsQuickAll').onclick = () => runTobsSyncAll($('btnTobsQuickAll'));
-$('btnTobsModalAll').onclick = () => runTobsSyncAll($('btnTobsModalAll'));
-$('tobsModal').addEventListener('click', (e) => { if (e.target === $('tobsModal')) $('tobsModal').classList.remove('open'); });
-
-refreshState()
-  .then(() => scanTobsQuiet(false))
-  .catch((e) => toast('初始化失败：' + e.message, true));
+loadAll().catch((e) => toast('初始化失败：' + e.message, true));
 </script>
 </body>
 </html>
