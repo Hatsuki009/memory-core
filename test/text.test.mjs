@@ -122,7 +122,7 @@ test('X3. 单字段查询里的虚词单字也被拦，但有实义的单字要�
 test('X4. 动了停用词表就必须抬 tokenizerVersion（否则旧索引静默失效）', () => {
   // §4.3.3④：停用词属于「影响词表」的改动。这条测试的存在意义是提醒：
   // 改完 STOP_* 之后，这里的数字要跟着 +1，否则真实库会拿旧索引按新规则查。
-  assert.equal(TOKENIZER_VERSION, 5);
+  assert.equal(TOKENIZER_VERSION, 6);
   const en = tokenSet('Where did Alice buy the ceramic bowl?');
   assert.ok(!en.has('where') && !en.has('did'), '英文疑问词/助动词应被停用词过滤');
   assert.ok(en.has('alice') && en.has('ceramic') && en.has('bowl'), '英文实义词应保留');

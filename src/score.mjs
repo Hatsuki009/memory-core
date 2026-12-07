@@ -11,6 +11,35 @@ export const WEIGHTS = {
 
 export const HALF_LIFE_DAYS = { work: 60, style: 90, skill: 365, life: 365 };
 
+/**
+ * 波动性感知半衰期倍率（与节点 `stability` 字段对应）：
+ *   - stable   长期不变的铁律/身份/偏好 → 半衰期 ×10（几乎不衰减）
+ *   - normal   默认常规事实             → ×1（与改造前逐比特一致）
+ *   - volatile 临时状态/端口/短期任务   → ×0.25（衰减快，自动让位给新状态）
+ */
+const STABILITY_HALF_LIFE_MULTIPLIER = Object.freeze({
+  stable: 10,
+  normal: 1,
+  volatile: 0.25,
+});
+
+const RECENT_INTENT_RE = /(?:现在|目前|当前|最新|最近|如今|现行|\bcurrently\b|\blatest\b|\bright now\b)/i;
+const HISTORICAL_INTENT_RE = /(?:以前|曾经|当初|当时|去年|前年|最早|原来|那时候|\bpreviously\b|\bused to\b|\bback in\b|\bin 20\d{2}\b|20\d{2}年)/i;
+
+/**
+ * 纯规则识别查询时态意图：
+ *   - 'recent'     问当前/最新状态 → 抬高 recency 权重
+ *   - 'historical' 问过去/某年历史 → 压低 recency 权重，把权重还给 BM25 避免历史真相被衰减压死
+ *   - 'neutral'    缺省不变（100% 向后兼容）
+ */
+export function detectTemporalIntent(query) {
+  const q = String(query ?? '');
+  if (!q) return 'neutral';
+  if (HISTORICAL_INTENT_RE.test(q)) return 'historical';
+  if (RECENT_INTENT_RE.test(q)) return 'recent';
+  return 'neutral';
+}
+
 export const DEFAULT_WEIGHT = 0.5;
 
 /** 硬标识整词命中的加成 */
@@ -95,10 +124,12 @@ export function saturateBm25(bm25, saturation = DEFAULT_RETRIEVE.bm25Saturation)
   return v / (v + saturation);
 }
 
-/** 时间衰减：recency = 0.5 ** (Δdays / halfLife)
+/** 时间衰减：recency = 0.5 ** (Δdays / (halfLife × stabilityMult))
  *  halfLifeDays 可覆盖（config 的 `retrieve.halfLifeDays`）—— 否则那个键写了等于没写。 */
-export function recencyScore(createdAt, now, kind = 'life', halfLifeDays = HALF_LIFE_DAYS) {
-  const halfLife = halfLifeDays?.[kind] ?? HALF_LIFE_DAYS[kind] ?? HALF_LIFE_DAYS.life;
+export function recencyScore(createdAt, now, kind = 'life', halfLifeDays = HALF_LIFE_DAYS, stability = 'normal') {
+  const baseHalfLife = halfLifeDays?.[kind] ?? HALF_LIFE_DAYS[kind] ?? HALF_LIFE_DAYS.life;
+  const mult = STABILITY_HALF_LIFE_MULTIPLIER[stability] ?? 1;
+  const halfLife = Math.max(1, baseHalfLife * mult);
   const days = Math.max(0, (now - createdAt) / 86400000);
   return Math.pow(0.5, days / halfLife);
 }
@@ -130,10 +161,21 @@ export function scoreItem(item, mode = 'lexical', now = Date.now(), hardHit = fa
   //   否则一个 df/N≈0 的罕见词会算出 >1 的因子，把加成抬到 0.30 以上，等于变相加权。
   const scale = opts.hardTokenScale === undefined ? 1 : clamp01(opts.hardTokenScale);
   const defaultWeight = opts.defaultWeight ?? DEFAULT_WEIGHT;
+  const rawRecency = recencyScore(item.createdAt ?? now, now, item.kind, opts.halfLifeDays, item.stability);
+  // 按查询时态意图调节 recency 曲线（绝不转移 bm25/recency 权重，避免整体压低绝对分误触 minScore 下限）：
+  //   - historical（问过去/具体年份）：拉平时间衰减（旧记忆不再被时间压死，且整体分数不下降）
+  //   - recent（问现在/最新）：拉陡衰减曲线，让更新的记忆相对旧记忆更有优势
+  //   - neutral：原样保持（逐比特兼容）
+  const effRecency =
+    opts.temporalIntent === 'historical'
+      ? 0.85 + 0.15 * rawRecency
+      : opts.temporalIntent === 'recent'
+        ? Math.pow(rawRecency, 1.8)
+        : rawRecency;
   const base =
     w.cosine * (item.cosine ?? 0) +
     w.bm25 * saturateBm25(item.bm25 ?? 0, saturation) +
-    w.recency * recencyScore(item.createdAt ?? now, now, item.kind, opts.halfLifeDays) +
+    w.recency * effRecency +
     w.weight * (item.weight ?? defaultWeight);
   const withBoost = base + (hardHit ? boost * scale : 0);
   return clamp01(withBoost);

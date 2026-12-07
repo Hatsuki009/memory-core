@@ -122,7 +122,7 @@ async function generateFollowupQueries(query, seedItems, llmCfg = {}, opts = {})
       body: JSON.stringify({
         model,
         temperature: 0,
-        max_tokens: 140,
+        max_tokens: Number(llmCfg.maxTokens) || 256,
         stream: false,
         messages: [{ role: 'user', content: prompt }],
       }),
@@ -257,14 +257,15 @@ export async function deepRecall(root, items, query, cfg, opts = {}) {
     if (fq.ok) {
       followupTrace.status = fq.queries.length ? 'ok' : 'sufficient';
       followupTrace.queries = fq.queries;
-      // 保护首轮 Top-2，让补缺第 2 跳精准进入候选池
+      // 保护首轮 Top-2，让补缺第 2 跳能以不低于第 3 名的水位公平竞争进入 Top-K（避免被高分 RRF 永久压在榜外）
       const baseTopScore = baseItems[0]?.score ?? 0.6;
+      const slot3Score = baseItems[Math.min(2, baseItems.length - 1)]?.score ?? baseTopScore * 0.82;
       for (const subQ of fq.queries) {
         const subRes = await runSinglePass(subQ, { entityBridge: false, topK: 4, autoSyncVectors: false });
         for (const cand of subRes.items || []) {
           const s = seqOf(cand?.id) || cand?.seq;
           if (!s) continue;
-          const boosted = clamp01(Math.min(baseTopScore * 0.92, Math.max(cand.score || 0.35, baseTopScore * 0.72)));
+          const boosted = clamp01(Math.min(baseTopScore * 0.96, Math.max(cand.score || 0.35, slot3Score + 0.01)));
           const prev = mergedMap.get(s);
           if (!prev) {
             mergedMap.set(s, { ...cand, score: boosted, followupVia: subQ });

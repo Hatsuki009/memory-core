@@ -1,6 +1,6 @@
 {
   "name": "dsh-fishmem",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "fishmem 本地独立记忆核：纯文件可 git、1-hop 实体桥接与双速深回忆、P9 习惯层、单大脑×可热插拔专业皮层（/skill）、单角色物理隔离 raw/ 与三档蒸馏粒度、伴随透明反代（路径硬隔离 + /persona 0 Token 热切）、10 工具 MCP Server、LoRA 数据套件与本机 Studio 工作台",
   "license": "MIT",
   "type": "module",

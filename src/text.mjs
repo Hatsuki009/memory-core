@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
  *
  *  家在这里而不是 index.mjs：索引只是分词结果的投影，改口径的人改的是这个文件。
  *  常量留在 index.mjs，将来调分词的人压根不会想到去那里改它。 */
-export const TOKENIZER_VERSION = 5;
+export const TOKENIZER_VERSION = 6;
 
 /** ASCII 可打印（含空格，空格后面会被当分隔符切掉） */
 const ASCII_RUN = /[\x20-\x7E]+/g;
@@ -89,8 +89,35 @@ const STOP_ASCII = new Set([
 const SINGLE_STOP = new Set(['的', '了', '是', '在', '和', '与', '就', '也', '都', '而', '及', '或']);
 
 /**
+ * 极轻量英文词形归一（零依赖 Porter-lite，仅用于普通纯小写字母词 ≥5 位）：
+ * 把 `painted→paint`、`visited→visit`、`hobbies→hobby`、`running→run`、`books→book` 归一，
+ * **绝不触碰**硬标识、路径、数字、大小写混合或带下划线/连字符的代码标识符。
+ */
+function stemAsciiWord(w) {
+  if (w.length < 4 || !/^[a-z]+$/.test(w)) return '';
+  let s = w;
+  if (s.length >= 5 && s.endsWith('ies')) {
+    s = `${s.slice(0, -3)}y`;
+  } else if (s.length >= 5 && s.endsWith('ied')) {
+    s = `${s.slice(0, -3)}y`;
+  } else if (s.length >= 6 && s.endsWith('ing')) {
+    const base = s.slice(0, -3);
+    // 去双写尾辅音：running → run, swimming → swim, planning → plan
+    s = /([bcdfghjklmnpqrstvwxyz])\1$/.test(base) && base.length >= 4 ? base.slice(0, -1) : base;
+  } else if (s.length >= 5 && s.endsWith('ed')) {
+    const base = s.slice(0, -2);
+    s = /([bcdfghjklmnpqrstvwxyz])\1$/.test(base) && base.length >= 4 ? base.slice(0, -1) : base;
+  } else if (s.length >= 5 && (s.endsWith('ches') || s.endsWith('shes') || s.endsWith('xes') || s.endsWith('zes') || s.endsWith('sses'))) {
+    s = s.slice(0, -2);
+  } else if (s.length >= 4 && s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is')) {
+    s = s.slice(0, -1);
+  }
+  return s !== w && s.length >= 3 && !STOP_ASCII.has(s) ? s : '';
+}
+
+/**
  * 分词：返回 { ascii: string[], cjk: string[] }
- * ascii —— 按分隔符切开、长度 ≥ 2、转小写
+ * ascii —— 按分隔符切开、长度 ≥ 2、转小写（普通英文词同时附带轻量词干）
  * cjk   —— 连续汉字段按 2-gram 切；单字段退化为单字本身（否则单字查询永远命中不了）
  */
 export function splitTokens(text) {
@@ -108,6 +135,11 @@ export function splitTokens(text) {
       const low = piece.toLowerCase();
       if (STOP_ASCII.has(low)) continue;
       ascii.push(low);
+      // 仅对纯小写普通英文词追加词干（保留原词 + 词干，不破坏精确匹配与硬标识）
+      if (/^[a-z]{4,}$/.test(low)) {
+        const stem = stemAsciiWord(low);
+        if (stem) ascii.push(stem);
+      }
       // 复合 token 额外索引拆分分量：文本写 `denoise0.6`、查询写 `denoise 0.6` 时
       // 两边的 token 集原本完全不相交（BM25 = 0，且不报任何错），靠这一条接上。
       // 分量只进倒排，不参与硬标识判定（硬标识在原文上跑，见 extractHardTokens）。

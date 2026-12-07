@@ -212,17 +212,28 @@ export function renderBlock(items, confidence = 'high', opts = {}) {
   const parts = [];
   if (confidence === 'medium') parts.push(UNCERTAIN_NOTE);
 
+  const includeEvidence = opts.includeEvidence === true;
+  const pushItem = (it) => {
+    parts.push(`- ${it.text}`);
+    if (includeEvidence && typeof it.evidence === 'string' && it.evidence.trim()) {
+      const ev = it.evidence.trim();
+      if (!String(it.text ?? '').includes(ev.slice(0, Math.min(20, ev.length)))) {
+        parts.push(`  ↳ 原话：${ev}`);
+      }
+    }
+  };
+
   const workItems = groups.get('work') ?? [];
   if (workItems.length) {
     parts.push('【想起·工作】');
-    for (const it of workItems) parts.push(`- ${it.text}`);
+    for (const it of workItems) pushItem(it);
   }
 
   const lifeItems = GROUP_ORDER.filter((k) => k !== 'work')
     .flatMap((k) => groups.get(k) ?? []);
   if (lifeItems.length) {
     parts.push('【想起·日常】');
-    for (const it of lifeItems) parts.push(`- ${it.text}`);
+    for (const it of lifeItems) pushItem(it);
   }
 
   if (!parts.length) return '';

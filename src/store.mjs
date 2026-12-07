@@ -23,6 +23,7 @@ import { localIso } from './time.mjs';
 import { acquireLock } from './lock.mjs';
 
 export const KINDS = Object.freeze(['work', 'life', 'style', 'skill']);
+const STABILITIES = Object.freeze(['stable', 'normal', 'volatile']);
 export const SCHEMA_VERSION = 1;
 
 /**
@@ -385,7 +386,12 @@ export function validateNode(input) {
   if (input.scope != null && !SCOPES.includes(input.scope)) {
     throw new StoreError(`scope 必须是 ${SCOPES.join(' / ')} 之一，收到：${input.scope}`, 'BAD_SCOPE');
   }
-  return { text, kind, tags, weight, scope: input.scope ?? null };
+  const stability = typeof input.stability === 'string' && STABILITIES.includes(input.stability.trim().toLowerCase())
+    ? input.stability.trim().toLowerCase()
+    : null;
+  const rawEvidence = typeof input.evidence === 'string' ? input.evidence.trim().replace(/\s+/g, ' ') : '';
+  const evidence = rawEvidence ? [...rawEvidence].slice(0, 180).join('') : '';
+  return { text, kind, tags, weight, scope: input.scope ?? null, stability, evidence };
 }
 
 /**
@@ -446,6 +452,21 @@ export function writeNode(root, input, opts = {}) {
       opts._threat = verdict.threat && verdict.threat.level === 'warn' ? verdict.threat : null;
     }
 
+    const rawRef =
+      input.rawRef && typeof input.rawRef === 'object' && !Array.isArray(input.rawRef)
+        ? {
+            ...(input.rawRef.sessionId ? { sessionId: String(input.rawRef.sessionId) } : {}),
+            ...(input.rawRef.ts ? { ts: String(input.rawRef.ts) } : {}),
+            ...(input.rawRef.personaId ? { personaId: String(input.rawRef.personaId) } : {}),
+          }
+        : typeof input.rawRef === 'string' && input.rawRef.trim()
+          ? input.rawRef.trim().slice(0, 160)
+          : null;
+    const hasRawRef = rawRef && (typeof rawRef === 'string' || Object.keys(rawRef).length > 0);
+    const supersedesId = typeof input.supersedes === 'string' && isId(input.supersedes.trim())
+      ? input.supersedes.trim()
+      : null;
+
     const item = {
       v: SCHEMA_VERSION,
       id: null,
@@ -453,6 +474,10 @@ export function writeNode(root, input, opts = {}) {
       kind: base.kind,
       ...(base.tags.length ? { tags: base.tags } : {}),
       ...(base.scope ? { scope: base.scope } : {}),
+      ...(base.stability ? { stability: base.stability } : {}),
+      ...(base.evidence ? { evidence: base.evidence } : {}),
+      ...(hasRawRef ? { rawRef } : {}),
+      ...(supersedesId ? { supersedes: supersedesId } : {}),
       ...(input.source ? { source: String(input.source) } : {}),
       created: localIso(now),
       ...(input.weight != null ? { weight: base.weight } : {}),

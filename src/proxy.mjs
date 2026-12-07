@@ -991,6 +991,13 @@ export function createMemoryProxy(opts = {}) {
           text: c.text,
           kind: c.kind || 'work',
           tags,
+          ...(c.evidence ? { evidence: c.evidence } : {}),
+          ...(c.stability ? { stability: c.stability } : {}),
+          rawRef: {
+            sessionId,
+            ts: new Date().toISOString(),
+            ...(personaId && personaId !== DEFAULT_PERSONA_ID ? { personaId } : {}),
+          },
           source: AUTO_EXTRACT_SOURCE,
         });
       }

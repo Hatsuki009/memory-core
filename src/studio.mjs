@@ -408,7 +408,10 @@ export function assembleContext(root, query, opts = {}) {
         ? isolated.filter((it) => it.kind !== 'work' && it.kind !== 'skill' && isOpsText(it.text) !== true)
         : isolated;
       picked = trimByChars(applyQuota(scoped, quota), quota.maxChars);
-      memBlock = renderBlock(picked, r.confidence, { tail: quota.tail }) || '';
+      memBlock = renderBlock(picked, r.confidence, {
+        tail: quota.tail,
+        includeEvidence: mode === 'work',
+      }) || '';
     }
   } catch {
     picked = [];
@@ -628,7 +631,10 @@ export async function assembleContextAsync(root, query, opts = {}) {
       const mult = recallTier === 'deep' ? Math.max(1, Math.min(2.5, Number(deepCfg.budgetMultiplier) || 1.5)) : 1;
       const effMaxChars = Math.round((quota.maxChars || 1000) * mult);
       picked = trimByChars(applyQuota(scoped, quota), effMaxChars);
-      memBlock = renderBlock(picked, r.confidence, { tail: quota.tail }) || '';
+      memBlock = renderBlock(picked, r.confidence, {
+        tail: quota.tail,
+        includeEvidence: recallTier === 'deep',
+      }) || '';
       rawEvidenceBlock = r.rawEvidenceBlock || renderRawEvidenceBlock(r.rawEvidence, deepCfg.maxRawChars);
     }
   } catch {
@@ -803,7 +809,19 @@ async function extractSessionMemories(root, sess, provider, opts = {}) {
     );
     const w = writeNode(
       root,
-      { text: enriched.text, kind: enriched.kind, tags: enriched.tags, source: `studio:${sess.id}` },
+      {
+        text: enriched.text,
+        kind: enriched.kind,
+        tags: enriched.tags,
+        ...(c.evidence ? { evidence: c.evidence } : {}),
+        ...(c.stability ? { stability: c.stability } : {}),
+        rawRef: {
+          sessionId: sess.id,
+          ts: sess.updatedAt || new Date().toISOString(),
+          ...(personaId && personaId !== DEFAULT_PERSONA_ID ? { personaId } : {}),
+        },
+        source: `studio:${sess.id}`,
+      },
       { guard: cfg.guard },
     );
     if (w.ok) written.push({ id: w.id, kind: w.item?.kind ?? c.kind, text: w.item?.text ?? c.text });

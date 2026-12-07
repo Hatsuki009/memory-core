@@ -33,9 +33,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { bm25Options, mergeConfig } from '../src/config.mjs';
+import { deepRecall } from '../src/deep-recall.mjs';
 import { buildIndex } from '../src/index.mjs';
 import { appendRawTurn, safeSessionId, searchRaw } from '../src/raw.mjs';
 import { retrieve } from '../src/retrieve.mjs';
+import { retrieveEnhanced } from '../src/retrieve-enhanced.mjs';
 import { loadLibrary, writeNode } from '../src/store.mjs';
 import { tokenSet } from '../src/text.mjs';
 
@@ -216,8 +218,10 @@ function ingestSample(baseDir, sample, opts = {}) {
   let clock = Date.parse('2026-01-01T10:00:00+08:00');
   const stats = { turns: 0, rawWritten: 0, nodesWritten: 0, failed: [] };
 
+  const useWindow = Boolean(opts.window);
   for (const session of sessionsOf(sample?.conversation)) {
     const dtPrefix = session.dateTime ? `[${session.dateTime}] ` : '';
+    const cleanTurns = [];
     for (const turn of session.turns) {
       const dia = typeof turn?.dia_id === 'string' ? turn.dia_id : '';
       const speaker = typeof turn?.speaker === 'string' ? turn.speaker : 'unknown';
@@ -226,9 +230,8 @@ function ingestSample(baseDir, sample, opts = {}) {
       const text = caption ? `${baseText} [Image: ${caption}]`.trim() : baseText;
       if (!text) continue;
       stats.turns += 1;
+      cleanTurns.push({ dia, speaker, text });
 
-      // 原文层：把 dia_id 以 `[D1:2]` 前缀钉在正文里。这是唯一一处「为了能验收而改写入形状」，
-      // 且它对检索是纯增益的普通文本，不是作弊通道 —— 记忆核侧看不到这个前缀（见下）。
       const raw = appendRawTurn(root, {
         sessionId: `${sampleId}:${session.key}`,
         role: speaker,
@@ -239,20 +242,40 @@ function ingestSample(baseDir, sample, opts = {}) {
       if (raw.ok) stats.rawWritten += 1;
       else stats.failed.push({ where: 'raw', dia, error: raw.error });
       clock += 60_000;
+    }
 
-      // 提炼层：`[日期] Speaker: 正文（含官方 blip_caption 图像描述）`，dia_id 走 tags。
-      // 注意 `validateNode` 只放行 {text, kind, tags, weight, scope}，多给的 `source` 会被丢掉，
-      // 所以证据匹配只能靠 tags —— 这里显式依赖 tags，不依赖 source。
-      const w = writeNode(
-        root,
-        { text: `${dtPrefix}${speaker}: ${text}`, kind: 'life', tags: dia ? [dia, speaker] : [speaker], source: `locomo:${dia}` },
-        { force: true },
-      );
-      if (w.ok) {
-        stats.nodesWritten += 1;
-        if (dia) diaToId.set(dia, w.id);
-      } else {
-        stats.failed.push({ where: 'node', dia, reason: w.reason });
+    if (useWindow) {
+      // 对话问答回合窗口（2-turn 对话块，与真实对话回合存储同口径：解决「问在 A、答在 B」的上下文割裂）
+      for (let i = 0; i < cleanTurns.length; i += 2) {
+        const pair = cleanTurns.slice(i, i + 2);
+        const body = pair.map((t) => `${t.speaker}: ${t.text}`).join('\n');
+        const tags = [...new Set(pair.flatMap((t) => (t.dia ? [t.dia, t.speaker] : [t.speaker])))];
+        const dias = pair.map((t) => t.dia).filter(Boolean);
+        const w = writeNode(
+          root,
+          { text: `${dtPrefix}${body}`, kind: 'life', tags, source: `locomo:${dias.join('+')}` },
+          { force: true },
+        );
+        if (w.ok) {
+          stats.nodesWritten += 1;
+          for (const d of dias) diaToId.set(d, w.id);
+        } else {
+          stats.failed.push({ where: 'node', dia: dias[0] || '', reason: w.reason });
+        }
+      }
+    } else {
+      for (const t of cleanTurns) {
+        const w = writeNode(
+          root,
+          { text: `${dtPrefix}${t.speaker}: ${t.text}`, kind: 'life', tags: t.dia ? [t.dia, t.speaker] : [t.speaker], source: `locomo:${t.dia}` },
+          { force: true },
+        );
+        if (w.ok) {
+          stats.nodesWritten += 1;
+          if (t.dia) diaToId.set(t.dia, w.id);
+        } else {
+          stats.failed.push({ where: 'node', dia: t.dia, reason: w.reason });
+        }
       }
     }
   }
@@ -353,8 +376,37 @@ export async function evaluateLocomoDataset(samples, opts = {}) {
         const adversarial = category === 5 || evidence.length === 0;
 
         report.totalQuestions += 1;
-        // 100% 直调内核原生 retrieve()，不再在评测侧做任何查询改写补丁（双语门控已收进 src/text.mjs 与 src/retrieve.mjs 本体）。
-        const r = retrieve(ing.lib.items, question, ing.cfg, { k: topK, index: ing.index });
+        // 100% 直调内核原生检索链路（按实验参数分别走 retrieve / retrieveEnhanced / deepRecall）
+        let r;
+        if (opts.llmUrl && opts.llmModel) {
+          r = await deepRecall(ing.root, ing.lib.items, question, ing.cfg, {
+            topK,
+            index: ing.index,
+            turnMode: 'work',
+            deep: true,
+            allowRaw: false,
+            entityBridge: Boolean(opts.bridge),
+            llmFollowup: {
+              enabled: true,
+              endpoint: opts.llmUrl,
+              model: opts.llmModel,
+              timeoutMs: 12000,
+              maxFollowups: 2,
+            },
+          });
+        } else if (opts.embedUrl) {
+          r = await retrieveEnhanced(ing.root, ing.lib.items, question, ing.cfg, {
+            topK,
+            index: ing.index,
+            entityBridge: Boolean(opts.bridge),
+          });
+        } else {
+          r = retrieve(ing.lib.items, question, ing.cfg, {
+            k: topK,
+            index: ing.index,
+            ...(opts.bridge ? { entityBridge: true } : {}),
+          });
+        }
         const rawRes = searchRaw(ing.root, question, { limit: topK });
 
         if (adversarial) {
@@ -444,13 +496,36 @@ const USAGE = `用法：
   -h, --help   看这段`;
 
 function parseArgs(argv) {
-  const out = { sample: false, file: null, limit: 0, download: false, json: false, help: false };
+  const out = {
+    sample: false,
+    file: null,
+    limit: 0,
+    download: false,
+    json: false,
+    help: false,
+    window: false,
+    bridge: false,
+    embedUrl: '',
+    embedModel: 'bge-m3',
+    rerankUrl: '',
+    rerankModel: 'bge-reranker-v2-m3',
+    llmUrl: '',
+    llmModel: '',
+  };
   const bad = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--sample') out.sample = true;
     else if (a === '--json') out.json = true;
     else if (a === '--download') out.download = true;
+    else if (a === '--window') out.window = true;
+    else if (a === '--bridge') out.bridge = true;
+    else if (a === '--embed-url') { out.embedUrl = argv[++i] || ''; }
+    else if (a === '--embed-model') { out.embedModel = argv[++i] || 'bge-m3'; }
+    else if (a === '--rerank-url') { out.rerankUrl = argv[++i] || ''; }
+    else if (a === '--rerank-model') { out.rerankModel = argv[++i] || 'bge-reranker-v2-m3'; }
+    else if (a === '--llm-url') { out.llmUrl = argv[++i] || ''; }
+    else if (a === '--llm-model') { out.llmModel = argv[++i] || ''; }
     else if (a === '-h' || a === '--help') out.help = true;
     else if (a === '--file') {
       const v = argv[i + 1];
@@ -602,7 +677,35 @@ async function main(argv) {
       note = '这是自造的小样例，用途是验证链路可跑通，**不是基准成绩**，别引用这几个数字。';
     }
 
-    const report = await evaluateLocomoDataset(samples, { topK: 5 });
+    const evalCfg = (args.embedUrl || args.rerankUrl)
+      ? mergeConfig({
+          ...(args.embedUrl ? {
+            retrieve: { mode: 'full' },
+            embedding: { mode: 'on', endpoint: args.embedUrl, model: args.embedModel, timeoutMs: 30000 },
+          } : {}),
+          ...(args.rerankUrl ? {
+            enhancer: {
+              enabled: true,
+              rerank: {
+                enabled: true,
+                endpoint: args.rerankUrl,
+                model: args.rerankModel,
+                topN: 12,
+                timeoutMs: 30000,
+              },
+            },
+          } : {}),
+        })
+      : mergeConfig({});
+    const report = await evaluateLocomoDataset(samples, {
+      topK: 5,
+      cfg: evalCfg,
+      window: args.window,
+      bridge: args.bridge,
+      embedUrl: args.embedUrl || args.rerankUrl,
+      llmUrl: args.llmUrl,
+      llmModel: args.llmModel,
+    });
     if (args.json) {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     } else {

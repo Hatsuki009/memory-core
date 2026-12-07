@@ -791,7 +791,7 @@ const HANDLERS = {
       const mult = Math.max(1, Math.min(2.5, Number(cfg.retrieve?.deepRecall?.budgetMultiplier) || 1.5));
       const deduped = cfg.retrieve?.dedupeByHash === false ? dr.items : dedupeItems(dr.items);
       const picked = trimByChars(applyQuota(deduped, quota), Math.round((quota.maxChars || 1000) * mult));
-      const memBlock = renderBlock(picked, dr.confidence, { tail: quota.tail }) || '';
+      const memBlock = renderBlock(picked, dr.confidence, { tail: quota.tail, includeEvidence: true }) || '';
       const narrativeBlock = isIsolated ? '' : safeNarrative(ROOT, query, cfg, picked.length);
       const parts = [memBlock, dr.rawEvidenceBlock, narrativeBlock].filter(Boolean);
       return parts.length ? parts.join('\n\n') : '（库里没有找到相关记忆或叙事。空结果是正常答案。）';

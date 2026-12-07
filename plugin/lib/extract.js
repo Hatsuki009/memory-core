@@ -100,7 +100,7 @@ export function buildMemoryExtractionPrompt(messages, opts = {}) {
 ${lines}
 
 只输出 JSON 数组，不要任何解释文字。每项：
-{"text":"一条叙事记忆","kind":"work|life|style|skill","tags":["标签1","标签2"],"why":"为什么值得记（十个字内）"}
+{"text":"一条叙事记忆","kind":"work|life|style|skill","tags":["标签1","标签2"],"evidence":"触发该记忆的关键原话摘录（可选，≤100字）","stability":"stable|normal|volatile","why":"为什么值得记（十个字内）"}
 
 kind 取值：work=技术与任务，life=生活/剧情/关系与情绪事件，style=说话方式与口癖，skill=可复用的操作知识。
 tags 给 1–4 个，优先放核心人名、地名、事件名与绝对日期（YYYY-MM-DD / YYYY-MM）。
@@ -127,7 +127,7 @@ tags 给 1–4 个，优先放核心人名、地名、事件名与绝对日期�
 ${lines}
 
 只输出 JSON 数组，不要任何解释文字。每项：
-{"text":"忠实摘录的原话记忆","kind":"work|life|style|skill","tags":["标签1","标签2"],"why":"摘录理由（十个字内）"}
+{"text":"忠实摘录的原话记忆","kind":"work|life|style|skill","tags":["标签1","标签2"],"evidence":"最关键的一句原话（可选，≤100字）","stability":"stable|normal|volatile","why":"摘录理由（十个字内）"}
 
 kind 取值：work=技术与任务，life=生活/关系/对话原话，style=口癖/语气/表达示范，skill=可复用的操作知识。
 tags 给 1–4 个，优先放说话人、核心对象与绝对日期（YYYY-MM-DD / YYYY-MM）。
@@ -183,9 +183,10 @@ tags 给 1–4 个，优先放说话人、核心对象与绝对日期（YYYY-MM-
 ${lines}
 
 只输出 JSON 数组，不要任何解释文字。每项：
-{"text":"一条事实","kind":"work|life|style|skill","tags":["标签1","标签2"],"why":"为什么值得记（十个字内）"}
+{"text":"一条事实","kind":"work|life|style|skill","tags":["标签1","标签2"],"evidence":"触发该事实的1句原话摘录（可选，≤100字，保留关键细节/措辞）","stability":"stable|normal|volatile","why":"为什么值得记（十个字内）"}
 
 kind 取值：work=技术事实与流程，life=生活与关系，style=说话方式与偏好，skill=可复用的操作知识。
+stability 取值：stable=长期不变的铁律/身份/底线，volatile=临时状态/短期配置/当前任务，normal=一般事实。
 tags 给 1–4 个，优先放核心人名、地名、项目名、专有工具名与绝对日期（YYYY-MM-DD / YYYY-MM），用来精确检索与跨记忆关联。
 
 输出 JSON：`
@@ -394,7 +395,23 @@ export function validateCandidates(rawItems, opts = {}) {
     // 自动写入的来源标记：以后要一键筛掉/回滚全靠它
     if (!tags.includes('自动抽取')) tags.push('自动抽取')
 
-    accepted.push({ text, kind, tags, why: String(item.why ?? '').slice(0, 20) })
+    const stabilityRaw = typeof item.stability === 'string' ? item.stability.trim().toLowerCase() : ''
+    const stability = (stabilityRaw === 'stable' || stabilityRaw === 'normal' || stabilityRaw === 'volatile')
+      ? stabilityRaw
+      : undefined
+    const evRaw = typeof (item.evidence ?? item.quote) === 'string'
+      ? String(item.evidence ?? item.quote).trim().replace(/\s+/g, ' ')
+      : ''
+    const evidence = evRaw ? [...evRaw].slice(0, 180).join('') : undefined
+
+    accepted.push({
+      text,
+      kind,
+      tags,
+      ...(evidence ? { evidence } : {}),
+      ...(stability ? { stability } : {}),
+      why: String(item.why ?? '').slice(0, 20),
+    })
     if (accepted.length >= maxItems) break
   }
 

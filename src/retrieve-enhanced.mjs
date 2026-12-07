@@ -134,12 +134,24 @@ export async function retrieveEnhanced(root, items, query, cfg, opts = {}) {
     }
   }
 
-  // 合并双路候选 seq（BM25 命中 ∪ 余弦 Top-40 命中）
+  // 合并双路候选 seq（BM25 命中 ∪ 余弦 Top-60 命中）并计算双路排名用于 RRF 融合
   const seqs = new Set(bm25Raw.keys());
-  if (cosMap.size > 0) {
-    const topCos = [...cosMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
-    for (const [s] of topCos) seqs.add(s);
+  const bm25RankMap = new Map();
+  const cosRankMap = new Map();
+  if (mode === 'full' && cosMap.size > 0) {
+    const bm25Sorted = [...bm25Raw.entries()].sort((a, b) => b[1] - a[1]);
+    for (let i = 0; i < bm25Sorted.length; i += 1) bm25RankMap.set(bm25Sorted[i][0], i + 1);
+    const topCos = [...cosMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 60);
+    for (let i = 0; i < topCos.length; i += 1) {
+      seqs.add(topCos[i][0]);
+      cosRankMap.set(topCos[i][0], i + 1);
+    }
   }
+
+  const RRF_K = 20;
+  const RRF_COS_W = 1.35;
+  const RRF_BM25_W = 1.0;
+  const RRF_MAX = (RRF_COS_W + RRF_BM25_W) / (RRF_K + 1);
 
   const hardTokens = extractHardTokens(expandedQuery);
   const cands = [];
@@ -153,9 +165,9 @@ export async function retrieveEnhanced(root, items, query, cfg, opts = {}) {
     const salienceFactor = hardHit
       ? bestFactor(hits, (t) => index.df.get(t) ?? 0, index.N, { halfLife: rcfg.hardTokenHalfLife })
       : 0;
-    const coarseScore = clamp01(
+    const linearScore = clamp01(
       scoreItem(
-        { cosine, bm25, createdAt: parseIso(it.created) ?? now, weight: it.weight, kind: it.kind },
+        { cosine, bm25, createdAt: parseIso(it.created) ?? now, weight: it.weight, kind: it.kind, stability: it.stability },
         mode,
         now,
         hardHit,
@@ -169,6 +181,15 @@ export async function retrieveEnhanced(root, items, query, cfg, opts = {}) {
         },
       ),
     );
+    let coarseScore = linearScore;
+    if (mode === 'full' && cosRankMap.size > 0) {
+      const cr = cosRankMap.get(s);
+      const br = bm25RankMap.get(s);
+      const rrf = (cr ? RRF_COS_W / (RRF_K + cr) : 0) + (br ? RRF_BM25_W / (RRF_K + br) : 0);
+      const rrfNorm = clamp01(rrf / RRF_MAX);
+      // 线性分 × RRF 融合（0.50/0.50 实测最优）：让高语义 Top 命中不被 bm25=0 拖入低分，同时保留双路共振与硬标识加成
+      coarseScore = clamp01(0.5 * linearScore + 0.5 * rrfNorm + (hardHit ? 0.08 * salienceFactor : 0));
+    }
     cands.push({ ...it, seq: s, bm25, cosine, hardHit, hits, coarseScore, score: coarseScore, rerankScore: null });
   }
 

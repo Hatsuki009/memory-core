@@ -16,7 +16,7 @@ import { extractHardTokens, hardHits, hasHardHit, tokenSet } from './text.mjs';
 import { bestFactor } from './salience.mjs';
 import { DEFAULT_COOCCUR_BOOST, cooccurrence, queryPieces, weightedPieces } from './cooccur.mjs';
 import { buildEntityIndex, expandByEntityBridge } from './entity-bridge.mjs';
-import { DEFAULT_SCOPE_BOOST, clamp01, confidenceOf, minScoreFor, scoreItem } from './score.mjs';
+import { DEFAULT_SCOPE_BOOST, clamp01, confidenceOf, detectTemporalIntent, minScoreFor, scoreItem } from './score.mjs';
 import { parseIso } from './time.mjs';
 import { bm25Options } from './config.mjs';
 import { idf } from './bm25.mjs';
@@ -277,6 +277,7 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
   }
 
   const cands = [];
+  const temporalIntent = detectTemporalIntent(query);
   for (const s of seqs) {
     const it = bySeq.get(s);
     if (!it) continue;
@@ -300,7 +301,7 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
     const co = cooccurrence(haystackOf(it), pieces, { halfLife: rcfg.cooccurHalfLife });
     const coBoost = co.score * (rcfg.cooccurBoost ?? DEFAULT_COOCCUR_BOOST);
     const score = clamp01(scoreItem(
-      { cosine: 0, bm25, createdAt: parseIso(it.created) ?? now, weight: it.weight, kind: it.kind },
+      { cosine: 0, bm25, createdAt: parseIso(it.created) ?? now, weight: it.weight, kind: it.kind, stability: it.stability },
       mode,
       now,
       hardHit,
@@ -310,6 +311,7 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
         hardTokenScale: salienceFactor, // 见 score.mjs：加成的实际大小
         defaultWeight: rcfg.defaultWeight,
         halfLifeDays: rcfg.halfLifeDays,
+        temporalIntent,
       },
     ) + coBoost);
     cands.push({ ...it, seq: s, bm25, hardHit, hits, salienceFactor, cooccur: co.score, coBoost, score });
