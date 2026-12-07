@@ -6,7 +6,7 @@
 //      近 N 天阶段叙事草稿与免疫体检（重复/过期/僵尸/谱系）；配了轻量模型时可选精炼润色；
 //   3. 全部落盘动作走现有唯一正本入口（addHabit / markDead / writeNode），可撤销可回滚。
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve as resolvePath } from 'node:path';
 
 import { buildDigest, dateKey } from './digest.mjs';
@@ -15,7 +15,7 @@ import { DEFAULT_PERSONA_ID, filterByPersonaScope, normalizePersonaId, personaTa
 import { rawFileOf, searchRaw } from './raw.mjs';
 import { loadLibrary, markDead, readWriteLog, writeNode } from './store.mjs';
 import { normalizeForHash } from './text.mjs';
-import { localIso, parseIso } from './time.mjs';
+import { localIso, localMonth, parseIso } from './time.mjs';
 import { summarizeUsegate } from './usegate.mjs';
 
 const SLEEP_DIR = 'review';
@@ -366,11 +366,47 @@ const SLEEP_POLICY_FILE = 'sleep-policy.json';
 const DEFAULT_SLEEP_POLICY = {
   autoRun: true,
   intervalHours: 24,
+  lookbackDays: 7,
   autoArchiveZombies: false,
   zombieMinInjected: 5,
   lastAutoRunAt: '',
   lastAutoArchived: 0,
 };
+
+/** 旁路追加夜间巩固决策特征日志（logs/sleep-decisions-YYYYMM.jsonl），为可审计与未来自适应策略提供数据底座。 */
+function appendSleepDecisionLog(root, entry, now = new Date()) {
+  try {
+    const file = join(root, 'logs', `sleep-decisions-${localMonth(now)}.jsonl`);
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${JSON.stringify({ v: 1, ts: localIso(now), ...entry })}\n`, 'utf8');
+  } catch {
+    /* 决策审计日志永不阻塞主流程 */
+  }
+}
+
+/** 读取最近的夜间巩固决策特征日志（新到旧，永不抛）。 */
+export function readSleepDecisionLog(root, { limit = 50 } = {}) {
+  try {
+    const dir = join(root, 'logs');
+    if (!existsSync(dir)) return [];
+    const files = readdirSync(dir)
+      .filter((f) => /^sleep-decisions-\d{6}\.jsonl$/.test(f))
+      .sort()
+      .reverse();
+    const out = [];
+    const cap = Math.max(1, Math.min(200, Number(limit) || 50));
+    for (const f of files) {
+      const lines = readFileSync(join(dir, f), 'utf8').split(/\r?\n/).filter((l) => l.trim()).reverse();
+      for (const line of lines) {
+        try { out.push(JSON.parse(line)); } catch { /* skip bad line */ }
+        if (out.length >= cap) return out;
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
 
 export function readSleepPolicy(root) {
   try {
@@ -381,6 +417,7 @@ export function readSleepPolicy(root) {
     return {
       autoRun: typeof saved.autoRun === 'boolean' ? saved.autoRun : DEFAULT_SLEEP_POLICY.autoRun,
       intervalHours: Math.max(1, Math.min(168, Number(saved.intervalHours) || DEFAULT_SLEEP_POLICY.intervalHours)),
+      lookbackDays: Math.max(1, Math.min(90, Number(saved.lookbackDays) || DEFAULT_SLEEP_POLICY.lookbackDays)),
       autoArchiveZombies: typeof saved.autoArchiveZombies === 'boolean' ? saved.autoArchiveZombies : false,
       zombieMinInjected: Math.max(2, Math.min(50, Number(saved.zombieMinInjected) || DEFAULT_SLEEP_POLICY.zombieMinInjected)),
       lastAutoRunAt: typeof saved.lastAutoRunAt === 'string' ? saved.lastAutoRunAt : '',
@@ -398,6 +435,9 @@ export function writeSleepPolicy(root, patch = {}) {
     intervalHours: patch.intervalHours !== undefined
       ? Math.max(1, Math.min(168, Number(patch.intervalHours) || cur.intervalHours))
       : cur.intervalHours,
+    lookbackDays: patch.lookbackDays !== undefined
+      ? Math.max(1, Math.min(90, Number(patch.lookbackDays) || cur.lookbackDays))
+      : cur.lookbackDays,
     autoArchiveZombies: typeof patch.autoArchiveZombies === 'boolean'
       ? patch.autoArchiveZombies
       : cur.autoArchiveZombies,
@@ -417,7 +457,8 @@ export function writeSleepPolicy(root, patch = {}) {
  * P17 定时检查入口：超过 intervalHours 后自动运行睡眠整理；
  * 分级自治边界：
  *   - 习惯升格 / 永久档改写：永远仅写入待审简报，绝不自动篡改；
- *   - 低风险高置信僵尸（注入 ≥ zombieMinInjected 次且 0 引用）：仅在 autoArchiveZombies=true 时自动墓碑归档。
+ *   - 低风险高置信僵尸（注入 ≥ zombieMinInjected 次且 0 引用）：仅在 autoArchiveZombies=true 时自动墓碑归档；
+ *   - 每次评估均向 `logs/sleep-decisions-YYYYMM.jsonl` 记录输入特征与决策结果，保持全链路可审计。
  */
 export function maybeRunScheduledSleep(root, opts = {}) {
   const now = opts.now ?? new Date();
@@ -431,21 +472,65 @@ export function maybeRunScheduledSleep(root, opts = {}) {
     return { ok: true, ran: false, reason: 'not-due', policy };
   }
 
-  const sleepRes = runSleepConsolidation(root, { now, lookbackDays: opts.lookbackDays ?? 7, personaId: opts.personaId });
+  const runDate = dateKey(now);
+  const sleepRes = runSleepConsolidation(root, {
+    now,
+    lookbackDays: opts.lookbackDays ?? policy.lookbackDays ?? 7,
+    personaId: opts.personaId,
+  });
   const archivedIds = [];
-  if (policy.autoArchiveZombies) {
-    const immune = buildImmuneReport(root, { now, days: 30 });
-    for (const z of immune.zombies || []) {
+  const immune = buildImmuneReport(root, { now, days: 30 });
+  for (const z of immune.zombies || []) {
+    const createdMs = parseIso(z.created)?.getTime();
+    const ageDays = Number.isFinite(createdMs) ? Math.max(0, Number(((now.getTime() - createdMs) / 86400_000).toFixed(2))) : null;
+    const features = {
+      injected: z.injected ?? 0,
+      referenced: 0,
+      ageDays,
+      kind: z.kind,
+      threshold: policy.zombieMinInjected,
+    };
+    let decision = 'skipped-policy-off';
+    if (policy.autoArchiveZombies) {
       if ((z.injected ?? 0) >= policy.zombieMinInjected) {
         const mr = markDead(root, z.id, { now });
-        if (mr?.ok) archivedIds.push(z.id);
+        if (mr?.ok) {
+          archivedIds.push(z.id);
+          decision = 'archived';
+        } else {
+          decision = 'archive-failed';
+        }
+      } else {
+        decision = 'skipped-below-threshold';
       }
     }
+    appendSleepDecisionLog(root, {
+      type: 'zombie_eval',
+      runDate,
+      nodeId: z.id,
+      features,
+      decision,
+    }, now);
   }
   const updatedPolicy = writeSleepPolicy(root, {
     lastAutoRunAt: localIso(now),
     lastAutoArchived: archivedIds.length,
   });
+  appendSleepDecisionLog(root, {
+    type: 'run_summary',
+    runDate,
+    policy: {
+      intervalHours: updatedPolicy.intervalHours,
+      lookbackDays: updatedPolicy.lookbackDays,
+      autoArchiveZombies: updatedPolicy.autoArchiveZombies,
+      zombieMinInjected: updatedPolicy.zombieMinInjected,
+    },
+    scannedRecent: sleepRes.report?.scannedRecent ?? 0,
+    suggestionCount: sleepRes.report?.suggestions?.length ?? 0,
+    isolatedUngrounded: sleepRes.report?.isolatedUngrounded ?? 0,
+    evaluatedZombies: (immune.zombies || []).length,
+    archivedCount: archivedIds.length,
+  }, now);
   return {
     ok: true,
     ran: true,

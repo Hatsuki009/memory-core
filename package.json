@@ -31,9 +31,10 @@
     "local-first"
   ],
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test --test-concurrency=4 test/*.test.mjs",
     "test:watch": "node --test --watch test/",
-    "test:plugin": "node plugin/selftest.mjs"
+    "test:plugin": "node plugin/selftest.mjs",
+    "repro": "node eval/repro.mjs"
   },
   "files": [
     "src/*.mjs",

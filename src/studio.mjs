@@ -41,6 +41,7 @@ import {
   buildImmuneReport,
   healUngroundedNodes,
   maybeRunScheduledSleep,
+  readSleepDecisionLog,
   readSleepPolicy,
   readSleepReport,
   rejectSleepSuggestion,
@@ -2091,9 +2092,14 @@ export function createStudioServer(opts = {}) {
         return;
       }
 
-      // P17：夜间自动代谢与分级自治策略配置
+      // P17：夜间自动代谢与分级自治策略配置 + 决策特征审计流水
       if (method === 'GET' && pathname === '/api/sleep/policy') {
         sendJson(res, 200, { ok: true, policy: readSleepPolicy(root) });
+        return;
+      }
+      if (method === 'GET' && pathname === '/api/sleep/decisions') {
+        const limit = Number(url.searchParams.get('limit') || 50);
+        sendJson(res, 200, { ok: true, items: readSleepDecisionLog(root, { limit }) });
         return;
       }
       if (method === 'POST' && pathname === '/api/sleep/policy') {

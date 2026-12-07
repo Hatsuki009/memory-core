@@ -9,6 +9,7 @@ import {
   buildImmuneReport,
   healUngroundedNodes,
   maybeRunScheduledSleep,
+  readSleepDecisionLog,
   readSleepPolicy,
   writeSleepPolicy,
 } from '../src/sleep-consolidate.mjs';
@@ -55,6 +56,12 @@ test('P17：夜间自动代谢调度、防重跳过与低风险高置信僵尸�
     const lib = loadLibrary(root);
     assert.equal(lib.live.some((n) => n.id === nHi.id), false);
     assert.equal(lib.live.some((n) => n.id === nLo.id), true);
+
+    // 验证决策特征审计日志 logs/sleep-decisions-YYYYMM.jsonl 完整记录输入特征与决策结果
+    const dlog = readSleepDecisionLog(root, { limit: 20 });
+    assert.ok(dlog.some((e) => e.type === 'run_summary' && e.archivedCount === 1));
+    assert.ok(dlog.some((e) => e.type === 'zombie_eval' && e.nodeId === nHi.id && e.decision === 'archived' && e.features.injected === 5));
+    assert.ok(dlog.some((e) => e.type === 'zombie_eval' && e.nodeId === nLo.id && e.decision === 'skipped-below-threshold'));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
