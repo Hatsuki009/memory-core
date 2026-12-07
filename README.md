@@ -1,6 +1,7 @@
 # MemoryCore (formerly memorycore-fishmem)
 
 [![CI](https://github.com/Hatsuki009/memory-core/actions/workflows/ci.yml/badge.svg)](https://github.com/Hatsuki009/memory-core/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/memory-core)](https://www.npmjs.com/package/memory-core)
 [![Release](https://img.shields.io/github/v/release/Hatsuki009/memory-core)](https://github.com/Hatsuki009/memory-core/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](./LICENSE)
 
@@ -17,14 +18,15 @@ Node 18+。整个库就是几个 `.jsonl` 加几个 `.md`，`grep` 得动、`dif
 
 ```bash
 # 1. 一键启动（数据默认持久化在 ~/.memory-core/memory，不随 npx 缓存丢失）
-npx github:Hatsuki009/memory-core
+npx memory-core
+# 或全局安装：npm i -g memory-core && memory-core
 
 # 2. 打开浏览器中枢：http://127.0.0.1:3737/
 # 3. 接入任意客户端（Cherry Studio / ChatBox / OpenWebUI / 任意 OpenAI 兼容客户端）：
 #    把 Base URL 改为 http://127.0.0.1:3739/v1，API Key 与模型名照旧！
 #
 #    或者一键接入 MCP（Claude Code / Cursor / Windsurf / Cline）：
-npx github:Hatsuki009/memory-core connect claude --write
+npx memory-core connect claude --write
 ```
 
 > **分支与版本**：`main` 为面向公众的稳定发版分支；`dev` 为前沿实验开发分支。完整版本演进见 **[CHANGELOG.md](./CHANGELOG.md)**。

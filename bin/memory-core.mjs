@@ -25,7 +25,7 @@ function printHelp() {
       'MemoryCore (formerly memorycore-fishmem) — 可审计的本地机械生命记忆核',
       '',
       '30 秒一键启动（默认拉起 Studio 3737 + 透明反代 3739）：',
-      '  npx github:Hatsuki009/memory-core',
+      '  npx memory-core',
       '  memory-core [--port 3737] [--dir <记忆目录>] [--proxy-upstream <上游URL>]',
       '',
       '子命令：',
