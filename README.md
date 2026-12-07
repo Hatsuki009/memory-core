@@ -64,7 +64,7 @@ node eval/locomo-adapter.mjs --download      # 拉 LoCoMo 全量到 eval/dataset
 node eval/locomo-adapter.mjs --file eval/datasets/locomo10.json --json
 ```
 
-**多基准实测基线**（2026-12-04，零向量、零 Embedding、100% 原生 `retrieve()` 无评测侧查询补丁，所有脚本均在 `eval/` 目录可一键复现）：
+**多基准实测基线**（2026-12-07 实测，所有脚本均在 `eval/` 目录可一键复现，完整分项消融明细见 **[eval/BENCHMARKS.md](./eval/BENCHMARKS.md)**）：
 
 | 基准集 | 规模与语言 | 检索层原生实测（`K=5`） | 本地延迟 |
 |---|---|---|---|
