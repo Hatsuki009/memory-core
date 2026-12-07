@@ -799,6 +799,16 @@
 
         <div class="bento-card">
           <div class="bento-head">
+            <div class="bento-title">🌿 P19 角色成长年轮（自传体时间线 · 审阅通过后跨天自动唤起）</div>
+            <div class="row-ops">
+              <button class="btn btn-primary btn-sm" id="btnGenBioRing">🌱 生成本周年轮（0 Token）</button>
+            </div>
+          </div>
+          <div id="bioRingListBox"></div>
+        </div>
+
+        <div class="bento-card">
+          <div class="bento-head">
             <div class="bento-title">🧹 P18 历史无溯源孤儿治理 <span class="tag iso mono" id="orphanCountTag">0 条</span></div>
             <div class="row-ops">
               <button class="btn btn-primary btn-sm" id="btnBatchBackfill">🔍 批量反查 raw/ 回填前 20 条</button>
@@ -1514,12 +1524,13 @@ async function renderImmuneSleepPage(forceSleepRun) {
   sp.innerHTML = personas().map((p) => `<option value="${esc(p.id)}">${esc(p.id)}（${esc(p.name)}）</option>`).join('');
   sp.value = personas().some((x) => x.id === prev) ? prev : 'default';
 
-  const [im, sl, pol] = await Promise.all([
+  const [im, sl, pol, bio] = await Promise.all([
     api('/api/immune'),
     forceSleepRun
       ? api('/api/sleep/run', { method: 'POST', body: JSON.stringify({ personaId: sp.value, lookbackDays: 7 }) })
       : api('/api/sleep'),
     api('/api/sleep/policy').catch(() => ({ policy: null })),
+    api('/api/biography?personaId=' + encodeURIComponent(sp.value)).catch(() => ({ rings: [] })),
   ]);
   immuneCache = im;
   sleepCache = sl?.report || null;
@@ -1629,6 +1640,37 @@ async function renderImmuneSleepPage(forceSleepRun) {
     };
   });
 
+  // P19 角色成长年轮时间线
+  const rings = bio?.rings || [];
+  $('bioRingListBox').innerHTML = rings.length
+    ? rings.slice(0, 8).map((r) => `
+        <div class="row-item" style="align-items:flex-start;">
+          <div class="row-main">
+            <div class="row-title">${esc(r.title)} <span class="tag ${r.status === 'approved' ? 'live' : 'iso'}">${r.status === 'approved' ? '● 已采纳注入' : '待审阅'}</span> <span class="tag mono">溯源 ${(r.evidenceRefs || []).length} / 节点 ${(r.sourceNodeIds || []).length}</span></div>
+            <div class="row-sub" style="color:var(--text-2);margin-top:4px;">${esc(r.summary)}</div>
+          </div>
+          <div class="row-ops">
+            ${r.status === 'approved' ? '' : `<button class="btn btn-primary btn-sm" data-bio-ok="${esc(r.id)}">✅ 采纳</button>`}
+            <button class="btn btn-danger btn-sm" data-bio-del="${esc(r.id)}">删</button>
+          </div>
+        </div>`).join('')
+    : '<div class="muted">该角色尚未生成成长年轮，点右上角「生成本周年轮」从近期可溯源记忆中提炼（0 Token）。</div>';
+
+  $('bioRingListBox').querySelectorAll('[data-bio-ok]').forEach((b) => {
+    b.onclick = async () => {
+      await api('/api/biography/approve', { method: 'POST', body: JSON.stringify({ personaId: sp.value, id: b.dataset.bioOk }) });
+      toast('已采纳该圈成长年轮，跨天/聊往事时自动唤起');
+      renderImmuneSleepPage(false);
+    };
+  });
+  $('bioRingListBox').querySelectorAll('[data-bio-del]').forEach((b) => {
+    b.onclick = async () => {
+      await api('/api/biography', { method: 'DELETE', body: JSON.stringify({ personaId: sp.value, id: b.dataset.bioDel }) });
+      toast('已删除年轮');
+      renderImmuneSleepPage(false);
+    };
+  });
+
   // P18 历史无溯源孤儿治理列表
   const orphanTotal = im.summary?.ungroundedAutoCount ?? 0;
   $('orphanCountTag').textContent = `${orphanTotal} 条`;
@@ -1734,6 +1776,15 @@ $('btnBatchBackfill').onclick = async () => {
   toast(`扫描 ${r.scanned} 条：成功回填原话锚点 ${r.healedCount} 条，未命中 ${r.unmatchedCount} 条`);
   renderImmuneSleepPage(false);
 };
+$('btnGenBioRing').onclick = async () => {
+  try {
+    const pid = $('sleepPersonaSel').value || activeProxyPersona();
+    await api('/api/biography/generate', { method: 'POST', body: JSON.stringify({ personaId: pid, lookbackDays: 7 }) });
+    toast(`已为「${pid}」生成一圈成长年轮（待审阅）`);
+    renderImmuneSleepPage(false);
+  } catch (e) { toast(e.message, true); }
+};
+$('sleepPersonaSel').onchange = () => renderImmuneSleepPage(false);
 
 // ==================== 4. tobs 与网关页 ====================
 async function renderRoutingPage() {

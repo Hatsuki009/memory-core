@@ -27,6 +27,14 @@ import { fileURLToPath } from 'node:url';
 import { mergeConfig, parseConfig, serializeConfig } from './config.mjs';
 import { KINDS, loadLibrary, markDead, writeNode } from './store.mjs';
 import {
+  approveBiographyRing,
+  buildBiographyBlock,
+  deleteBiographyRing,
+  listBiographyRings,
+  shouldInjectBiography,
+  synthesizeBiographyRing,
+} from './biography.mjs';
+import {
   applySleepSuggestion,
   buildImmuneReport,
   healUngroundedNodes,
@@ -588,10 +596,19 @@ export function assembleContext(root, query, opts = {}) {
     habitsBlock = '';
   }
 
+  let biographyBlock = '';
+  try {
+    if (shouldInjectBiography(q, { hasWakeup: Boolean(wakeupBlock) })) {
+      biographyBlock = buildBiographyBlock(root, { personaId, maxChars: 240, maxRings: 2 }).block || '';
+    }
+  } catch {
+    biographyBlock = '';
+  }
+
   const drill = drillEvidenceBlock(root, picked, q);
   const evidenceBlock = drill.block;
 
-  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, evidenceBlock, skillBlock, recentCrossBlock, narrativeBlock, habitsBlock].filter(Boolean);
+  const parts = [pinnedBlock, wakeupBlock, exemplarBlock, taskBlock, memBlock, evidenceBlock, skillBlock, recentCrossBlock, narrativeBlock, biographyBlock, habitsBlock].filter(Boolean);
   const text = parts.join('\n\n');
 
   if (opts.recordUsegate && sid && picked.length) {
@@ -621,6 +638,7 @@ export function assembleContext(root, query, opts = {}) {
       skills: skillBlock,
       recentCross: recentCrossBlock,
       narrative: narrativeBlock,
+      ...(biographyBlock ? { biography: biographyBlock } : {}),
       habits: habitsBlock,
     },
     ...(drill.triggered ? { evidenceDrill: { triggered: true, hits: drill.hits, missing: drill.missing } } : {}),
@@ -724,6 +742,7 @@ export async function assembleContextAsync(root, query, opts = {}) {
     blocks.skills,
     blocks.recentCross,
     blocks.narrative,
+    blocks.biography,
     // 习惯层永远最后一块：注意这里必须**显式列出** —— 上面用的是 `{ ...base.blocks }`，
     // 展开只搬字段、不会重建 parts 数组，漏写这一行 = 异步路径静默丢习惯。
     blocks.habits,
@@ -2588,6 +2607,42 @@ export function createStudioServer(opts = {}) {
           limit: body?.limit ?? 20,
         });
         sendJson(res, 200, out);
+        return;
+      }
+
+      // P19：自传体成长年轮（按角色物理隔离、可追溯、需审阅通过才注入）
+      if (method === 'GET' && pathname === '/api/biography') {
+        const pid = normalizePersonaId(url.searchParams.get('personaId')) || DEFAULT_PERSONA_ID;
+        const limit = Number(url.searchParams.get('limit') || 20);
+        sendJson(res, 200, { ok: true, personaId: pid, rings: listBiographyRings(root, { personaId: pid, limit }) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/biography/generate') {
+        const body = await readJsonBody(req);
+        const pid = normalizePersonaId(body?.personaId) || DEFAULT_PERSONA_ID;
+        const out = synthesizeBiographyRing(root, {
+          personaId: pid,
+          lookbackDays: body?.lookbackDays ?? 7,
+          title: body?.title,
+          summary: body?.summary,
+          autoApprove: body?.autoApprove === true,
+        });
+        sendJson(res, out.ok ? 200 : 400, { ...out, rings: listBiographyRings(root, { personaId: pid }) });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/biography/approve') {
+        const body = await readJsonBody(req);
+        const pid = normalizePersonaId(body?.personaId) || DEFAULT_PERSONA_ID;
+        const out = approveBiographyRing(root, String(body?.id || ''), { personaId: pid, summary: body?.summary });
+        sendJson(res, out.ok ? 200 : 400, { ...out, rings: listBiographyRings(root, { personaId: pid }) });
+        return;
+      }
+      if (method === 'DELETE' && pathname === '/api/biography') {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const pid = normalizePersonaId(body?.personaId || url.searchParams.get('personaId')) || DEFAULT_PERSONA_ID;
+        const id = String(body?.id || url.searchParams.get('id') || '');
+        const out = deleteBiographyRing(root, id, { personaId: pid });
+        sendJson(res, out.ok ? 200 : 400, { ...out, rings: listBiographyRings(root, { personaId: pid }) });
         return;
       }
 
