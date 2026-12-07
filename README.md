@@ -1,11 +1,29 @@
-# fishmem
+# MemoryCore (formerly fishmem)
 
 #本句由发布者本人标注：12月2日之前的工作99%均由deepseek v4.1 flash进行，2日以后采取gemini 4 neon统筹及发布，本人只负责整体思路及修改方向。另一个项目modelhub为本项目的附属品，不一定好用，但自己玩玩应该够了。其余内容均由AI完成。
 
-面向长期陪伴与自主演进的 **「机械生命记忆核」**——单机、纯文件可 git 的长期记忆系统。给一个长期跑着的 AI 助手用：**它写，它后来自个儿搜**。
+面向长期陪伴与自主演进的 **「可审计机械生命记忆核」**——单机、纯文件可 git 的长期记忆系统。给一个长期跑着的 AI 助手用：**它写，它后来自个儿搜**。
 
 Node 18+。整个库就是几个 `.jsonl` 加几个 `.md`，`grep` 得动、`diff` 看得懂、`git` 提得走。
 换模型、换壳、换工具，记忆与灵魂仍是同一份 —— **换脑不换魂，搬家不死档**。
+
+## ⚡ 30 秒公众一键启动
+
+无需配置数据库、无需修改现有客户端，一条命令拉起 **Bento Studio（`3737`）+ 透明记忆反代（`3739`）**：
+
+```bash
+# 1. 一键启动（数据默认持久化在 ~/.memory-core/memory，不随 npx 缓存丢失）
+npx github:Hatsuki009/memory-core
+
+# 2. 打开浏览器中枢：http://127.0.0.1:3737/
+# 3. 接入任意客户端（Cherry Studio / ChatBox / OpenWebUI / 任意 OpenAI 兼容客户端）：
+#    把 Base URL 改为 http://127.0.0.1:3739/v1，API Key 与模型名照旧！
+#
+#    或者一键接入 MCP（Claude Code / Cursor / Windsurf / Cline）：
+npx github:Hatsuki009/memory-core connect claude --write
+```
+
+> **分支说明**：`main` 为面向公众的稳定发版分支；`dev` 为前沿实验与自用开发分支（稳定后合并至 `main`）。
 
 ## 四个入口（任意平台 1 分钟无感接入）
 

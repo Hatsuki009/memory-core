@@ -1,7 +1,7 @@
 {
-  "name": "dsh-fishmem",
+  "name": "memory-core",
   "version": "1.4.0",
-  "description": "fishmem 本地独立记忆核：纯文件可 git、1-hop 实体桥接与双速深回忆、P9 习惯层、单大脑×可热插拔专业皮层（/skill）、单角色物理隔离 raw/ 与三档蒸馏粒度、伴随透明反代（路径硬隔离 + /persona 0 Token 热切）、10 工具 MCP Server、LoRA 数据套件与本机 Studio 工作台",
+  "description": "MemoryCore (formerly fishmem): local-first, git-friendly auditable memory core for AI companions & agents — ESSENCE/EVIDENCE dual-plane drill-down, immune audit & sleep consolidation, 78.91% LoCoMo RRF hybrid recall, session-level /persona /model /skill proxy (3739), 10-tool MCP & Bento Studio (3737).",
   "license": "MIT",
   "type": "module",
   "main": "plugin/lib/index.js",
@@ -12,6 +12,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
+    "memory-core": "bin/memory-core.mjs",
     "mem": "bin/mem.mjs",
     "mem-mcp": "bin/mem-mcp.mjs",
     "mem-ui": "bin/mem-ui.mjs",

@@ -245,7 +245,7 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
       const htmlRes = await fetch(`${base}/`);
       assert.equal(htmlRes.status, 200);
       const html = await htmlRes.text();
-      assert.match(html, /fishmem Studio/);
+      assert.match(html, /MemoryCore Studio|fishmem Studio/);
 
       // 保存带密钥的模型档案并验证脱敏（P3-7）
       const pRes = await fetch(`${base}/api/providers`, {

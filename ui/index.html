@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>fishmem Studio · 机械生命记忆核中枢</title>
+<title>MemoryCore Studio · 可审计的机械生命记忆核</title>
 <style>
   /* 默认主题：曜石琥珀（Obsidian Amber · 暖炭黑 + 琥珀金） */
   :root,
@@ -559,8 +559,8 @@
     <div class="nav-brand">
       <span class="brand-orb"></span>
       <div>
-        <div class="brand-title">fishmem Studio</div>
-        <div class="brand-sub">机械生命记忆核中枢</div>
+        <div class="brand-title">MemoryCore</div>
+        <div class="brand-sub">可审计的机械生命记忆核</div>
       </div>
     </div>
 
@@ -568,7 +568,7 @@
     <button class="nav-btn active" data-page="home"><span>⚡</span><span>控制首页</span></button>
     <button class="nav-btn" data-page="personas"><span>🎭</span><span>角色与拆卡</span><span class="pill-cnt" id="navPersonaCnt">0</span></button>
     <button class="nav-btn" data-page="immune"><span>🩺</span><span>体检与睡眠</span><span class="pill-cnt" id="navZombieCnt">0</span></button>
-    <button class="nav-btn" data-page="routing"><span>🤖</span><span>tobs 与网关</span><span class="pill-cnt" id="navTobsCnt">0</span></button>
+    <button class="nav-btn" data-page="routing"><span>🔌</span><span>接入与网关</span><span class="pill-cnt" id="navTobsCnt">0</span></button>
 
     <div class="nav-sec">下级工具</div>
     <button class="nav-btn" data-page="chat"><span>💬</span><span>海马体试聊</span></button>
@@ -798,8 +798,28 @@
         </div>
       </section>
 
-      <!-- ==================== 4. tobs 接管与网关模型 ==================== -->
+      <!-- ==================== 4. 通用客户端接入与网关模型 ==================== -->
       <section class="page" id="page-routing">
+        <div class="bento-card">
+          <div class="bento-head">
+            <div class="bento-title">🚀 1 分钟通用客户端接入（Cherry Studio / ChatBox / Cursor / Claude Code）</div>
+          </div>
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">方式一：透明 OpenAI 反代（任意支持自定义 Base URL 的客户端）</div>
+              <div class="row-sub mono">Base URL: http://127.0.0.1:3739/v1 · 原 API Key 与模型名照旧，聊天内支持 /persona、/model、/skill 0 Token 热切</div>
+            </div>
+            <button class="btn btn-sm" onclick="navigator.clipboard?.writeText('http://127.0.0.1:3739/v1');toast('已复制反代地址 http://127.0.0.1:3739/v1')">复制地址</button>
+          </div>
+          <div class="row-item" style="margin-bottom:0;">
+            <div class="row-main">
+              <div class="row-title">方式二：一键接入 MCP（Claude Code / Cursor / Windsurf / Cline）</div>
+              <div class="row-sub mono">npx github:Hatsuki009/memory-core connect claude --write</div>
+            </div>
+            <button class="btn btn-sm" onclick="navigator.clipboard?.writeText('npx github:Hatsuki009/memory-core connect claude --write');toast('已复制 MCP 接入命令')">复制命令</button>
+          </div>
+        </div>
+
         <div class="bento-card">
           <div class="bento-head">
             <div class="bento-title">🔀 3739 伴随反代上游热切（免重启实时生效）</div>
@@ -809,22 +829,25 @@
             </div>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-            <input class="input mono" id="upUrlInput" style="flex:1;min-width:260px;" placeholder="实时上游地址…" />
+            <input class="input mono" id="upUrlInput" style="flex:1;min-width:260px;" placeholder="实时上游地址（如 https://api.deepseek.com/v1 或本地网关）…" />
             <button class="btn btn-primary btn-sm" id="btnSaveUpstream">应用自定义地址</button>
           </div>
           <div id="routingGatewayPills" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;"></div>
         </div>
 
-        <div class="bento-card">
-          <div class="bento-head">
-            <div class="bento-title">🤖 本机 tobs Bot 自动发现与零侵入接管</div>
-            <div class="row-ops">
+        <details class="bento-card" style="cursor:pointer;">
+          <summary style="list-style:none;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:14.5px;color:var(--text-strong);">
+            <span>⚙️ 进阶接入：本机 tobs Bot 自动发现与零侵入接管（点击展开）</span>
+            <span class="muted">高级自用工具</span>
+          </summary>
+          <div style="margin-top:14px;cursor:default;">
+            <div class="row-ops" style="margin-bottom:10px;justify-content:flex-end;">
               <button class="btn btn-sm" id="btnRescanTobs">重新扫描</button>
               <button class="btn btn-primary btn-sm" id="btnSyncAllTobs">一键全部同步并接管</button>
             </div>
+            <div id="tobsListBox"></div>
           </div>
-          <div id="tobsListBox"></div>
-        </div>
+        </details>
       </section>
 
       <!-- ==================== 5. 下级页面：海马体试聊调试 ==================== -->
@@ -910,7 +933,7 @@ const PAGE_META = {
   home: ['⚡ 控制首页', '高频切换一屏直达：反代角色热切、跨端采集/注入开关、习惯层与网关路由'],
   personas: ['🎭 角色与拆卡', '管理多角色独立人格、三档蒸馏粒度、永久档，并支持拖入源文件 0 Token 自动拆卡'],
   immune: ['🩺 体检与睡眠', 'P14 记忆免疫体检（僵尸切除 + 原话谱系 + 写侧流水）与 P15 睡眠整理反刍'],
-  routing: ['🤖 tobs 与网关', '3739 伴随反代上游免重启热切、本机 tobs Bot 自动发现与 ModelHub 接管'],
+  routing: ['🔌 接入与网关', '1 分钟接入 Cherry Studio / ChatBox / Claude Code / Cursor，以及 3739 伴随反代上游免重启热切'],
   chat: ['💬 海马体试聊（下级调试页）', '直连模型测试当前角色的记忆注入、采集与蒸馏效果'],
 };
 
