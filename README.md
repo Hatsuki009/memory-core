@@ -1,4 +1,4 @@
-# MemoryCore (formerly fishmem)
+# MemoryCore (formerly memorycore-fishmem)
 
 #本句由发布者本人标注：12月2日之前的工作99%均由deepseek v4.1 flash进行，2日以后采取gemini 4 neon统筹及发布，本人只负责整体思路及修改方向。另一个项目modelhub为本项目的附属品，不一定好用，但自己玩玩应该够了。其余内容均由AI完成。
 
