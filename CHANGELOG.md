@@ -3,13 +3,17 @@
 All notable changes to **MemoryCore** (formerly `memorycore-fishmem`) are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
-## [Unreleased] (`dev` branch)
+## [1.5.0] - 2026-12-07
 
 ### Added
-- **Scheduled Nightly Consolidation & Tiered Autonomy**: configurable 24h background consolidation (`memory/sleep-policy.json`) with strict safety boundaries — high-risk actions (habits / pinned memory) always require human approval, while high-confidence unused entries can optionally be archived automatically.
+- **Scheduled Nightly Consolidation & Tiered Autonomy**: configurable 24h background consolidation (`memory/sleep-policy.json`, `GET/POST /api/sleep/policy`) with strict safety boundaries — high-risk actions (habits / pinned memory) always require human approval, while high-confidence unused entries (≥5 injections, 0 references) can optionally be archived automatically.
 - **Visual Evidence Drill-Down & Historical Backfill**: inline raw transcript preview (`POST /api/evidence/read`) directly in Studio, plus batch backfill / manual verify / tombstone cleanup (`POST /api/immune/orphans/heal`) for legacy ungrounded auto-extracted nodes.
 - **Autobiographical Growth Rings**: per-persona isolated growth timelines (`biography.jsonl`) grounded with `evidenceRefs[]`, human-approved before on-demand wakeup/narrative recall (`GET/POST/DELETE /api/biography`).
 - **Progressive Disclosure UX**: removed internal milestone codes from Studio UI and README first screen; folded advanced maintenance and audit panels for lower cognitive load.
+
+### Changed & Verified
+- **Core Architecture Refactor**: extracted `src/context.mjs` (shared context assembly engine) and `src/proxy-commands.mjs` (0-Token `/persona` `/model` `/skill` slash commands), eliminating inverted `proxy -> studio` dependency (`studio.mjs` -486 lines, `proxy.mjs` -214 lines).
+- **LoCoMo E2E QA Re-Benchmark (25 questions, same model)**: improved end-to-end accuracy from **40.0% → 64.0% (+24.0 pt)** using 0-vector 2-turn + neighbor-turn expansion (995 avg tokens, **-92.55% vs 13,365-token full-context** while outperforming full-context's 52.0% by +12.0 pt).
 
 ## [1.4.0] - 2026-12-07
 
