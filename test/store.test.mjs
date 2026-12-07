@@ -34,7 +34,8 @@ test('S1. 第一条写进去：id n1、created 带偏移、回读校验通过、
   const r = W(root, { text: '本地出图保形用 img2img，denoise 0.60', kind: 'work', tags: ['出图', 'img2img'] });
   assert.equal(r.ok, true);
   assert.equal(r.id, 'n1');
-  assert.equal(r.item.created, '2026-11-11T06:00:00+08:00');
+  assert.match(r.item.created, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  assert.equal(Date.parse(r.item.created), NOW.getTime());
   assert.equal(r.item.v, 1);
 
   const lines = rawNodes(root).split('\n').filter(Boolean);

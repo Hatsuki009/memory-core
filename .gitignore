@@ -21,6 +21,8 @@ state/
 cif/
 *.jsonl
 *.jsonl.bak-*
+!memory.example/nodes/*.jsonl
+!memory.example/index/.gitkeep
 
 # 依赖
 node_modules/
