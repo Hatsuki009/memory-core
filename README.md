@@ -12,9 +12,9 @@ Node 18+。整个库就是几个 `.jsonl` 加几个 `.md`，`grep` 得动、`dif
 | 入口 | 是什么 | 怎么起 |
 |---|---|---|
 | **`mem-mcp`** | **MCP server**（10 工具：含习惯层 `fishmem_habit`、专业皮层 `fishmem_skill`、单角色 `fishmem_raw_search` + 原生 `instructions` / `prompts` + `--persona --lock-persona` 服务端硬锁）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
-| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + `/p/<personaId>/s/<sessionId>/v1` 路径硬隔离 + `/persona` 与 `/skill` 0 Token 热切 + 单角色 `personas/<id>/raw/` + 内部 compaction 透传不污染 + 故障降级）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
-| **`mem`** | CLI。检索、诊断、`habit`（P9 习惯层）、`skill`（P13 专业皮层）、`lora`（P12 微调集导出与三格式互转）、`enhancer`（P8 本地可插拔向量增强）、`tobs`（Bot 扫描与 ModelHub 零侵入接管）、`import-card` 与快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
-| **`mem-ui`** | 本机 **Studio** 微调与体检面板（默认伴随拉起透明反代 `3739`）。多角色/三档蒸馏粒度/习惯层、**反代角色可视化热切（免敲 `/persona`）**、**拖拽/粘贴 `.md/.txt/.json` 0 Token 本地一键拆卡**、翻注入日志、**一键快照 / 回滚** | `node bin/mem-ui.mjs --dir ./memory` |
+| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + `/p/<personaId>/s/<sessionId>/v1` 路径硬隔离 + `/persona`、`/skill`、`/model` 0 Token 会话级热切 + 单角色 `personas/<id>/raw/` + 精确行号 `evidenceRefs` 溯源 + 内部 compaction 透传不污染）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
+| **`mem`** | CLI。检索、诊断、`sleep`（P15 睡眠整理反刍）、`habit`（P9 习惯层）、`skill`（P13 专业皮层）、`lora`（P12 微调集导出与三格式互转）、`enhancer`（P8 本地可插拔向量增强）、`tobs`（Bot 扫描与接管）、`import-card` 与快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
+| **`mem-ui`** | 本机 **Studio Bento 中枢控制台**（默认伴随拉起透明反代 `3739`，三套主题一键切换）。首页一屏热切**反代角色 / 会话级模型 / 跨端采集与注入开关 / 习惯层 / 实时上游网关**；独立页提供**拖拽 0 Token 拆卡、P14 免疫体检（僵尸切除 + 写侧审计 + 无溯源孤儿统计）、P15 睡眠反刍确认、一键快照回滚**与下级海马体试聊调试页 | `node bin/mem-ui.mjs --dir ./memory` |
 
 四者读写同一份目录，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
 
@@ -39,9 +39,12 @@ node bin/mem.mjs inject --dir ./memory "denoise 调多少"
 
 ## 它是什么，不是什么
 
-**是**：一个词法检索核。倒排索引 + BM25（BM25F-lite，tags 按 2 倍权重进 tf）+ 时间衰减 + 显式权重 + 硬标识整词加成。
+**是**：一个面向长期陪伴与自主演进的 **可审计「记忆器官」基座**（ESSENCE ↔ EVIDENCE 双平面架构）：
+- **ESSENCE 平面**（`nodes.jsonl`）：倒排索引 + BM25F-lite（英文词干 + CJK 2-gram + tags 2x 加权）+ 波动性感知时序打分（`stable` / `normal` / `volatile`）+ 可选本地 `bge-m3` RRF 混合融合 + 证据胶囊（`evidence`）与精确行号锚点（`evidenceRefs[]`）；
+- **EVIDENCE 平面**（`raw/` 与单角色物理隔离 `personas/<id>/raw/`）：只归档不嵌入；日常聊天 0 额外开销，当追问「原话 / 当时怎么说 / 精确数值」时**自动沿锚点按需下钻**捞取邻轮原文（旧 `raw/` 清理后优雅降级不报错）；
+- **免疫与睡眠自洁（P14 / P15）**：写侧决策审计流水（`logs/write-YYYYMM.jsonl`）+ 30 天零引用僵尸体检切除 + 无溯源自动蒸馏孤儿隔离 + 0 Token 睡眠反刍（`review/sleep-YYYYMMDD.json` 待人眼确认，绝不静默篡改主库）。
 
-**不是**：向量库、RAG 框架、对话记忆、Agent 编排。这个版本**没有向量通道**，语义近义搜不到就是搜不到 —— 它靠的是「原文里的词」和「你当时打的标签」。
+**不是**：云端黑盒向量库或臃肿的全能 Agent 编排框架。零数据库依赖，不绑死任何厂商或网关；默认纯词法 0 Token 即可运行，配本地小模型即可解锁 RRF 混合召回。
 
 设计上最反直觉的一条：**搜不到的时候它返回空，不返回"最像的几条"**。宁可这次不给，也不给一条错定的。
 
@@ -65,7 +68,7 @@ node eval/locomo-adapter.mjs --file eval/datasets/locomo10.json --json
 
 | 基准集 | 规模与语言 | 检索层原生实测（`K=5`） | 本地延迟 |
 |---|---|---|---|
-| **ACL LoCoMo** (`locomo10.json`) | 英文 · 10 段超长对话（1,536 可答题） | Turn 级 **Recall@5 = 57.29%** · **MRR = 0.4392**（时间题 66.67%，单跳 61.59%）；`searchRaw` **55.21%** | ~13 ms |
+| **ACL LoCoMo** (`locomo10.json`) | 英文 · 10 段超长对话（1,536 可答题） | Baseline `57.29%` → 零向量（词干 + 2-turn + P10 桥接）**67.90% (+10.61pt)** → + 本机 `bge-m3` RRF 混合融合 **78.91% (+21.62pt)**（时间类 82.24%，单跳 82.76%，0 云端 Token） | ~13 ms（零向量） |
 | **ICLR 2025 LongMemEval_S** | 英文 · 500 题（均 47.7 会话 / 115k tokens） | Session 级严格全证据 **Recall@5 = 85.69%**（nDCG@5 **0.8406**）；Round 级 **68.95%**（nDCG@5 **0.6270**） | ~48 ms |
 | **CLongEval LCvMem** (`small.jsonl`) | **中文** · 358 题（均 15,205 字长对话） | Round 级 **Recall@5 = 67.04%**（Recall@10 **72.07%**，MRR **0.4485**）；原文压缩 **96.61%**（仅注 515 字） | **6.3 ms** |
 
@@ -90,10 +93,10 @@ node bin/mem.mjs import-card ./my-20k-card.md --persona my-role --name "我的�
 node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1 --port 3739 --persona my-role
 ```
 
-接入反代后，在**任意聊天客户端对话框**直接发指令即可 **0 Token 本地热切换角色**（不发上游、兼容 SSE 流式、重启反代仍记住）：
-- `/persona` —— 查看当前生效角色与全部可用角色列表
-- `/persona my-role` —— 瞬间切换角色（独立隔离角色绝不串入默认库任务卡与跨会话记录）
-- `/persona reset` —— 恢复代理启动时的缺省角色
+接入反代后，在**任意聊天客户端对话框**直接发指令即可 **0 Token 本地热切换角色或模型**（不发上游、兼容 SSE 流式、重启反代仍记住）：
+- `/persona` / `/persona <id>` / `/persona reset` —— 查看、瞬间切换或恢复缺省角色（独立隔离角色绝不串入默认库任务卡与跨会话记录）
+- `/model` / `/model list [关键词]` / `/model <模型ID>` / `/model reset` —— 实时同步上游 `/v1/models`，为当前会话独立切换或重置路由模型（网关无关，任意 OpenAI 兼容上游通用）
+- `/skill` / `/skill <id>` / `/skill off` —— 按需热挂载 / 卸载专业技能皮层
 
 ## 两层记忆
 
