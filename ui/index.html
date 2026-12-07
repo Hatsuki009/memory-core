@@ -567,7 +567,7 @@
     <div class="nav-sec">中枢控制</div>
     <button class="nav-btn active" data-page="home"><span>⚡</span><span>控制首页</span></button>
     <button class="nav-btn" data-page="personas"><span>🎭</span><span>角色与拆卡</span><span class="pill-cnt" id="navPersonaCnt">0</span></button>
-    <button class="nav-btn" data-page="immune"><span>🩺</span><span>体检与睡眠</span><span class="pill-cnt" id="navZombieCnt">0</span></button>
+    <button class="nav-btn" data-page="immune"><span>🩺</span><span>记忆养护</span><span class="pill-cnt" id="navZombieCnt">0</span></button>
     <button class="nav-btn" data-page="routing"><span>🔌</span><span>接入与网关</span><span class="pill-cnt" id="navTobsCnt">0</span></button>
 
     <div class="nav-sec">下级工具</div>
@@ -751,27 +751,27 @@
         </div>
       </section>
 
-      <!-- ==================== 3. 体检与睡眠（P14 / P15 / P17 / P18） ==================== -->
+      <!-- ==================== 3. 记忆养护（夜间整理 · 成长年轮 · 进阶审计） ==================== -->
       <section class="page" id="page-immune">
         <div class="bento-card">
           <div class="bento-head" style="margin-bottom:8px;">
-            <div class="bento-title">⏰ P17 夜间自动代谢与分级自治 <span class="muted mono" id="sleepPolicyMeta">加载中…</span></div>
+            <div class="bento-title">⏰ 夜间自动整理 <span class="muted mono" id="sleepPolicyMeta">加载中…</span></div>
             <div class="row-ops">
-              <button class="sw collect btn-sm" id="swAutoSleep" role="switch" aria-checked="true"><span class="dot"></span>24h 自动反刍</button>
-              <button class="sw inject btn-sm" id="swAutoZombie" role="switch" aria-checked="false" title="仅自动墓碑归档注入≥5次且0引用的高置信僵尸；习惯升格永远留待人工确认"><span class="dot"></span>低风险僵尸自动归档</button>
-              <button class="btn btn-sm" id="btnRunSleepPolicyNow">立刻执行代谢</button>
+              <button class="sw collect btn-sm" id="swAutoSleep" role="switch" aria-checked="true"><span class="dot"></span>每 24h 自动整理</button>
+              <button class="sw inject btn-sm" id="swAutoZombie" role="switch" aria-checked="false" title="仅自动归档注入≥5次且0引用的长期未用条目；习惯升格永远留待人工确认"><span class="dot"></span>自动归档长期未用条目</button>
+              <button class="btn btn-sm" id="btnRunSleepPolicyNow">立刻执行一次</button>
             </div>
           </div>
-          <div class="muted">分级自治边界：高风险动作（新增常驻习惯、修改永久档）永远留待人工确认；低风险高置信僵尸（注入 ≥5 次 / 0 引用）可按开关自动墓碑归档。</div>
+          <div class="muted">安全边界：新增常驻习惯、修改永久档等高风险动作永远留待人工确认；低风险长期未用条目（注入 ≥5 次 / 0 引用）可按需自动归档。</div>
         </div>
 
         <div class="bento-2col">
           <div class="bento-card">
             <div class="bento-head">
-              <div class="bento-title">🌙 P15 睡眠整理反刍（0 Token · 待确认建议）</div>
+              <div class="bento-title">🌙 夜间整理建议（0 Token · 待确认）</div>
               <div class="row-ops">
                 <select id="sleepPersonaSel"></select>
-                <button class="btn btn-primary btn-sm" id="btnRunSleepPage">立刻反刍整理</button>
+                <button class="btn btn-primary btn-sm" id="btnRunSleepPage">立刻整理</button>
               </div>
             </div>
             <div id="sleepListBox"></div>
@@ -779,55 +779,65 @@
 
           <div class="bento-card">
             <div class="bento-head">
-              <div class="bento-title">🧟 P14 零引用僵尸条目（注入 ≥2 次 / 0 引用）</div>
-              <button class="btn btn-sm" id="btnReloadImmune">重新扫描</button>
+              <div class="bento-title">🌿 角色成长年轮（审阅通过后跨天自动唤起）</div>
+              <div class="row-ops">
+                <button class="btn btn-primary btn-sm" id="btnGenBioRing">🌱 生成本周年轮</button>
+              </div>
             </div>
-            <div id="immuneZombieBox"></div>
-          </div>
-        </div>
-
-        <div class="bento-2col">
-          <div class="bento-card">
-            <div class="bento-head"><div class="bento-title">🧬 近期原话胶囊 &amp; 替代谱系</div></div>
-            <div id="immuneProvBox"></div>
-          </div>
-          <div class="bento-card">
-            <div class="bento-head"><div class="bento-title">📜 写侧决策审计流水（logs/write-YYYYMM.jsonl）</div></div>
-            <div id="immuneLogBox"></div>
+            <div id="bioRingListBox"></div>
           </div>
         </div>
 
         <div class="bento-card">
           <div class="bento-head">
-            <div class="bento-title">🌿 P19 角色成长年轮（自传体时间线 · 审阅通过后跨天自动唤起）</div>
-            <div class="row-ops">
-              <button class="btn btn-primary btn-sm" id="btnGenBioRing">🌱 生成本周年轮（0 Token）</button>
-            </div>
+            <div class="bento-title">🧹 长期未用条目（注入 ≥2 次 / 0 引用）</div>
+            <button class="btn btn-sm" id="btnReloadImmune">重新扫描</button>
           </div>
-          <div id="bioRingListBox"></div>
+          <div id="immuneZombieBox"></div>
         </div>
 
-        <div class="bento-card">
-          <div class="bento-head">
-            <div class="bento-title">🧹 P18 历史无溯源孤儿治理 <span class="tag iso mono" id="orphanCountTag">0 条</span></div>
-            <div class="row-ops">
-              <button class="btn btn-primary btn-sm" id="btnBatchBackfill">🔍 批量反查 raw/ 回填前 20 条</button>
+        <details class="bento-card" style="cursor:pointer;">
+          <summary style="list-style:none;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:14.5px;color:var(--text-strong);">
+            <span>🔍 进阶审计：原话溯源、写侧流水与历史记忆补全（点击展开）</span>
+            <span class="tag iso mono" id="orphanCountTag">0 条待补全</span>
+          </summary>
+          <div style="margin-top:14px;cursor:default;">
+            <div class="bento-2col">
+              <div>
+                <div class="bento-head"><div class="bento-title" style="font-size:13.5px;">🧬 近期原话胶囊 &amp; 替代谱系</div></div>
+                <div id="immuneProvBox"></div>
+              </div>
+              <div>
+                <div class="bento-head"><div class="bento-title" style="font-size:13.5px;">📜 写侧决策审计流水</div></div>
+                <div id="immuneLogBox"></div>
+              </div>
+            </div>
+            <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+              <div class="bento-head">
+                <div class="bento-title" style="font-size:13.5px;">🩹 历史无溯源记忆补全</div>
+                <div class="row-ops">
+                  <button class="btn btn-primary btn-sm" id="btnBatchBackfill">🔍 批量反查原文补全前 20 条</button>
+                </div>
+              </div>
+              <div id="orphanListBox"></div>
             </div>
           </div>
-          <div id="orphanListBox"></div>
-        </div>
+        </details>
 
-        <div class="bento-card">
-          <div class="bento-head">
-            <div class="bento-title">📦 记忆库体检与一键快照 / 回滚</div>
-            <div class="row-ops">
+        <details class="bento-card" style="cursor:pointer;">
+          <summary style="list-style:none;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:14.5px;color:var(--text-strong);">
+            <span>📦 备份与安全：记忆库体检、一键快照与回滚（点击展开）</span>
+            <span class="muted">随时可撤销</span>
+          </summary>
+          <div style="margin-top:14px;cursor:default;">
+            <div class="row-ops" style="margin-bottom:10px;justify-content:flex-end;">
               <button class="btn btn-sm" id="btnCheckHealth">🩺 立即体检</button>
               <button class="btn btn-primary btn-sm" id="btnMakeSnapshot">📸 打一份快照</button>
             </div>
+            <div id="healthSummaryBox" class="muted" style="margin-bottom:10px;"></div>
+            <div id="snapshotListBox"></div>
           </div>
-          <div id="healthSummaryBox" class="muted" style="margin-bottom:10px;"></div>
-          <div id="snapshotListBox"></div>
-        </div>
+        </details>
       </section>
 
       <!-- ==================== 4. 通用客户端接入与网关模型 ==================== -->
@@ -964,7 +974,7 @@ document.querySelectorAll('[data-theme-pick]').forEach((b) => {
 const PAGE_META = {
   home: ['⚡ 控制首页', '高频切换一屏直达：反代角色热切、跨端采集/注入开关、习惯层与网关路由'],
   personas: ['🎭 角色与拆卡', '管理多角色独立人格、三档蒸馏粒度、永久档，并支持拖入源文件 0 Token 自动拆卡'],
-  immune: ['🩺 体检与睡眠', 'P14 记忆免疫体检（僵尸切除 + 原话谱系 + 写侧流水）与 P15 睡眠整理反刍'],
+  immune: ['🩺 记忆养护', '夜间自动整理、成长年轮、长期未用条目清理与原话溯源审计'],
   routing: ['🔌 接入与网关', '1 分钟接入 Cherry Studio / ChatBox / Claude Code / Cursor，以及 3739 伴随反代上游免重启热切'],
   chat: ['💬 海马体试聊（下级调试页）', '直连模型测试当前角色的记忆注入、采集与蒸馏效果'],
 };
@@ -1673,7 +1683,7 @@ async function renderImmuneSleepPage(forceSleepRun) {
 
   // P18 历史无溯源孤儿治理列表
   const orphanTotal = im.summary?.ungroundedAutoCount ?? 0;
-  $('orphanCountTag').textContent = `${orphanTotal} 条`;
+  $('orphanCountTag').textContent = `${orphanTotal} 条待补全`;
   const orphans = (im.ungroundedNodes || []).slice(0, 12);
   $('orphanListBox').innerHTML = orphans.length
     ? orphans.map((o) => `

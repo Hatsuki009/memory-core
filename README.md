@@ -23,16 +23,22 @@ npx github:Hatsuki009/memory-core
 npx github:Hatsuki009/memory-core connect claude --write
 ```
 
-> **分支说明**：`main` 为面向公众的稳定发版分支；`dev` 为前沿实验与自用开发分支（稳定后合并至 `main`）。
+> **分支与版本**：`main` 为面向公众的稳定发版分支；`dev` 为前沿实验开发分支。完整版本演进见 **[CHANGELOG.md](./CHANGELOG.md)**。
+
+## 三个核心能力（记住 · 想起 · 养成）
+
+1. **记住（可审计 · 零黑盒）**：所有长期事实与原话落盘本机纯文件（`.jsonl` + `.md`），写侧保留决策审计日志与精确行号锚点，随时可 `git` 备份或一键回滚。
+2. **想起（省 95% Token · 原话可下钻）**：默认 0 云端 Token 词法检索，可选本机 `bge-m3` 混合融合（LoCoMo 全量 1,536 题 **78.91%**）；日常只注精炼要点，追问原话时自动沿锚点下钻 `raw/` 原文。
+3. **养成（多角色隔离 · 夜间自洁）**：超长角色卡一键三层无损拆分，聊天内 0 Token `/persona` `/model` `/skill` 热切，夜间自动整理待确认建议与成长年轮。
 
 ## 四个入口（任意平台 1 分钟无感接入）
 
 | 入口 | 是什么 | 怎么起 |
 |---|---|---|
-| **`mem-mcp`** | **MCP server**（10 工具：含习惯层 `fishmem_habit`、专业皮层 `fishmem_skill`、单角色 `fishmem_raw_search` + 原生 `instructions` / `prompts` + `--persona --lock-persona` 服务端硬锁）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
-| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + `/p/<personaId>/s/<sessionId>/v1` 路径硬隔离 + `/persona`、`/skill`、`/model` 0 Token 会话级热切 + 单角色 `personas/<id>/raw/` + 精确行号 `evidenceRefs` 溯源 + 内部 compaction 透传不污染）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
-| **`mem`** | CLI。检索、诊断、`sleep`（P15 睡眠整理反刍）、`habit`（P9 习惯层）、`skill`（P13 专业皮层）、`lora`（P12 微调集导出与三格式互转）、`enhancer`（P8 本地可插拔向量增强）、`tobs`（Bot 扫描与接管）、`import-card` 与快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
-| **`mem-ui`** | 本机 **Studio Bento 中枢控制台**（默认伴随拉起透明反代 `3739`，三套主题一键切换）。首页一屏热切**反代角色 / 会话级模型 / 跨端采集与注入开关 / 习惯层 / 实时上游网关**；独立页提供**拖拽 0 Token 拆卡、P14 免疫体检（僵尸切除 + 写侧审计 + 无溯源孤儿统计）、P15 睡眠反刍确认、一键快照回滚**与下级海马体试聊调试页 | `node bin/mem-ui.mjs --dir ./memory` |
+| **`mem-mcp`** | **MCP server**（10 工具：检索、写入、原话反查、习惯、专业技能、会话开关 + 服务端角色硬锁）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
+| **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + 路径硬隔离 + `/persona`、`/model`、`/skill` 0 Token 会话级热切 + 精确行号原话溯源）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
+| **`mem`** | **CLI**：检索、写入、诊断、夜间整理（`sleep`）、习惯（`habit`）、专业技能（`skill`）、超长角色拆卡（`import-card`）、LoRA 导出与一键快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
+| **`mem-ui`** | **Bento Studio 中枢控制台**（默认伴随拉起透明反代 `3739`，三套主题一键切换）：一屏热切角色 / 会话模型 / 采集与注入开关 / 习惯层，内置拖拽 0 Token 拆卡、夜间整理、成长年轮与一键快照回滚 | `node bin/mem-ui.mjs --dir ./memory` |
 
 四者读写同一份目录，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
 
