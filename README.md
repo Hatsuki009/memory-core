@@ -12,24 +12,26 @@
 Node 18+。整个库就是几个 `.jsonl` 加几个 `.md`，`grep` 得动、`diff` 看得懂、`git` 提得走。
 换模型、换壳、换工具，记忆与灵魂仍是同一份 —— **换脑不换魂，搬家不死档**。
 
-## ⚡ 30 秒公众一键启动
+## ⚡ 30 秒公众一键安装与启动
 
-无需配置数据库、无需修改现有客户端，一条命令拉起 **Bento Studio（`3737`）+ 透明记忆反代（`3739`）**：
+已正式发布至 npm（[`memory-core`](https://www.npmjs.com/package/memory-core)），无需数据库、无需改客户端代码，Node.js 18+ 任选一种方式即可开箱：
 
 ```bash
-# 1. 一键启动（数据默认持久化在 ~/.memory-core/memory，不随 npx 缓存丢失）
+# 方式一：免安装，30 秒直接启动（Studio 3737 + 透明反代 3739，数据落盘 ~/.memory-core/memory）
 npx memory-core
-# 或全局安装：npm i -g memory-core && memory-core
 
-# 2. 打开浏览器中枢：http://127.0.0.1:3737/
-# 3. 接入任意客户端（Cherry Studio / ChatBox / OpenWebUI / 任意 OpenAI 兼容客户端）：
-#    把 Base URL 改为 http://127.0.0.1:3739/v1，API Key 与模型名照旧！
-#
-#    或者一键接入 MCP（Claude Code / Cursor / Windsurf / Cline）：
+# 方式二：全局安装（注册 memory-core / mem / mem-ui / mem-proxy / mem-mcp 五个命令）
+npm install -g memory-core
+memory-core
+
+# 方式三：给 Claude Code / Cursor / Windsurf / Cline 一键写入 MCP 配置
 npx memory-core connect claude --write
 ```
 
-> **分支与版本**：`main` 为面向公众的稳定发版分支；`dev` 为前沿实验开发分支。完整版本演进见 **[CHANGELOG.md](./CHANGELOG.md)**。
+- 打开浏览器中枢：`http://127.0.0.1:3737/`
+- 接入任意 OpenAI 兼容客户端（Cherry Studio / ChatBox / OpenWebUI 等）：将 Base URL 改为 `http://127.0.0.1:3739/v1`，原 API Key 与模型名照旧即可。
+
+> **分支、版本与复现**：`main` 为面向公众的稳定发版分支，`dev` 为前沿实验开发分支；完整演进见 **[CHANGELOG.md](./CHANGELOG.md)**，外部第三方可用 `npm run repro` 一键离线验证核心基准与契约，欢迎通过 **[CONTRIBUTING.md](./CONTRIBUTING.md)** 提交 Issue 或 PR。
 
 ## 三个核心能力（记住 · 想起 · 养成）
 
