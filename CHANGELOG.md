@@ -3,6 +3,11 @@
 All notable changes to **MemoryCore** (formerly `memorycore-fishmem`) are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.8.2] - 2026-12-08
+
+### Fixed (Temporal Metadata Recall)
+- **Prevented false-empty recalls on explicit year/month queries (`src/retrieve.mjs`, `test/date-anchor-recall.test.mjs`)**: when a query specifies an explicit year/month (e.g., `"January 2023"`, `"2023年1月"`, `"in 2023"`) that lives in node `created` metadata rather than literal body text, the year token is no longer rejected as a missing hard token, and candidates matching the target year/month receive a bounded date-anchor boost (`+0.16` exact month, `+0.07` year; zero effect on non-dated queries).
+
 ## [1.8.1] - 2026-12-08
 
 ### Added (3-Second Anti-Hallucination Demo & Bilingual Docs)

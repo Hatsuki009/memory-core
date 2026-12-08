@@ -228,6 +228,65 @@ function haystackOf(it) {
   return `${it?.text ?? ''} ${tags}`.trim();
 }
 
+const EN_MONTH_MAP = Object.freeze({
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+});
+
+/**
+ * 从查询中提取显式年月锚点（如 "January 2023"、"2023-01"、"2023年1月" 或单独 "2023"）。
+ * 无显式年份时返回 null，确保对常规查询 100% 零影响。
+ * @param {string} query
+ * @returns {{ year: number, month: number | null } | null}
+ */
+export function extractExplicitYearMonth(query) {
+  const q = String(query ?? '');
+  if (!q) return null;
+  // 1) "January 2023" / "Jan 2023" / "2023 January"
+  const en1 = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s*,?\s*((?:19|20)\d{2})\b/i.exec(q);
+  if (en1) return { year: Number(en1[2]), month: EN_MONTH_MAP[en1[1].toLowerCase()] ?? null };
+  // 2) "2023-01" / "2023/1" / "2023年1月"
+  const zhOrIso = /\b((?:19|20)\d{2})\s*(?:[-/年])\s*(1[0-2]|0?[1-9])(?:\s*月)?\b/.exec(q);
+  if (zhOrIso) return { year: Number(zhOrIso[1]), month: Number(zhOrIso[2]) };
+  // 3) 仅显式 4 位年份（如 "in 2023"、"2020年"）
+  const yr = /(?<!\d)((?:19|20)\d{2})(?!\d)/.exec(q);
+  if (yr) return { year: Number(yr[1]), month: null };
+  return null;
+}
+
+/**
+ * 当查询包含显式年月且候选条目创建日期（或文本中的日期锚点）精确命中时，给予温和可解释加权。
+ * @param {{ year: number, month: number | null } | null} anchor
+ * @param {Record<string, any>} item
+ * @returns {number}
+ */
+function explicitDateAnchorBoost(anchor, item) {
+  if (!anchor) return 0;
+  const created = parseIso(item?.created);
+  if (created) {
+    const cy = created.getFullYear();
+    const cm = created.getMonth() + 1;
+    if (cy === anchor.year) {
+      if (anchor.month != null && cm === anchor.month) return 0.16;
+      if (anchor.month == null) return 0.07;
+      return 0.04;
+    }
+  }
+  const text = String(item?.text ?? '');
+  if (text.includes(String(anchor.year))) return 0.06;
+  return 0;
+}
+
 /**
  * 检索。
  * @param {Array<object>} items  loadLibrary(root).items（**含 dead**，索引需要它们算 posting）
@@ -278,6 +337,7 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
 
   const cands = [];
   const temporalIntent = detectTemporalIntent(query);
+  const explicitDateAnchor = extractExplicitYearMonth(query);
   for (const s of seqs) {
     const it = bySeq.get(s);
     if (!it) continue;
@@ -306,6 +366,7 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
       ? Math.max(-2, Math.min(2, it.salience))
       : 0;
     const salienceBoost = salienceVal * 0.06;
+    const dateAnchorBoost = explicitDateAnchorBoost(explicitDateAnchor, it);
     const score = clamp01(scoreItem(
       { cosine: 0, bm25, createdAt: parseIso(it.created) ?? now, weight: it.weight, kind: it.kind, stability: it.stability },
       mode,
@@ -319,8 +380,8 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
         halfLifeDays: rcfg.halfLifeDays,
         temporalIntent,
       },
-    ) + coBoost + salienceBoost);
-    cands.push({ ...it, seq: s, bm25, hardHit, hits, salienceFactor, cooccur: co.score, coBoost, salienceBoost, score });
+    ) + coBoost + salienceBoost + dateAnchorBoost);
+    cands.push({ ...it, seq: s, bm25, hardHit, hits, salienceFactor, cooccur: co.score, coBoost, salienceBoost, dateAnchorBoost, score });
   }
 
   // ---- 主题证据闸门 ----
@@ -353,8 +414,16 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
     // ⚠ 没有 scope 过滤时**仍然传原来的 items**（含 dead）：dead 条目的正文也算"库里出现过"，
     //   这条宽松是有意的（dead ≠ 删除），换成过滤后的活条目会让这类查询变严 —— 那不是这次要改的东西。
     const scopeItems = scopeWant ? [...bySeq.values()] : items;
-    if (hardTokens.size > 0 && missingHardTokens(index, hardTokens, scopeItems).length) {
-      blocked = true;
+    if (hardTokens.size > 0) {
+      let missing = missingHardTokens(index, hardTokens, scopeItems);
+      // 若查询中的 4 位年份硬标识已命中候选条目的 created 元数据年份，则视为已命中而非缺失硬标识
+      if (missing.length && explicitDateAnchor) {
+        const yearStr = String(explicitDateAnchor.year);
+        if (missing.includes(yearStr) && cands.some((c) => parseIso(c.created)?.getFullYear() === explicitDateAnchor.year)) {
+          missing = missing.filter((t) => t !== yearStr);
+        }
+      }
+      if (missing.length) blocked = true;
     }
 
     // 乙、**长的英文词库里有没**（单源规则见 missingEnglishTerms：中英混排严格单词拦，纯英文按未知实词占比保护）。
