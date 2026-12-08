@@ -79,3 +79,40 @@
 
 - **Node.js 独立显著性器官（吃狗粮样板）**：见 [examples/amygdala-organ.mjs](../examples/amygdala-organ.mjs)
 - **Python 零依赖 HTTP 客户端**：见 [examples/organ_client.py](../examples/organ_client.py)
+
+---
+
+## 4. `1.x` 向后兼容承诺与依赖边界
+
+> **契约稳定性原则**：基础核心的接口稳定性是整个上层器官生态稳定的前提。以下受保护契约由 CI 契约测试（`test/organ-contract.test.mjs`、`test/v18-salience-organ-http.test.mjs`）强制阻塞校验，任何破坏性变更必须提升主版本号（`2.0`）。
+
+### ✅ 可以安全依赖的稳定契约（`1.x` 承诺向后兼容）
+1. **公开入口与版本号**：`import { openMemoryOrgan, ORGAN_API_VERSION } from 'memory-core/organ'`（`ORGAN_API_VERSION === '1.0'`）及本地 HTTP 路由前缀 `/api/v1/organ/*`。
+2. **ESSENCE 写入最小字段集**：必填 `text`（字符串）；可选 `kind`（`work`/`life`/`style`/`skill`）、`tags[]`、`scope`、`stability`（`stable`/`normal`/`volatile`）、`evidence`、`evidenceRefs[]`、`rawRef`、`supersedes`、`personaId`。
+3. **`evidenceRefs[]` 锚点格式**：数组元素对象含 `{ sessionId?, rawFile?, line?, ts?, personaId? }`，`line` 为 1-based 行号；旧 `raw/` 被清理时，`readEvidence` 必须优雅返回 `{ ok: false, missing: true }` 而不抛未捕获异常。
+4. **保真度预算边界（`fidelity`）**：
+   - `'essence'`：绝不读取 `raw/`，`evidenceBlocks` 恒为空数组 `[]`；
+   - `'balanced'`：仅当查询包含原话/精确细节追问意图时触发下钻；
+   - `'verbatim'`：无论查询句式如何，强制按锚点展开 `evidenceBlocks`。
+5. **显著性机制（`salience`）**：`-2..+2`（及别名 `error`/`irrelevant`/`normal`/`important`/`core`）只追加落盘、温和微调检索分，且 `salience >= 1` 受睡眠巩固保护不被自动归档为僵尸。
+
+### ⛔ 严禁上层器官直接依赖的内部实现（随时可能重构）
+- 直接解析或写入 `nodes/nodes.jsonl`、`nodes/tombstones.jsonl`、`nodes/annotations.jsonl`、`index/*` 的内部文件布局；
+- 直接 `import` 除 `memory-core/organ` 之外的任何 `src/*.mjs` 私有模块（如 `src/store.mjs`、`src/studio.mjs`、`src/context.mjs`、`src/bm25.mjs`）；
+- `plugin/` 目录下的 DSH（Cordis）专属宿主绑定代码；
+- Studio 前端内部非 `/api/v1/organ/*` 的管理面板私有接口。
+
+---
+
+## 5. 上层依赖者典型场景覆盖度声明
+
+每一项标记为 **✅ 已覆盖** 的场景均由 CI 中的可执行测试直接锁死，拒绝口头承诺：
+
+| 上层器官典型场景 | 覆盖状态 | 公开调用方式 | CI 契约测试锚点 |
+| :--- | :--- | :--- | :--- |
+| **决策器官**：查询最近 7 天与实体 X 相关、置信度 ≥ Y 的证据，按时间倒序并带原文 | ✅ 已覆盖 | `organ.recall(q, { since: '7d', minScore: Y, orderBy: 'time_desc', fidelity: 'verbatim' })` | `test/organ-contract.test.mjs` |
+| **情感器官（杏仁核）**：订阅新写入记忆、计算显著性并写回影响后续排序与僵尸保护 | ✅ 已覆盖 | `organ.subscribe('write', fn)` + `organ.setSalience(id, 'core')` | `test/v18-salience-organ-http.test.mjs` |
+| **跨语言感知器官（Python/Rust/Go）**：通过本地 HTTP 完成写入、显著性标注、取证、溯源与 Trace 回放 | ✅ 已覆盖 | `POST /api/v1/organ/{remember,salience,recall,evidence}` + `GET /api/v1/organ/audit/traces/:id` | `test/v18-salience-organ-http.test.mjs` |
+| **审计/排障工具**：按 `traceId` 回放单次写入/召回/下钻/巩固各步骤耗时与失败归因 | ✅ 已覆盖 | `organ.audit.traceById(id)` / `mem explain --trace <id>` | `test/trace.test.mjs` |
+| **跨角色细粒度共享授权**（公共事实层授权共享 + 个人叙事层严格隔离） | ⏳ 暂需上层协调 | 当前提供 persona 级 `shareFacts` 开关；细粒度授权审计留待后续版本 | — |
+| **多模态二进制资产托管 / 关系图谱推理 / 任务规划决策** | ⛔ 明确不做 | 保持“记忆基础核心”宪法边界；仅接受外部器官写入文本描述 + `evidenceRefs` 外部引用 | — |
