@@ -1,3 +1,4 @@
+// @ts-check
 // 运行时结构化 Trace 与回放（v1.6 工程治理：生产可观测性最小闭环）
 //
 // 本模块同时作为仓库的「参考实现锚点（Reference Implementation）」：

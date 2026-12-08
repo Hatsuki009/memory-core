@@ -1,12 +1,13 @@
 {
   "name": "memory-core",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "MemoryCore (formerly memorycore-fishmem): local-first, git-friendly auditable memory core for AI companions & agents — ESSENCE/EVIDENCE dual-plane drill-down, immune audit & sleep consolidation, 78.91% LoCoMo RRF hybrid recall, session-level /persona /model /skill proxy (3739), 10-tool MCP & Bento Studio (3737).",
   "license": "MIT",
   "type": "module",
   "main": "plugin/lib/index.js",
   "exports": {
     ".": "./plugin/lib/index.js",
+    "./organ": "./src/organ.mjs",
     "./client": "./plugin/client.js",
     "./cordis.patch.yml": "./plugin/cordis.patch.yml",
     "./package.json": "./package.json"

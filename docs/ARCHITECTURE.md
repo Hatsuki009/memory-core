@@ -2,7 +2,7 @@
 
 > 本文档是 `memory-core` 唯一的长期架构基线，定义分层红线、双仓集成边界、隐私不变量与机械门禁。演进史与四方评审取舍见 [PROJECT-EVOLUTION.md](./PROJECT-EVOLUTION.md)。
 >
-> **最高宪法定位**：`memory-core` 是**「海马体式记忆器官」，而非全脑**——只做记忆的编码、索引、提取、巩固与审计，不做语言生成、行动执行与完整规划；一切新能力必须接入 `evidenceRefs` 可审计证据链。下方所有红线与门禁，都是守护这一宪法定位的工程细则。
+> **最高宪法定位**：`memory-core` 是机械生命的**「基础核心」（海马体式记忆器官 / 操作系统内核类比），而非“中心”或全脑**——它不发号施令，不做语言生成、行动执行与完整规划，但其他一切器官默认建立在它之上并遵循其基础契约与 `evidenceRefs` 可审计证据链。下方所有红线与门禁，都是守护这一基础核心稳固不漂移的工程细则。
 
 ---
 
@@ -99,6 +99,7 @@ CLI / MCP / Proxy / Studio / Plugin
 
 | 关注点 | 锚点文件 |
 | :--- | :--- |
+| 公开器官系统调用契约（`memory-core/organ` v1.0） | `src/organ.mjs`、`test/organ-contract.test.mjs` |
 | 模块结构 / JSDoc 类型契约 / 旁路降级 | `src/trace.mjs` |
 | 最小回归测试（`node:test` + `os.tmpdir()` 隔离） | `test/trace.test.mjs` |
 | 机械架构门禁（零环 / 分层 / 行数棘轮） | `test/architecture.test.mjs` |

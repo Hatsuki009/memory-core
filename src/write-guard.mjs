@@ -1,3 +1,4 @@
+// @ts-check
 // fishmem/src/write-guard.mjs —— 写入侧三道闸
 // 规格：memory/sub/99c-接口配置与运维.md §9
 //

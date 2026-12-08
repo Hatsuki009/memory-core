@@ -3,6 +3,15 @@
 All notable changes to **MemoryCore** (formerly `memorycore-fishmem`) are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.7.0] - 2026-12-08
+
+### Added (Foundational Core — Frozen Organ Syscall Contract v1.0)
+- **Public Organ Entrypoint (`memory-core/organ`, `src/organ.mjs`)**: officially exported via `package.json.exports` with frozen `ORGAN_API_VERSION = '1.0'` and `@ts-check` static type gate, exposing 5 minimal-complete syscall primitives (`remember`, `recall`, `readEvidence`, `annotate`/`tombstone`, `audit`) so external organs never touch `nodes.jsonl` or internal files.
+- **Complete Retrieval Primitives & Fidelity Budget**: `organ.recall(query, opts)` now supports time-window filtering (`since` / `until`, including relative shorthands like `'7d'`), explicit score threshold (`minScore`), sorting modes (`orderBy: 'relevance' | 'time_desc' | 'time_asc'`), and 3-tier fidelity budgeting (`fidelity: 'essence' | 'balanced' | 'verbatim'`).
+- **Minimal Inter-Organ Protocol v1**: added fault-isolated event subscription (`organ.subscribe('write' | 'tombstone' | 'annotate' | 'sleep' | '*', handler)`) and memory type registration (`registerType` / `listRegisteredTypes`), locked by contract tests in `test/organ-contract.test.mjs`.
+- **Precision `@ts-check` Type Ratchet**: switched `tsconfig.typecheck.json` to opt-in `// @ts-check` per locked module (`organ`, `trace`, `time`, `lock`, `session-flags`, `write-guard`) so new public contracts stay strictly type-checked without forcing premature full-repo rewrites.
+- **Docs & README Entrypoints**: updated `docs/PROJECT-EVOLUTION.md` and `docs/ARCHITECTURE.md` with the "Foundational Core (OS Kernel analogy)" constitution and added direct links + quick `memory-core/organ` integration example to `README.md`.
+
 ## [1.6.0] - 2026-12-08
 
 ### Added (Engineering Governance & Production Observability)

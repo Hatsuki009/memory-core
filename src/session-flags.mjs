@@ -1,3 +1,4 @@
+// @ts-check
 // fishmem/src/session-flags.mjs —— 会话级双开关（采集 collect / 注入 inject）内核实现
 //
 // ── 为什么下沉进 src/（P3：彻底脱离 qq-bridge，一核多端共用）──

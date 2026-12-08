@@ -4,7 +4,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "allowJs": true,
-    "checkJs": true,
+    "checkJs": false,
     "noEmit": true,
     "strict": false,
     "strictNullChecks": false,
@@ -14,6 +14,7 @@
     "types": ["node"]
   },
   "include": [
+    "src/organ.mjs",
     "src/trace.mjs",
     "src/time.mjs",
     "src/lock.mjs",

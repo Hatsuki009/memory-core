@@ -31,7 +31,24 @@ npx memory-core connect claude --write
 - 打开浏览器中枢：`http://127.0.0.1:3737/`
 - 接入任意 OpenAI 兼容客户端（Cherry Studio / ChatBox / OpenWebUI 等）：将 Base URL 改为 `http://127.0.0.1:3739/v1`，原 API Key 与模型名照旧即可。
 
-> **分支、版本与复现**：`main` 为面向公众的稳定发版分支，`dev` 为前沿实验开发分支；完整演进见 **[CHANGELOG.md](./CHANGELOG.md)**，外部第三方可用 `npm run repro` 一键离线验证核心基准与契约，欢迎通过 **[CONTRIBUTING.md](./CONTRIBUTING.md)** 提交 Issue 或 PR。
+> **分支、版本、架构与演进**：`main` 为稳定发版分支，`dev` 为实验开发分支；完整演进见 **[CHANGELOG.md](./CHANGELOG.md)**，项目宪法与路线见 **[docs/PROJECT-EVOLUTION.md](./docs/PROJECT-EVOLUTION.md)**，架构基线与门禁见 **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**；外部第三方可用 `npm run repro` 一键离线验证核心基准与契约，欢迎通过 **[CONTRIBUTING.md](./CONTRIBUTING.md)** 提交 Issue 或 PR。
+
+### 🧩 作为「基础核心」接入外部器官（`memory-core/organ` v1.0 冻结契约）
+
+如果你在开发独立的上层器官（感知 / 情感 / 决策 / 关系），无需遍历 `nodes.jsonl` 或导入内部文件，直接依赖受语义化版本保护的公开系统调用入口：
+
+```js
+import { openMemoryOrgan } from 'memory-core/organ';
+
+const organ = openMemoryOrgan('./memory');
+// 决策器官一行取证：最近 7 天与实体相关、置信度 >= 0.25、按时间倒序、强制展开 EVIDENCE 原文
+const res = organ.recall('Apollo-9 故障排查', {
+  since: '7d',
+  minScore: 0.25,
+  orderBy: 'time_desc',
+  fidelity: 'verbatim',
+});
+```
 
 ## 三个核心能力（记住 · 想起 · 养成）
 
