@@ -1,6 +1,6 @@
 {
   "name": "memory-core",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "MemoryCore (formerly memorycore-fishmem): local-first, git-friendly auditable memory core for AI companions & agents — ESSENCE/EVIDENCE dual-plane drill-down, immune audit & sleep consolidation, 78.91% LoCoMo RRF hybrid recall, session-level /persona /model /skill proxy (3739), 10-tool MCP & Bento Studio (3737).",
   "license": "MIT",
   "type": "module",
@@ -34,6 +34,7 @@
     "test": "node --test --test-concurrency=4 test/*.test.mjs",
     "test:watch": "node --test --watch test/",
     "test:plugin": "node plugin/selftest.mjs",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
     "repro": "node eval/repro.mjs"
   },
   "files": [
@@ -56,6 +57,7 @@
     "eval/repro.mjs",
     "eval/locomo-adapter.mjs",
     "eval/run-persona-blind.mjs",
+    "eval/tuning-gold-20.json",
     "LICENSE"
   ],
   "dependencies": {
@@ -72,5 +74,9 @@
         "@deepseek-ai/dsh-client-locale"
       ]
     }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   }
 }

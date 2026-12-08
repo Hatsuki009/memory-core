@@ -28,6 +28,7 @@ import { mergeConfig, serializeConfig } from './config.mjs';
 import { assembleContext, assembleContextAsync, buildPersonaSegment, readCfg } from './context.mjs';
 export { assembleContext, assembleContextAsync };
 import { KINDS, loadLibrary, markDead, writeNode } from './store.mjs';
+import { getTraceById, listTraces } from './trace.mjs';
 import {
   approveBiographyRing,
   buildBiographyBlock,
@@ -389,7 +390,7 @@ async function extractSessionMemories(root, sess, provider, opts = {}) {
   }
 
   const distillMode = normalizeDistillMode(opts.distillMode || persona?.distillMode);
-  const prompt = buildMemoryExtractionPrompt(msgs, { userTitle, assistantTitle, mode: distillMode });
+  const prompt = buildMemoryExtractionPrompt(msgs, { userTitle, assistantTitle, mode: distillMode, root });
   const res = await callOpenAiCompat(
     provider,
     [{ role: 'user', content: prompt }],
@@ -2089,6 +2090,23 @@ export function createStudioServer(opts = {}) {
         const idD = body?.id || url.searchParams.get('id') || '';
         const out = deleteSkillPack(root, idD);
         sendJson(res, out.ok ? 200 : 400, { ...out, skills: listSkillPacks(root) });
+        return;
+      }
+
+      // v1.6 运行时结构化 Trace 查询与按 traceId 回放
+      if (method === 'GET' && pathname === '/api/traces') {
+        const limit = Number(url.searchParams.get('limit') || 30);
+        const op = url.searchParams.get('op') || '';
+        const personaId = url.searchParams.get('personaId') || '';
+        const onlyErrors = ['1', 'true', 'yes'].includes(String(url.searchParams.get('onlyErrors') || '').toLowerCase());
+        sendJson(res, 200, { ok: true, items: listTraces(root, { limit, op, personaId, onlyErrors }) });
+        return;
+      }
+      if (method === 'GET' && pathname.startsWith('/api/traces/')) {
+        const traceId = decodeURIComponent(pathname.slice('/api/traces/'.length)).trim();
+        const rec = getTraceById(root, traceId);
+        if (!rec) return sendJson(res, 404, { ok: false, error: `未找到指定 traceId：${traceId}` });
+        sendJson(res, 200, { ok: true, trace: rec });
         return;
       }
 

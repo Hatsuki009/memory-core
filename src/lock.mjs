@@ -36,7 +36,7 @@ export const thisHost = () => hostname().toLowerCase();
 
 /**
  * 读 owner.json。**永远不抛** —— 读不出来就是「不可判定」，不是错误。
- * @returns {{ok:boolean, owner:object|null, error:string|null}}
+ * @returns {{ok:boolean, owner:{pid?:number, host?:string, cmd?:string, ts?:string}|null, error:string|null}}
  */
 export function readOwner(nodesDir) {
   const p = ownerPathOf(nodesDir);
@@ -47,6 +47,7 @@ export function readOwner(nodesDir) {
     return { ok: false, owner: null, error: e.code === 'ENOENT' ? 'owner.json 不存在' : e.message };
   }
   try {
+    /** @type {{ pid?: number, host?: string, cmd?: string, ts?: string }} */
     const o = JSON.parse(raw);
     if (!o || typeof o !== 'object' || Array.isArray(o)) {
       return { ok: false, owner: null, error: 'owner.json 不是对象' };

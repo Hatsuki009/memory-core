@@ -65,6 +65,23 @@ test('透明反代支持免重启热切上游（ModelHub → Magpie）并按 mod
     assert.equal(health.upstream, 'http://127.0.0.1:3425/v1');
     assert.equal(health.preset, 'magpie');
     assert.equal(health.modelMap.dsh, 'group/dsh');
+
+    // 3. 防套娃守卫：即使模型被设为指向 fishmem 自身的 group/qq-chat，发往 Magpie 时也自动纠偏为 group/dsh
+    const r3 = await fetch(`${url}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k1' },
+      body: JSON.stringify({ model: 'group/qq-chat', messages: [{ role: 'user', content: 'loop test' }] }),
+    });
+    assert.equal(r3.status, 200);
+    assert.equal(calls[2].model, 'group/dsh');
+
+    // 4. 跳数防环熔断：携带 x-fishmem-hop >= 1 立刻返回 508 Loop Detected 绝不死锁
+    const rLoop = await fetch(`${url}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k1', 'x-fishmem-hop': '1' },
+      body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: 'loop hop' }] }),
+    });
+    assert.equal(rLoop.status, 508);
   } finally {
     await proxy.stop();
     rmSync(root, { recursive: true, force: true });

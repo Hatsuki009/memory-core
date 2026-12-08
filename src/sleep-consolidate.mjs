@@ -16,6 +16,7 @@ import { rawFileOf, searchRaw } from './raw.mjs';
 import { loadLibrary, markDead, readWriteLog, writeNode } from './store.mjs';
 import { normalizeForHash } from './text.mjs';
 import { localIso, localMonth, parseIso } from './time.mjs';
+import { appendTrace, createTrace } from './trace.mjs';
 import { summarizeUsegate } from './usegate.mjs';
 
 const SLEEP_DIR = 'review';
@@ -193,6 +194,15 @@ export function runSleepConsolidation(root, opts = {}) {
   const cutoffMs = now.getTime() - lookbackDays * 86400000;
   const personaId = normalizePersonaId(opts.personaId) || DEFAULT_PERSONA_ID;
   const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
+  const tr = opts.trace !== false
+    ? createTrace({
+        op: 'sleep',
+        personaId,
+        inputSummary: `date=${date} lookbackDays=${lookbackDays}`,
+        plane: 'sleep',
+        now,
+      })
+    : null;
 
   const { live } = loadLibrary(root);
   const scoped = filterByPersonaScope(live, personaId, persona);
@@ -200,6 +210,7 @@ export function runSleepConsolidation(root, opts = {}) {
     const t = parseIso(it.created)?.getTime();
     return Number.isFinite(t) ? t >= cutoffMs : false;
   });
+  tr?.step('scan', { live: live.length, scoped: scoped.length, recent: recent.length });
 
   const existingHabitsRes = listHabits(root, { personaId });
   const existingHabits = Array.isArray(existingHabitsRes?.items) ? existingHabitsRes.items : [];
@@ -295,7 +306,30 @@ export function runSleepConsolidation(root, opts = {}) {
   };
 
   writeAtomicJson(sleepPathOf(root, date), report);
-  return { ok: true, report };
+  if (tr) {
+    tr.step('persist', {
+      suggestions: suggestions.length,
+      isolatedUngrounded,
+      file: `review/sleep-${date}.json`,
+    });
+    appendTrace(
+      root,
+      tr.finish({
+        ok: true,
+        status: 'ok',
+        plane: 'sleep',
+        resultSummary: {
+          date,
+          scannedRecent: recent.length,
+          suggestions: suggestions.length,
+          isolatedUngrounded,
+        },
+        now,
+      }),
+      now,
+    );
+  }
+  return { ok: true, report, ...(tr ? { traceId: tr.traceId } : {}) };
 }
 
 /**
@@ -555,6 +589,14 @@ export function healUngroundedNodes(root, opts = {}) {
   const targetIds = Array.isArray(opts.ids) && opts.ids.length
     ? new Set(opts.ids.map((s) => String(s || '').trim()).filter(Boolean))
     : null;
+  const tr = opts.trace !== false
+    ? createTrace({
+        op: 'heal',
+        inputSummary: `mode=${mode} limit=${limit}${targetIds ? ` ids=${targetIds.size}` : ''}`,
+        plane: 'evidence',
+        now,
+      })
+    : null;
 
   const { live } = loadLibrary(root);
   const isAutoDerived = (it) => Boolean(it.source && /^(?:proxy:auto-extract|auto)/i.test(String(it.source)));
@@ -640,6 +682,21 @@ export function healUngroundedNodes(root, opts = {}) {
     else errors.push({ id: node.id, error: wr?.reason || 'writeNode failed' });
   }
 
+  if (tr) {
+    tr.step('heal', { mode, scanned: candidates.length, healed: healed.length, unmatched: unmatched.length, errors: errors.length }, errors.length === 0);
+    appendTrace(
+      root,
+      tr.finish({
+        ok: errors.length === 0,
+        status: errors.length > 0 ? 'degraded' : 'ok',
+        plane: 'evidence',
+        resultSummary: { mode, scanned: candidates.length, healedCount: healed.length, unmatchedCount: unmatched.length, errorCount: errors.length },
+        now,
+      }),
+      now,
+    );
+  }
+
   return {
     ok: true,
     mode,
@@ -649,5 +706,6 @@ export function healUngroundedNodes(root, opts = {}) {
     healed,
     unmatched,
     errors,
+    ...(tr ? { traceId: tr.traceId } : {}),
   };
 }

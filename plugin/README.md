@@ -1,5 +1,7 @@
 # dsh-fishmem
 
+> **宿主绑定边界声明**：`plugin/` 目录是 **DSH（DeepSeek Harness / Cordis）专属宿主绑定层，不可直接移植到其他客户端或框架**。如需在其他平台（Claude Code / Cursor / Cherry Studio / OpenWebUI / SillyTavern 等）使用 `memory-core`，请直接接入跨平台入口 `mem-mcp`、`mem-proxy` 或 `mem` CLI，它们与本插件读写同一份本地 `memoryRoot` 正本。
+
 把 [fishmem](../README.md) 这个本地记忆核接进 **DSH（DeepSeek Harness）** ——
 七个工具 + 每轮自动注入任务卡与相关记忆 + 会话窗口的「采集 / 注入」两个开关。
 

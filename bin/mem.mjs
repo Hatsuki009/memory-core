@@ -29,6 +29,7 @@ import { DEFAULT_HOT_MAX_CHARS, HOT_REL, coldDir, coldMonths, demote, listCold, 
 import { OPENED_REL, OPENING_MARK, openingBlock, openingStatus, resetOpened } from '../src/opening.mjs';
 import { localIso, localMonth } from '../src/time.mjs';
 import { explainRecall, formatExplain } from '../src/explain.mjs';
+import { formatTraceReplay, getTraceById, listTraces } from '../src/trace.mjs';
 import { formatSummary, markInjected, summarizeUsegate } from '../src/usegate.mjs';
 import { buildIndex, verifyIndex } from '../src/index.mjs';
 import { loadIndex, lexiconPathOf, snapshotOf, writeSnapshot } from '../src/lexicon.mjs';
@@ -656,11 +657,52 @@ function cmdSearch(argv) {
  */
 function cmdExplain(argv) {
   const { flags, cmd, rest } = parseArgv(argv);
+  const root = resolveRoot(flags);
+
+  // v1.6 运行时结构化 Trace 回放与列表：
+  //   mem explain --trace <traceId> [--json]
+  //   mem explain --traces [--op write|recall|sleep|heal] [--errors] [--limit 20] [--json]
+  if (flags.traces || flags.trace === true) {
+    const items = listTraces(root, {
+      limit: numFlag(flags.limit) ?? 20,
+      op: typeof flags.op === 'string' ? flags.op : '',
+      personaId: typeof flags.persona === 'string' ? flags.persona : '',
+      onlyErrors: Boolean(flags.errors),
+    });
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify({ ok: true, count: items.length, items }, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    if (!items.length) {
+      process.stdout.write('暂无匹配的运行时 Trace 记录（logs/trace-YYYYMM.jsonl）。\n');
+      return EXIT.OK;
+    }
+    const lines = items.map(
+      (t) => `${t.traceId}  [${t.op}/${t.status}] ${t.durationMs}ms  (${t.personaId})  ${t.inputSummary || '-'}`,
+    );
+    process.stdout.write(`${lines.join('\n')}\n`);
+    return EXIT.OK;
+  }
+  if (typeof flags.trace === 'string' && flags.trace.trim()) {
+    const rec = getTraceById(root, flags.trace.trim());
+    if (!rec) return fail(EXIT.ARGS, `未找到匹配的 traceId：${flags.trace.trim()}`);
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(rec, null, 2)}\n`);
+      return EXIT.OK;
+    }
+    process.stdout.write(`${formatTraceReplay(rec)}\n`);
+    return EXIT.OK;
+  }
+
   const query = queryFrom(cmd, rest);
   const id = typeof flags.id === 'string' ? flags.id : null;
-  if (!query || !id) return fail(EXIT.ARGS, '用法：mem explain <query> --id <nodeId> [--k 8] [--json]');
+  if (!query || !id) {
+    return fail(
+      EXIT.ARGS,
+      '用法：mem explain <query> --id <nodeId> [--k 8] [--json]\n      mem explain --traces [--op write|recall|sleep|heal] [--errors] [--limit 20]\n      mem explain --trace <traceId> [--json]',
+    );
+  }
 
-  const root = resolveRoot(flags);
   const cfg = loadConfig(root);
   const { items } = loadLibrary(root);
   const li = loadIndex(root, cfg, { items });

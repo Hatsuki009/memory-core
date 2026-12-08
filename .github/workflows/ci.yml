@@ -29,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Typecheck (checkJs gate)
+        run: npm run typecheck
+
       - name: Plugin selftest (294 assertions)
         run: node plugin/selftest.mjs
 

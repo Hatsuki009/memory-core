@@ -838,6 +838,31 @@
             <div id="snapshotListBox"></div>
           </div>
         </details>
+
+        <details class="bento-card" style="cursor:pointer;">
+          <summary style="list-style:none;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:14.5px;color:var(--text-strong);">
+            <span>🔍 运行时 Trace 回放：写入 / 召回 / 下钻 / 巩固链路归因（点击展开）</span>
+            <span class="muted">logs/trace-YYYYMM.jsonl</span>
+          </summary>
+          <div style="margin-top:14px;cursor:default;">
+            <div class="row-ops" style="margin-bottom:10px;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <select id="traceOpFilter" class="input" style="width:auto;padding:5px 10px;font-size:12.5px;">
+                  <option value="">全部操作</option>
+                  <option value="recall">recall（召回/下钻）</option>
+                  <option value="write">write（写入）</option>
+                  <option value="sleep">sleep（睡眠整理）</option>
+                  <option value="heal">heal（孤儿治理）</option>
+                </select>
+                <label style="display:flex;align-items:center;gap:4px;font-size:12.5px;color:var(--text-muted);cursor:pointer;">
+                  <input type="checkbox" id="traceOnlyErrors" /> 仅看异常/降级
+                </label>
+              </div>
+              <button class="btn btn-sm" id="btnReloadTraces">🔄 刷新 Trace</button>
+            </div>
+            <div id="traceListBox" class="muted">暂无 Trace 记录。</div>
+          </div>
+        </details>
       </section>
 
       <!-- ==================== 4. 通用客户端接入与网关模型 ==================== -->
@@ -1718,6 +1743,42 @@ async function renderImmuneSleepPage(forceSleepRun) {
     : '<div class="muted">暂无写侧决策流水。</div>';
 
   await loadHealthAndSnapshots();
+  await loadRuntimeTraces();
+}
+
+async function loadRuntimeTraces() {
+  try {
+    const op = $('traceOpFilter')?.value || '';
+    const onlyErrors = $('traceOnlyErrors')?.checked ? '1' : '0';
+    const qs = new URLSearchParams({ limit: '25', op, onlyErrors }).toString();
+    const res = await api(`/api/traces?${qs}`).catch(() => ({ items: [] }));
+    const items = res?.items || [];
+    const box = $('traceListBox');
+    if (!box) return;
+    if (!items.length) {
+      box.innerHTML = '<div class="muted">暂无匹配的运行时 Trace 记录。</div>';
+      return;
+    }
+    box.innerHTML = items.map((t) => {
+      const badgeColor = !t.ok || t.status === 'error' ? 'var(--danger-text)' : (t.status === 'degraded' || t.status === 'reject' ? 'var(--amber-text, #d97706)' : 'var(--emerald-text)');
+      const stepsHtml = (t.steps || []).map((s, idx) =>
+        `<div class="mono" style="font-size:11.5px;padding:2px 0;">${idx + 1}. [${s.ok ? 'OK' : 'FAIL'}] <b>${esc(s.name)}</b> (${esc(s.ms)}ms) ${s.detail ? esc(JSON.stringify(s.detail)) : ''}</div>`
+      ).join('');
+      return `
+        <details class="row-item" style="display:block;padding:8px 10px;margin-bottom:6px;cursor:pointer;">
+          <summary style="list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="mono" style="font-size:12px;"><b>${esc(t.traceId)}</b> · <span style="color:${badgeColor};">${esc(t.op)}/${esc(t.status)}</span> · ${esc(t.durationMs)}ms</span>
+            <span class="muted" style="font-size:12px;">${esc(t.personaId || 'default')} · ${esc(t.inputSummary || '-')}</span>
+          </summary>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);cursor:default;">
+            <div class="muted" style="font-size:11.5px;margin-bottom:4px;">时间：${esc(t.ts)} · 平面：${esc(t.plane || 'essence')}${t.sessionId ? ` · 会话：${esc(t.sessionId)}` : ''}</div>
+            ${stepsHtml}
+            ${t.resultSummary && Object.keys(t.resultSummary).length ? `<div class="mono muted" style="font-size:11.5px;margin-top:4px;">结果：${esc(JSON.stringify(t.resultSummary))}</div>` : ''}
+            ${t.error ? `<div class="mono" style="font-size:11.5px;margin-top:4px;color:var(--danger-text);">错误：${esc(t.error.code ? `[${t.error.code}] ` : '')}${esc(t.error.message)}</div>` : ''}
+          </div>
+        </details>`;
+    }).join('');
+  } catch {}
 }
 
 async function loadHealthAndSnapshots() {
@@ -1759,6 +1820,9 @@ $('btnMakeSnapshot').onclick = async () => {
   toast('已创建新快照');
   loadHealthAndSnapshots();
 };
+if ($('btnReloadTraces')) $('btnReloadTraces').onclick = () => loadRuntimeTraces().then(() => toast('Trace 列表已刷新'));
+if ($('traceOpFilter')) $('traceOpFilter').onchange = () => loadRuntimeTraces();
+if ($('traceOnlyErrors')) $('traceOnlyErrors').onchange = () => loadRuntimeTraces();
 
 $('btnRunSleepPage').onclick = () => renderImmuneSleepPage(true).then(() => toast('睡眠整理反刍完成'));
 $('btnReloadImmune').onclick = () => renderImmuneSleepPage(false).then(() => toast('体检已刷新'));

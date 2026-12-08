@@ -17,6 +17,9 @@
 //
 // 与 policy.js 的分工：本文件管「这条写得像不像一条事实」，policy.js 管「该不该进库」。
 
+import fs from 'node:fs'
+import path from 'node:path'
+
 /** 一批最多看 60 条消息（约 3–6 千字）。超过就只取最近的 —— 与桥接一致。 */
 export const MAX_WINDOW_MESSAGES = 60
 /** 少于 8 条不值得起一次模型调用 —— 与桥接一致。 */
@@ -53,16 +56,61 @@ export function normalizeDistillMode(mode) {
 }
 
 /**
- * 抽取 prompt。**写死在这里而不是配置里**：这是判据，不是旋钮。
+ * 解析自定义抽取提示词模板（改话术不改源码，v1.6 工程治理）：
+ * 优先级：
+ *   1. `opts.promptTemplate`（直接传入字符串）
+ *   2. `opts.promptFile`（显式路径；当传入 `opts.root` 且为相对路径时，禁止路径穿越出 `root`）
+ *   3. `<opts.root>/prompts/extract-<mode>.md` → `<opts.root>/prompts/extract.md`
+ *   4. 均未命中返回 `null`，由调用方回退内置默认提示词。
  *
- * 内容与桥接逐字一致（除了下面这条"说话人"说明 —— DSH 侧的 speaker 是 user/assistant，
- * 桥接那边是 QQ 昵称/「我」，所以只在这一句上做了适配，判据一条没动）。
- *
- * 称呼去个人化（P4-4）：正文里不再写死「主人」，默认用中性的「用户」/「助手」，
- * 需要人设称呼时由调用方传 userTitle/assistantTitle 覆盖。判据一条没动，只换代词。
+ * @param {{root?: string, mode?: string, promptTemplate?: string, promptFile?: string}} [opts]
+ * @returns {{template: string, source: string} | null}
+ */
+export function resolveExtractPromptTemplate(opts = {}) {
+  if (typeof opts?.promptTemplate === 'string' && opts.promptTemplate.trim()) {
+    return { template: opts.promptTemplate, source: 'inline' }
+  }
+  const mode = normalizeDistillMode(opts?.mode)
+  const root = typeof opts?.root === 'string' && opts.root.trim() ? path.resolve(opts.root.trim()) : ''
+
+  const tryReadSafe = (candidatePath, enforceUnderRoot) => {
+    try {
+      const resolved = path.resolve(candidatePath)
+      if (enforceUnderRoot && root) {
+        const rel = path.relative(root, resolved)
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+      }
+      if (!fs.existsSync(resolved)) return null
+      const content = fs.readFileSync(resolved, 'utf8')
+      return content.trim() ? { template: content, source: resolved } : null
+    } catch {
+      return null
+    }
+  }
+
+  if (typeof opts?.promptFile === 'string' && opts.promptFile.trim()) {
+    const raw = opts.promptFile.trim()
+    const target = path.isAbsolute(raw) ? raw : (root ? path.join(root, raw) : path.resolve(raw))
+    const hit = tryReadSafe(target, Boolean(root && !path.isAbsolute(raw)))
+    if (hit) return hit
+  }
+
+  if (root) {
+    const modeFile = tryReadSafe(path.join(root, 'prompts', `extract-${mode}.md`), true)
+    if (modeFile) return modeFile
+    const defaultFile = tryReadSafe(path.join(root, 'prompts', 'extract.md'), true)
+    if (defaultFile) return defaultFile
+  }
+
+  return null
+}
+
+/**
+ * 抽取 prompt。内置默认版本零破坏兜底；可通过 `opts.promptTemplate` / `opts.promptFile`
+ * 或 `<memoryRoot>/prompts/extract[-<mode>].md` 覆盖，实现改话术不改源码。
  *
  * @param {Array<{speaker?: string, sender?: string, text?: string}>} messages
- * @param {{userTitle?: string, assistantTitle?: string}} [opts]
+ * @param {{userTitle?: string, assistantTitle?: string, referenceDate?: string, mode?: string, root?: string, promptTemplate?: string, promptFile?: string}} [opts]
  * @returns {string}
  */
 export function buildMemoryExtractionPrompt(messages, opts = {}) {
@@ -78,6 +126,27 @@ export function buildMemoryExtractionPrompt(messages, opts = {}) {
       return `<m i="${i + 1}" who="${who}">${text}</m>`
     })
     .join('\n')
+
+  const custom = resolveExtractPromptTemplate({ ...opts, mode })
+  if (custom) {
+    const vars = {
+      userTitle,
+      assistantTitle,
+      refDate,
+      mode,
+      minChars: String(MIN_TEXT_CHARS),
+      maxChars: String(maxChars),
+      maxItems: String(MAX_ITEMS_PER_BATCH),
+      messages: lines,
+    }
+    const rendered = custom.template.replace(
+      /\{\{(userTitle|assistantTitle|refDate|mode|minChars|maxChars|maxItems|messages)\}\}/g,
+      (_, k) => vars[k],
+    )
+    return custom.template.includes('{{messages}}')
+      ? rendered
+      : `${rendered.trimEnd()}\n\n对话：\n${lines}\n\n输出 JSON：`
+  }
 
   if (mode === 'narrative') {
     return `你在做「叙事级长期记忆整理」（模式：narrative）。下面是一段真实对话，请提炼出**有温度、有画面感且可独立回忆的事件与关系细节**。

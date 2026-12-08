@@ -334,7 +334,7 @@ export function createCollector(opts = {}) {
       return entry
     }
 
-    const prompt = buildMemoryExtractionPrompt(messages)
+    const prompt = buildMemoryExtractionPrompt(messages, { root })
     let raw = ''
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null
     const timer = ctrl ? setTimeout(() => { try { ctrl.abort() } catch { /* ignore */ } }, cfg.timeoutMs) : null

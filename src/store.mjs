@@ -21,6 +21,7 @@ import { dirname, join } from 'node:path';
 import { checkWrite, GUARD_DEFAULTS } from './write-guard.mjs';
 import { localIso, localMonth } from './time.mjs';
 import { acquireLock } from './lock.mjs';
+import { appendTrace, createTrace } from './trace.mjs';
 
 export const KINDS = Object.freeze(['work', 'life', 'style', 'skill']);
 const STABILITIES = Object.freeze(['stable', 'normal', 'volatile']);
@@ -454,7 +455,31 @@ export function readWriteLog(root, { limit = 40 } = {}) {
 export function writeNode(root, input, opts = {}) {
   const cfg = { ...GUARD_DEFAULTS, ...(opts.guard ?? {}) };
   const now = opts.now ?? new Date();
-  const base = validateNode(input);
+  const enableTrace = opts.trace !== false;
+  const pTag = Array.isArray(input?.tags)
+    ? input.tags.find((t) => typeof t === 'string' && t.startsWith('persona:'))
+    : null;
+  const tr = enableTrace
+    ? createTrace({
+        op: 'write',
+        personaId: pTag ? pTag.slice('persona:'.length) : 'default',
+        inputSummary: input?.text ?? '',
+        plane: 'essence',
+        now,
+      })
+    : null;
+
+  let base;
+  try {
+    base = validateNode(input);
+    tr?.step('validate', { kind: base.kind, scope: base.scope || null, textLen: [...base.text].length });
+  } catch (e) {
+    if (tr) {
+      tr.step('validate', { failed: true }, false);
+      appendTrace(root, tr.finish({ ok: false, status: 'error', error: e, now }), now);
+    }
+    throw e;
+  }
 
   let lock;
   try {
@@ -463,8 +488,13 @@ export function writeNode(root, input, opts = {}) {
       staleMs: opts.staleMs ?? 60_000,
       cmd: 'write',
     });
+    tr?.step('lock', { acquired: true });
   } catch (e) {
-    return { ok: false, reason: 'busy', error: e };
+    if (tr) {
+      tr.step('lock', { acquired: false }, false);
+      appendTrace(root, tr.finish({ ok: false, status: 'error', error: e, resultSummary: { reason: 'busy' }, now }), now);
+    }
+    return { ok: false, reason: 'busy', error: e, ...(tr ? { traceId: tr.traceId } : {}) };
   }
 
   try {
@@ -492,7 +522,11 @@ export function writeNode(root, input, opts = {}) {
             textPreview: [...base.text].slice(0, 60).join(''),
           }, now);
           // 单独一条路径：威胁不是"和某条太像"，报错文案完全不同（见 bin/mem.mjs 的 cmdWrite）
-          return { ok: false, reason: 'threat', threat: verdict.threat };
+          if (tr) {
+            tr.step('guard', { passed: false, reason: 'threat' }, false);
+            appendTrace(root, tr.finish({ ok: false, status: 'reject', resultSummary: { reason: 'threat' }, now }), now);
+          }
+          return { ok: false, reason: 'threat', threat: verdict.threat, ...(tr ? { traceId: tr.traceId } : {}) };
         }
         const nearest = verdict.nearest ? { ...verdict.nearest, item: live[verdict.nearest.index] } : null;
         appendWriteLog(root, {
@@ -503,8 +537,13 @@ export function writeNode(root, input, opts = {}) {
           source: input.source ? String(input.source) : null,
           textPreview: [...base.text].slice(0, 60).join(''),
         }, now);
-        return { ok: false, reason: verdict.reason, nearest };
+        if (tr) {
+          tr.step('guard', { passed: false, reason: verdict.reason, nearestId: nearest?.item?.id ?? null }, false);
+          appendTrace(root, tr.finish({ ok: false, status: 'reject', resultSummary: { reason: verdict.reason, nearestId: nearest?.item?.id ?? null }, now }), now);
+        }
+        return { ok: false, reason: verdict.reason, nearest, ...(tr ? { traceId: tr.traceId } : {}) };
       }
+      tr?.step('guard', { passed: true, warn: Boolean(verdict.warn), threatWarn: Boolean(verdict.threat && verdict.threat.level === 'warn') });
       opts._warn = verdict.warn;
       opts._nearest = verdict.nearest;
       // warn 级的威胁：写进去，但**在节点上留记号**。为什么是写进节点而不是只写日志：
@@ -605,10 +644,26 @@ export function writeNode(root, input, opts = {}) {
       textPreview: [...base.text].slice(0, 60).join(''),
     }, now);
 
+    if (tr) {
+      tr.step('commit', { id, grounded, evidenceRefCount: evidenceRefs.length, supersedes: supersedes || null });
+      appendTrace(
+        root,
+        tr.finish({
+          ok: true,
+          status: 'ok',
+          plane: evidenceRefs.length || hasRawRef ? 'hybrid' : 'essence',
+          resultSummary: { id, kind: base.kind, grounded, evidenceRefCount: evidenceRefs.length },
+          now,
+        }),
+        now,
+      );
+    }
+
     return {
       ok: true,
       id,
       item,
+      ...(tr ? { traceId: tr.traceId } : {}),
       ...(opts._warn ? { warn: opts._warn } : {}),
       ...(opts._nearest ? { nearest: opts._nearest } : {}),
       ...(opts._threat ? { threat: opts._threat } : {}),

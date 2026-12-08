@@ -33,6 +33,7 @@ import { recallRecentCrossSession } from './sessions-sync.mjs';
 import { recallSkillCortex } from './skill-cortex.mjs';
 import { loadLibrary } from './store.mjs';
 import { taskForInject } from './task.mjs';
+import { appendTrace, createTrace } from './trace.mjs';
 import { markInjected } from './usegate.mjs';
 import { buildWakeupBlock } from './wakeup.mjs';
 import { buildPinnedBlock } from '../plugin/lib/pinned.js';
@@ -162,8 +163,23 @@ export function assembleContext(root, query, opts = {}) {
   const mode = modeInfo.mode;
   const personaId = normalizePersonaId(opts.personaId) || DEFAULT_PERSONA_ID;
   const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
+  const enableTrace = opts.trace !== false && opts._skipTrace !== true;
+  const tr = enableTrace
+    ? createTrace({
+        op: 'recall',
+        personaId,
+        sessionId: sid || null,
+        inputSummary: q,
+        plane: 'essence',
+        now: opts.now instanceof Date ? opts.now : new Date(),
+      })
+    : null;
 
   if (sid && !injectAllowed(root, sid)) {
+    if (tr) {
+      tr.step('gate', { allowed: false, reason: 'session-inject-off' }, false);
+      appendTrace(root, tr.finish({ ok: true, status: 'empty', resultSummary: { reason: 'session-inject-off' } }));
+    }
     return {
       injected: false,
       reason: 'session-inject-off',
@@ -175,8 +191,10 @@ export function assembleContext(root, query, opts = {}) {
       picked: [],
       confidence: 'low',
       personaId,
+      ...(tr ? { traceId: tr.traceId } : {}),
     };
   }
+  tr?.step('gate', { allowed: true, turnMode: mode, turnWhy: modeInfo.why });
 
   const cfg = readCfg(root);
   const quota = { ...DEFAULT_QUOTA, ...(cfg.inject ?? {}) };
@@ -200,10 +218,14 @@ export function assembleContext(root, query, opts = {}) {
         tail: quota.tail,
         includeEvidence: mode === 'work',
       }) || '';
+      tr?.step('retrieve', { pool: pool.length, matched: r.items.length, picked: picked.length, confidence });
+    } else {
+      tr?.step('retrieve', { pool: lib.items?.length ?? 0, picked: 0, skipped: !q });
     }
-  } catch {
+  } catch (e) {
     picked = [];
     memBlock = '';
+    tr?.step('retrieve', { degraded: true, error: e instanceof Error ? e.message : String(e) }, false);
   }
 
   const isolatedPersona = personaId !== DEFAULT_PERSONA_ID && persona?.shareFacts === false;
@@ -318,6 +340,9 @@ export function assembleContext(root, query, opts = {}) {
 
   const drill = drillEvidenceBlock(root, picked, q);
   const evidenceBlock = drill.block;
+  if (tr) {
+    tr.step('drill', { triggered: drill.triggered, hits: drill.hits, missing: drill.missing }, !(drill.triggered && drill.hits === 0 && drill.missing > 0));
+  }
 
   const parts = [
     pinnedBlock,
@@ -343,6 +368,28 @@ export function assembleContext(root, query, opts = {}) {
     }
   }
 
+  if (tr) {
+    const drillDegraded = drill.triggered && drill.hits === 0 && drill.missing > 0;
+    const finalStatus = drillDegraded ? 'degraded' : (text ? 'ok' : 'empty');
+    appendTrace(
+      root,
+      tr.finish({
+        ok: true,
+        status: finalStatus,
+        plane: drill.triggered ? 'hybrid' : 'essence',
+        resultSummary: {
+          injected: Boolean(text),
+          chars: [...text].length,
+          picked: picked.length,
+          confidence,
+          drillTriggered: drill.triggered,
+          drillHits: drill.hits,
+          drillMissing: drill.missing,
+        },
+      }),
+    );
+  }
+
   return {
     injected: Boolean(text),
     reason: text ? 'ok' : 'empty',
@@ -351,6 +398,7 @@ export function assembleContext(root, query, opts = {}) {
     chars: [...text].length,
     text,
     personaId,
+    ...(tr ? { traceId: tr.traceId } : {}),
     blocks: {
       pinned: pinnedBlock,
       wakeup: wakeupBlock,
@@ -395,7 +443,7 @@ export async function assembleContextAsync(root, query, opts = {}) {
     return assembleContext(root, query, opts);
   }
 
-  const base = assembleContext(root, query, { ...opts, recordUsegate: false });
+  const base = assembleContext(root, query, { ...opts, recordUsegate: false, _skipTrace: true });
   if (base.reason === 'session-inject-off') return base;
 
   const q = String(query ?? '').trim();
@@ -404,6 +452,17 @@ export async function assembleContextAsync(root, query, opts = {}) {
   const persona = readPersona(root, personaId) || readPersona(root, DEFAULT_PERSONA_ID);
   const quota = { ...DEFAULT_QUOTA, ...(cfg.inject ?? {}) };
   const isIsolated = personaId !== DEFAULT_PERSONA_ID && persona?.shareFacts === false;
+  const tr = opts.trace !== false
+    ? createTrace({
+        op: 'recall',
+        personaId,
+        sessionId: sid || null,
+        inputSummary: q,
+        plane: wantDeep ? 'hybrid' : 'essence',
+        now: opts.now instanceof Date ? opts.now : new Date(),
+      })
+    : null;
+  tr?.step('gate', { allowed: true, async: true, hasEnh, hasEmb, wantDeep, turnMode: base.turnMode });
 
   let picked = [];
   let confidence = base.confidence;
@@ -442,12 +501,20 @@ export async function assembleContextAsync(root, query, opts = {}) {
         includeEvidence: recallTier === 'deep',
       }) || '';
       rawEvidenceBlock = r.rawEvidenceBlock || renderRawEvidenceBlock(r.rawEvidence, deepCfg.maxRawChars);
+      tr?.step('deep_recall', { tier: recallTier, picked: picked.length, confidence, rawEvidence: Boolean(rawEvidenceBlock) });
     }
-  } catch {
-    return base;
+  } catch (e) {
+    if (tr) {
+      tr.step('deep_recall', { degraded: true, error: e instanceof Error ? e.message : String(e) }, false);
+      appendTrace(root, tr.finish({ ok: true, status: 'degraded', error: e, resultSummary: { fallbackToBase: true } }));
+    }
+    return { ...base, ...(tr ? { traceId: tr.traceId } : {}) };
   }
 
   const asyncDrill = drillEvidenceBlock(root, picked, q);
+  if (tr) {
+    tr.step('drill', { triggered: asyncDrill.triggered, hits: asyncDrill.hits, missing: asyncDrill.missing }, !(asyncDrill.triggered && asyncDrill.hits === 0 && asyncDrill.missing > 0));
+  }
   const blocks = {
     ...base.blocks,
     memory: memBlock,
@@ -479,6 +546,27 @@ export async function assembleContextAsync(root, query, opts = {}) {
     }
   }
 
+  if (tr) {
+    const drillDegraded = asyncDrill.triggered && asyncDrill.hits === 0 && asyncDrill.missing > 0;
+    appendTrace(
+      root,
+      tr.finish({
+        ok: true,
+        status: drillDegraded ? 'degraded' : (text ? 'ok' : 'empty'),
+        plane: asyncDrill.triggered || rawEvidenceBlock ? 'hybrid' : 'essence',
+        resultSummary: {
+          injected: Boolean(text),
+          chars: [...text].length,
+          picked: picked.length,
+          confidence,
+          recallTier,
+          drillTriggered: asyncDrill.triggered,
+          drillHits: asyncDrill.hits,
+        },
+      }),
+    );
+  }
+
   return {
     ...base,
     injected: Boolean(text),
@@ -486,6 +574,7 @@ export async function assembleContextAsync(root, query, opts = {}) {
     chars: [...text].length,
     text,
     blocks,
+    ...(tr ? { traceId: tr.traceId } : {}),
     ...(asyncDrill.triggered ? { evidenceDrill: { triggered: true, hits: asyncDrill.hits, missing: asyncDrill.missing } } : {}),
     picked: picked.map((it) => ({
       id: it.id,

@@ -3,6 +3,18 @@
 All notable changes to **MemoryCore** (formerly `memorycore-fishmem`) are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.6.0] - 2026-12-08
+
+### Added (Engineering Governance & Production Observability)
+- **Runtime Structured Trace & Replay (`src/trace.mjs`)**: append-only monthly trace logs (`logs/trace-YYYYMM.jsonl`) wired into `write` (`src/store.mjs`), `recall` & evidence `drill` (`src/context.mjs`), and `sleep` / `heal` (`src/sleep-consolidate.mjs`) with zero-impact sidecar fallback; added CLI replay (`mem explain --traces` / `--trace <id>`), Studio API (`GET /api/traces`, `GET /api/traces/:id`), and Bento Studio Trace replay panel.
+- **Automated Tag-to-npm Release Pipeline (`.github/workflows/release.yml`)**: pushing `v*` tags verifies version match, runs the 4-way CI matrix (`typecheck`, plugin selftest, full unit tests, `npm run repro`), publishes to npm with `--provenance --access public` (when `NPM_TOKEN` is configured), and creates the GitHub Release automatically.
+- **Zero-Build Typecheck Gate (`npm run typecheck`)**: added `tsconfig.typecheck.json` (`checkJs` + `noEmit`, `typescript` & `@types/node` in `devDependencies` only — zero new runtime dependencies) and integrated into CI blocking checks; fixed stale JSDoc contracts in `src/lock.mjs` and `src/write-guard.mjs`.
+- **Three-Rule Mechanical Architecture Fitness Gate (`test/architecture.test.mjs`)**: enforces zero file-level import cycles (with synthetic cycle negative self-test), zero upward imports from the infrastructure layer, and non-increasing line-count ratchets for the 4 largest entry files.
+- **Frozen Lexical Tuning Gold Set (`eval/tuning-gold-20.json`)**: checked-in 20-node / 10-query benchmark regression (`test/tuning-gold.test.mjs`) locking BM25, tag weighting, hard-token boost, temporal tie-breaking, and noise rejection.
+- **Configurable Extraction Prompts (`plugin/lib/extract.js`)**: supports `opts.promptTemplate`, `opts.promptFile`, and `<memoryRoot>/prompts/extract[-<mode>].md` hot overrides with path-traversal protection and zero-breaking default fallback (`test/extract-prompt-config.test.mjs`).
+- **Vector-Disabled Lexical Parity Lock (`test/vector-lexical-parity.test.mjs`)**: guarantees `retrieveEnhanced` and `assembleContextAsync` produce identical rankings to pure `retrieve()` with zero network calls when embedding/enhancer are disabled.
+- **Architecture Baseline & Evolution Docs**: added `docs/ARCHITECTURE.md` (with `memory-core × ModelHub` dual-repo boundaries and privacy invariants) and `docs/PROJECT-EVOLUTION.md` (documenting the hippocampal memory-organ constitution, full version history, and governance consensus); explicitly stated host-binding boundaries at the top of `plugin/README.md`.
+
 ## [1.5.1] - 2026-12-08
 
 ### Fixed (External QA Audit)

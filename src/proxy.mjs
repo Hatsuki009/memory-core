@@ -910,7 +910,7 @@ export function createMemoryProxy(opts = {}) {
         text: m.text,
       }));
 
-      const prompt = buildMemoryExtractionPrompt(turns, { userTitle, assistantTitle, mode: distillMode });
+      const prompt = buildMemoryExtractionPrompt(turns, { userTitle, assistantTitle, mode: distillMode, root });
       const headers = { ...(ctx?.headers || {}) };
       headers['content-type'] = 'application/json';
       // 抽取是廉价活：温度压低（同一批对话要给出稳定的表述），max_tokens 也别放开

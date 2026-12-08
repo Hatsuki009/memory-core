@@ -70,7 +70,7 @@ export function numbersOnlyDiff(aText, bText) {
  * 写入前检查。
  * @param {string} text 待写入的文本
  * @param {string[]} existingTexts 库内已有文本（调用方可用短名单，不必全库）
- * @returns {{ok:boolean, reason?:string, warn?:string, nearest?:{index:number,jaccard:number}}}
+ * @returns {{ok:boolean, reason?:string, warn?:string, threat?:any, nearest?:{index:number,jaccard:number}}}
  */
 export function checkWrite(text, existingTexts = [], opts = {}) {
   const cfg = { ...GUARD_DEFAULTS, ...opts };
