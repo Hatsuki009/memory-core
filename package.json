@@ -60,6 +60,7 @@
     "config.example.json",
     "memory.example",
     "README.md",
+    "README.en.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "eval/BENCHMARKS.md",
@@ -70,6 +71,7 @@
     "examples",
     "docs/ARCHITECTURE.md",
     "docs/ORGAN-PROTOCOL-v1.md",
+    "docs/ORGAN-PROTOCOL-v1.en.md",
     "docs/PROJECT-EVOLUTION.md",
     "LICENSE"
   ],

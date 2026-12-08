@@ -1,5 +1,7 @@
 # MemoryCore 器官间系统调用协议（Organ Protocol v1.0）
 
+**中文** | [English](./ORGAN-PROTOCOL-v1.en.md)
+
 > `memory-core` 是机械生命的**「基础核心」（OS Kernel 类比）**。所有外部器官（感知、情感、决策、关系等）均通过本协议与记忆基础核心交互，严禁直接读取或修改 `nodes/*.jsonl` 内部文件。
 
 ---

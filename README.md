@@ -5,6 +5,8 @@
 [![Release](https://img.shields.io/github/v/release/Hatsuki009/memory-core)](https://github.com/Hatsuki009/memory-core/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-amber.svg)](./LICENSE)
 
+**中文** | [English](./README.en.md)
+
 #本句由发布者本人标注：12月2日之前的工作99%均由deepseek v4.1 flash进行，2日以后采取gemini 4 neon统筹及发布，本人只负责整体思路及修改方向。另一个项目modelhub为本项目的附属品，不一定好用，但自己玩玩应该够了。其余内容均由AI完成。
 
 面向长期陪伴与自主演进的 **「可审计机械生命记忆核」**——单机、纯文件可 git 的长期记忆系统。给一个长期跑着的 AI 助手用：**它写，它后来自个儿搜**。
