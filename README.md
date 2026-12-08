@@ -36,6 +36,12 @@ npx memory-core connect claude --write
 - 打开浏览器中枢：`http://127.0.0.1:3737/`
 - 接入任意 OpenAI 兼容客户端（Cherry Studio / ChatBox / OpenWebUI 等）：将 Base URL 改为 `http://127.0.0.1:3739/v1`，原 API Key 与模型名照旧即可。
 
+### 🖼️ 实机界面预览（Bento 中枢 & 运行时 Trace 回放）
+
+| Bento 中枢控制台（角色/模型 0 Token 热切） | 运行时结构化 Trace 回放（全链路耗时与平面归因） |
+| :---: | :---: |
+| ![Bento Studio Hub](./docs/assets/studio-hub.png) | ![Runtime Trace Replay](./docs/assets/studio-trace.png) |
+
 > **分支、版本、架构与演进**：`main` 为稳定发版分支，`dev` 为实验开发分支；完整演进见 **[CHANGELOG.md](./CHANGELOG.md)**，项目宪法与路线见 **[docs/PROJECT-EVOLUTION.md](./docs/PROJECT-EVOLUTION.md)**，架构基线与门禁见 **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**；外部第三方可用 `npm run repro` 一键离线验证核心基准与契约，欢迎通过 **[CONTRIBUTING.md](./CONTRIBUTING.md)** 提交 Issue 或 PR。
 
 ### 🧩 作为「基础核心」接入外部器官（`memory-core/organ` v1.0 冻结契约）

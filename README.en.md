@@ -37,6 +37,12 @@ npx memory-core connect claude --write
 - Open local Studio hub: `http://127.0.0.1:3737/`
 - Connect any OpenAI-compatible client (SillyTavern, Cherry Studio, ChatBox, OpenWebUI, etc.): point Base URL to `http://127.0.0.1:3739/v1` and keep your existing API key and model name.
 
+### 🖼️ Local Studio Preview (Bento Hub & Structured Trace Replay)
+
+| Bento Studio Hub (0-Token Persona & Model Hot-Switch) | Runtime Trace Replay (Per-Step Timing & Plane Attribution) |
+| :---: | :---: |
+| ![Bento Studio Hub](./docs/assets/studio-hub.png) | ![Runtime Trace Replay](./docs/assets/studio-trace.png) |
+
 > **Branches, Verification & Docs**: `main` is the stable release branch, `dev` is the experimental branch. See **[CHANGELOG.md](./CHANGELOG.md)**, **[docs/PROJECT-EVOLUTION.md](./docs/PROJECT-EVOLUTION.md)**, **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)**, and **[docs/ORGAN-PROTOCOL-v1.en.md](./docs/ORGAN-PROTOCOL-v1.en.md)**. Run `npm run repro` to verify core benchmarks offline. Contributions welcome via **[CONTRIBUTING.md](./CONTRIBUTING.md)**.
 
 ---
