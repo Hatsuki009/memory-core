@@ -58,16 +58,17 @@ organ.setSalience(res.items[0].id, 'core', { organ: 'amygdala', note: '关键故
 2. **想起（省 95% Token · 原话可下钻）**：默认 0 云端 Token 词法检索，可选本机 `bge-m3` 混合融合（LoCoMo 全量 1,536 题 **78.91%**）；日常只注精炼要点，追问原话时自动沿锚点下钻 `raw/` 原文。
 3. **养成（多角色隔离 · 夜间自洁）**：超长角色卡一键三层无损拆分，聊天内 0 Token `/persona` `/model` `/skill` 热切，夜间自动整理待确认建议与成长年轮。
 
-## 四个入口（任意平台 1 分钟无感接入）
+## 五个入口（任意平台与外部器官 1 分钟无感接入）
 
 | 入口 | 是什么 | 怎么起 |
 |---|---|---|
+| **`memory-core/organ`** | **冻结器官系统调用契约（`v1.0`）**：进程内 ESM SDK + 跨语言本地 HTTP API（`/api/v1/organ/*`），含时间窗/置信度/排序/三档保真度下钻、只追加 `salience` 显著性机制与事件订阅（见 [ORGAN-PROTOCOL-v1.md](./docs/ORGAN-PROTOCOL-v1.md)） | `import { openMemoryOrgan } from 'memory-core/organ'` |
 | **`mem-mcp`** | **MCP server**（10 工具：检索、写入、原话反查、习惯、专业技能、会话开关 + 服务端角色硬锁）。一键接入并可 `--check` 实测握手 | `node bin/mem.mjs connect claude --write` |
 | **`mem-proxy`** | **透明 OpenAI 反代**（非流式/SSE 流式 + 路径硬隔离 + `/persona`、`/model`、`/skill` 0 Token 会话级热切 + 精确行号原话溯源）。Key 零落盘 | `node bin/mem-proxy.mjs --upstream https://api.deepseek.com/v1` |
-| **`mem`** | **CLI**：检索、写入、诊断、夜间整理（`sleep`）、习惯（`habit`）、专业技能（`skill`）、超长角色拆卡（`import-card`）、LoRA 导出与一键快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
-| **`mem-ui`** | **Bento Studio 中枢控制台**（默认伴随拉起透明反代 `3739`，三套主题一键切换）：一屏热切角色 / 会话模型 / 采集与注入开关 / 习惯层，内置拖拽 0 Token 拆卡、夜间整理、成长年轮与一键快照回滚 | `node bin/mem-ui.mjs --dir ./memory` |
+| **`mem`** | **CLI**：检索、写入、诊断、运行时 Trace 回放（`explain --traces/--trace`）、夜间整理（`sleep`）、习惯（`habit`）、专业技能（`skill`）、超长角色拆卡（`import-card`）、LoRA 导出与一键快照 | `node bin/mem.mjs search --dir ./memory "denoise 调多少"` |
+| **`mem-ui`** | **Bento Studio 中枢控制台**（默认伴随拉起透明反代 `3739`，三套主题一键切换）：一屏热切角色 / 会话模型 / 采集与注入开关 / 习惯层，内置拖拽 0 Token 拆卡、运行时 Trace 回放、夜间整理、成长年轮与一键快照回滚 | `node bin/mem-ui.mjs --dir ./memory` |
 
-四者读写同一份目录，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
+五者读写同一份 `<memoryRoot>` 正本，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
 
 ```bash
 node bin/mem.mjs onboard --src ~/.dsh/sessions --dir ./memory   # 从你的会话建库
@@ -90,7 +91,7 @@ node bin/mem.mjs inject --dir ./memory "denoise 调多少"
 
 ## 它是什么，不是什么
 
-**是**：一个面向长期陪伴与自主演进的 **可审计「记忆器官」基座**（ESSENCE ↔ EVIDENCE 双平面架构）：
+**是**：机械生命的 **「基础核心」（海马体式记忆器官 / 操作系统内核类比）**——不是发号施令的中心，更不是全脑，而是其他上层器官（感知 / 情感 / 决策 / 关系）默认依赖的稳定记忆地基（ESSENCE ↔ EVIDENCE 双平面架构 + 冻结 `memory-core/organ` v1.0 系统调用契约）：
 - **ESSENCE 平面**（`nodes.jsonl`）：倒排索引 + BM25F-lite（英文词干 + CJK 2-gram + tags 2x 加权）+ 波动性感知时序打分（`stable` / `normal` / `volatile`）+ 可选本地 `bge-m3` RRF 混合融合 + 证据胶囊（`evidence`）与精确行号锚点（`evidenceRefs[]`）；
 - **EVIDENCE 平面**（`raw/` 与单角色物理隔离 `personas/<id>/raw/`）：只归档不嵌入；日常聊天 0 额外开销，当追问「原话 / 当时怎么说 / 精确数值」时**自动沿锚点按需下钻**捞取邻轮原文（旧 `raw/` 清理后优雅降级不报错）；
 - **免疫与睡眠自洁（P14 / P15）**：写侧决策审计流水（`logs/write-YYYYMM.jsonl`）+ 30 天零引用僵尸体检切除 + 无溯源自动蒸馏孤儿隔离 + 0 Token 睡眠反刍（`review/sleep-YYYYMMDD.json` 待人眼确认，绝不静默篡改主库）。
