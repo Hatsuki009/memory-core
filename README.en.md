@@ -20,6 +20,9 @@ Node.js 18+. The entire memory store is just a handful of append-only `.jsonl` a
 Published on npm ([`memory-core`](https://www.npmjs.com/package/memory-core)) with Sigstore provenance. No database, no Docker, no client code changes:
 
 ```bash
+# 3-second zero-API-key "Anti-Hallucination Proof" demo (runs in an isolated temp dir):
+npx memory-core demo --en
+
 # Option 1: Zero-install launch (Studio on :3737 + transparent proxy on :3739, data in ~/.memory-core/memory)
 npx memory-core
 

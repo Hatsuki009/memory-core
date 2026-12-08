@@ -14,6 +14,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runAntiHallucinationDemo } from '../src/demo.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -29,6 +30,7 @@ function printHelp() {
       '  memory-core [--port 3737] [--dir <记忆目录>] [--proxy-upstream <上游URL>]',
       '',
       '子命令：',
+      '  memory-core demo [--en]        3 秒零 Key「防幻觉实锤」终端演示（隔离临时目录）',
       '  memory-core ui [参数]          启动 Bento Studio + 伴随反代（默认行为）',
       '  memory-core proxy [参数]       仅启动透明 OpenAI 反代（3739）',
       '  memory-core mcp [参数]         启动 10 工具 MCP Server',
@@ -69,6 +71,12 @@ function ensureDefaultDirArgs(args) {
   const targetDir = existsSync(localMem) ? localMem : join(homedir(), '.memory-core', 'memory');
   mkdirSync(targetDir, { recursive: true });
   return ['--dir', targetDir, ...args];
+}
+
+if (first === 'demo') {
+  const isEn = argv.includes('--en') || argv.includes('--english');
+  runAntiHallucinationDemo({ lang: isEn ? 'en' : 'zh', write: (s) => process.stdout.write(s) });
+  process.exit(0);
 }
 
 if (!first || first.startsWith('-')) {

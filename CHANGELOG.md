@@ -3,6 +3,12 @@
 All notable changes to **MemoryCore** (formerly `memorycore-fishmem`) are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.8.1] - 2026-12-08
+
+### Added (3-Second Anti-Hallucination Demo & Bilingual Docs)
+- **`npx memory-core demo [--en]` (`src/demo.mjs`, `bin/memory-core.mjs`, `test/demo.test.mjs`)**: zero-API-key, isolated 4-act interactive terminal demo showcasing grounded `evidenceRefs` exact-line verification vs `[UNGROUNDED]` orphan isolation, kernel `salience` re-ranking, and structured runtime trace replay.
+- **Synchronized English Docs**: added `README.en.md` and `docs/ORGAN-PROTOCOL-v1.en.md` (with `1.x` compatibility contract, non-dependency boundaries, and dependent scenario coverage matrix), packaged in `package.json.files`.
+
 ## [1.8.0] - 2026-12-08
 
 ### Added (Kernel Salience Mechanism & Cross-Language Organ HTTP Protocol)

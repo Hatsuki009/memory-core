@@ -19,6 +19,9 @@ Node 18+。整个库就是几个 `.jsonl` 加几个 `.md`，`grep` 得动、`dif
 已正式发布至 npm（[`memory-core`](https://www.npmjs.com/package/memory-core)），无需数据库、无需改客户端代码，Node.js 18+ 任选一种方式即可开箱：
 
 ```bash
+# 3 秒零 Key 体验「防幻觉实锤」演示（跑在临时目录，用完即删，不污染本机）：
+npx memory-core demo
+
 # 方式一：免安装，30 秒直接启动（Studio 3737 + 透明反代 3739，数据落盘 ~/.memory-core/memory）
 npx memory-core
 
