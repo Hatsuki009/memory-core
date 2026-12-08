@@ -514,19 +514,26 @@ export function maybeRunScheduledSleep(root, opts = {}) {
   });
   const archivedIds = [];
   const immune = buildImmuneReport(root, { now, days: 30 });
+  const liveSalienceById = new Map(
+    loadLibrary(root).live.map((it) => [it.id, typeof it.salience === 'number' ? it.salience : 0]),
+  );
   for (const z of immune.zombies || []) {
     const createdMs = parseIso(z.created)?.getTime();
     const ageDays = Number.isFinite(createdMs) ? Math.max(0, Number(((now.getTime() - createdMs) / 86400_000).toFixed(2))) : null;
+    const salience = liveSalienceById.get(z.id) ?? 0;
     const features = {
       injected: z.injected ?? 0,
       referenced: 0,
       ageDays,
       kind: z.kind,
+      salience,
       threshold: policy.zombieMinInjected,
     };
     let decision = 'skipped-policy-off';
     if (policy.autoArchiveZombies) {
-      if ((z.injected ?? 0) >= policy.zombieMinInjected) {
+      if (salience >= 1) {
+        decision = 'skipped-high-salience';
+      } else if ((z.injected ?? 0) >= policy.zombieMinInjected) {
         const mr = markDead(root, z.id, { now });
         if (mr?.ok) {
           archivedIds.push(z.id);

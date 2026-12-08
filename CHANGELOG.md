@@ -3,6 +3,13 @@
 All notable changes to **MemoryCore** (formerly `memorycore-fishmem`) are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.8.0] - 2026-12-08
+
+### Added (Kernel Salience Mechanism & Cross-Language Organ HTTP Protocol)
+- **Auditable Kernel Salience Mechanism (`src/store.mjs`, `src/retrieve.mjs`, `src/sleep-consolidate.mjs`, `src/organ.mjs`)**: following "mechanism in kernel, policy in external organs", added append-only `salience` annotations (`-2..+2` or aliases `error`/`irrelevant`/`normal`/`important`/`core`) with bounded ranking adjustment (`±0.06` per level, zero impact when unset), automatic protection of high-salience (`>= 1`) memories from zombie auto-archival (`skipped-high-salience` in sleep decision logs), and `organ.setSalience()` convenience primitive.
+- **Cross-Language Organ HTTP API (`src/organ-http.mjs`, `/api/v1/organ/*`)**: 1:1 local loopback HTTP exposure of the frozen `memory-core/organ` v1.0 contract (`meta`, `remember`, `recall`, `evidence`, `annotate`, `salience`, `tombstone`, `audit/traces`, `audit/health`) with `@ts-check` static typing and zero line-count growth in `src/studio.mjs`.
+- **Protocol Spec & Dogfooding Examples**: added `docs/ORGAN-PROTOCOL-v1.md`, standalone Node.js salience organ sample `examples/amygdala-organ.mjs`, zero-dependency Python client `examples/organ_client.py`, and end-to-end regression suite `test/v18-salience-organ-http.test.mjs`.
+
 ## [1.7.0] - 2026-12-08
 
 ### Added (Foundational Core — Frozen Organ Syscall Contract v1.0)

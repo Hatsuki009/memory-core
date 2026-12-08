@@ -207,7 +207,7 @@ export function readAnnotations(root) {
     if (!isId(data.id)) continue;
     const prev = map.get(data.id) ?? {};
     const next = { ...prev };
-    for (const k of ['source', 'stale', 'staleSince', 'staleReason', 'note']) {
+    for (const k of ['source', 'stale', 'staleSince', 'staleReason', 'note', 'salience']) {
       if (data[k] !== undefined) next[k] = data[k];
     }
     if (data.revive) next.revive = true;
@@ -275,6 +275,9 @@ export function loadLibrary(root) {
         out.stale = true;
         if (a.staleSince) out.staleSince = a.staleSince;
         if (a.staleReason) out.staleReason = a.staleReason;
+      }
+      if (typeof a.salience === 'number' && Number.isFinite(a.salience)) {
+        out.salience = a.salience;
       }
     }
     return out;
@@ -691,15 +694,46 @@ export function markDead(root, id, { by = null, now = new Date() } = {}) {
   return { ok: true, id, already: false };
 }
 
+const SALIENCE_ALIASES = Object.freeze({
+  error: -2,
+  wrong: -2,
+  irrelevant: -1,
+  low: -1,
+  normal: 0,
+  important: 1,
+  high: 1,
+  core: 2,
+  critical: 2,
+});
+
+/**
+ * 归一化显式显著性权重（-2..+2；支持语义别名 error/irrelevant/normal/important/core）。
+ * @param {unknown} raw
+ * @returns {number | null}
+ */
+export function normalizeSalience(raw) {
+  if (typeof raw === 'string') {
+    const key = raw.trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(SALIENCE_ALIASES, key)) return SALIENCE_ALIASES[key];
+    const parsed = Number(key);
+    if (!Number.isFinite(parsed)) return null;
+    return Math.max(-2, Math.min(2, Math.round(parsed * 10) / 10));
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(-2, Math.min(2, Math.round(raw * 10) / 10));
+  }
+  return null;
+}
+
 /**
  * 给一条记忆加标注（不改行，追加 annotations.jsonl）。幂等性交给调用方判。
  *
  * 与 markDead 分成两个函数的理由：**它们的可逆性不同**。
  * 标死是不可逆的（这条永不再被召回，只能靠 revive 追加撤销）；标注是可逆的
- * （再标一次覆盖同一字段就行）。中间层的 stale / orphan 两类都走这里 ——
- * 那两类本来就不该动"这条还在不在"。
+ * （再标一次覆盖同一字段就行）。中间层的 stale / orphan / salience 均走这里 ——
+ * 这些标注不改"这条还在不在"，只追加元信息。
  *
- * @param {object} patch 可含 source / stale / staleReason / note
+ * @param {object} patch 可含 source / stale / staleReason / note / salience
  */
 export function annotate(root, id, patch = {}, { now = new Date() } = {}) {
   if (!isId(id)) throw new StoreError(`不是合法 id：${id}`, 'BAD_ID');
@@ -715,6 +749,11 @@ export function annotate(root, id, patch = {}, { now = new Date() } = {}) {
   }
   if (patch.staleReason !== undefined) row.staleReason = String(patch.staleReason);
   if (patch.note !== undefined) row.note = String(patch.note);
+  if (patch.salience !== undefined) {
+    const sal = normalizeSalience(patch.salience);
+    if (sal === null) throw new StoreError(`非法 salience 值：${patch.salience}（应为 -2..2 或 error/irrelevant/normal/important/core）`, 'BAD_SALIENCE');
+    row.salience = sal;
+  }
   appendLine(root, REL.annotations, row);
   return { ok: true, id, row };
 }

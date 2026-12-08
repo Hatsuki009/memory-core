@@ -1,6 +1,6 @@
 {
   "name": "memory-core",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "MemoryCore (formerly memorycore-fishmem): local-first, git-friendly auditable memory core for AI companions & agents — ESSENCE/EVIDENCE dual-plane drill-down, immune audit & sleep consolidation, 78.91% LoCoMo RRF hybrid recall, session-level /persona /model /skill proxy (3739), 10-tool MCP & Bento Studio (3737).",
   "repository": {
     "type": "git",
@@ -67,6 +67,10 @@
     "eval/locomo-adapter.mjs",
     "eval/run-persona-blind.mjs",
     "eval/tuning-gold-20.json",
+    "examples",
+    "docs/ARCHITECTURE.md",
+    "docs/ORGAN-PROTOCOL-v1.md",
+    "docs/PROJECT-EVOLUTION.md",
     "LICENSE"
   ],
   "dependencies": {

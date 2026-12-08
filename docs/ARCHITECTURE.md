@@ -99,7 +99,7 @@ CLI / MCP / Proxy / Studio / Plugin
 
 | 关注点 | 锚点文件 |
 | :--- | :--- |
-| 公开器官系统调用契约（`memory-core/organ` v1.0） | `src/organ.mjs`、`test/organ-contract.test.mjs` |
+| 公开器官系统调用契约（`memory-core/organ` v1.0 + 跨语言 HTTP） | `src/organ.mjs`、`src/organ-http.mjs`、`docs/ORGAN-PROTOCOL-v1.md` |
 | 模块结构 / JSDoc 类型契约 / 旁路降级 | `src/trace.mjs` |
 | 最小回归测试（`node:test` + `os.tmpdir()` 隔离） | `test/trace.test.mjs` |
 | 机械架构门禁（零环 / 分层 / 行数棘轮） | `test/architecture.test.mjs` |

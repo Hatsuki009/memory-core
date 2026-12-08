@@ -300,6 +300,12 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
     // 实测：「workbuddy 每月 2000 免费」这条 0.485，而「2000 音色」0.000、「4475 字瘦到 2000」0.118。
     const co = cooccurrence(haystackOf(it), pieces, { halfLife: rcfg.cooccurHalfLife });
     const coBoost = co.score * (rcfg.cooccurBoost ?? DEFAULT_COOCCUR_BOOST);
+    // v1.8 显式显著性微调（机制在内核，策略归外部器官/人工标注）：
+    // salience ∈ [-2, +2]，每档 ±0.06（上限 ±0.12），未标或为 0 时零影响。
+    const salienceVal = typeof it.salience === 'number' && Number.isFinite(it.salience)
+      ? Math.max(-2, Math.min(2, it.salience))
+      : 0;
+    const salienceBoost = salienceVal * 0.06;
     const score = clamp01(scoreItem(
       { cosine: 0, bm25, createdAt: parseIso(it.created) ?? now, weight: it.weight, kind: it.kind, stability: it.stability },
       mode,
@@ -313,8 +319,8 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
         halfLifeDays: rcfg.halfLifeDays,
         temporalIntent,
       },
-    ) + coBoost);
-    cands.push({ ...it, seq: s, bm25, hardHit, hits, salienceFactor, cooccur: co.score, coBoost, score });
+    ) + coBoost + salienceBoost);
+    cands.push({ ...it, seq: s, bm25, hardHit, hits, salienceFactor, cooccur: co.score, coBoost, salienceBoost, score });
   }
 
   // ---- 主题证据闸门 ----

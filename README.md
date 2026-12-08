@@ -35,7 +35,7 @@ npx memory-core connect claude --write
 
 ### 🧩 作为「基础核心」接入外部器官（`memory-core/organ` v1.0 冻结契约）
 
-如果你在开发独立的上层器官（感知 / 情感 / 决策 / 关系），无需遍历 `nodes.jsonl` 或导入内部文件，直接依赖受语义化版本保护的公开系统调用入口：
+如果你在开发独立的上层器官（感知 / 情感 / 决策 / 关系），无需遍历 `nodes.jsonl` 或导入内部文件，直接通过进程内 ESM SDK 或跨语言本地 HTTP API（`/api/v1/organ/*`，完整规范见 **[docs/ORGAN-PROTOCOL-v1.md](./docs/ORGAN-PROTOCOL-v1.md)**，含 Node / Python 接入示例 [examples/](./examples/)）对接：
 
 ```js
 import { openMemoryOrgan } from 'memory-core/organ';
@@ -48,6 +48,8 @@ const res = organ.recall('Apollo-9 故障排查', {
   orderBy: 'time_desc',
   fidelity: 'verbatim',
 });
+// 显著性机制归内核、策略归外设：只追加标注 salience 温和影响后续召回排序并保护核心记忆
+organ.setSalience(res.items[0].id, 'core', { organ: 'amygdala', note: '关键故障结论' });
 ```
 
 ## 三个核心能力（记住 · 想起 · 养成）

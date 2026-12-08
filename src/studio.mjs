@@ -28,6 +28,7 @@ import { mergeConfig, serializeConfig } from './config.mjs';
 import { assembleContext, assembleContextAsync, buildPersonaSegment, readCfg } from './context.mjs';
 export { assembleContext, assembleContextAsync };
 import { KINDS, loadLibrary, markDead, writeNode } from './store.mjs';
+import { handleOrganHttp } from './organ-http.mjs';
 import { getTraceById, listTraces } from './trace.mjs';
 import {
   approveBiographyRing,
@@ -2093,21 +2094,19 @@ export function createStudioServer(opts = {}) {
         return;
       }
 
-      // v1.6 运行时结构化 Trace 查询与按 traceId 回放
+      if (await handleOrganHttp(req, res, { root, method, pathname, url, readJsonBody, sendJson })) return;
       if (method === 'GET' && pathname === '/api/traces') {
         const limit = Number(url.searchParams.get('limit') || 30);
         const op = url.searchParams.get('op') || '';
         const personaId = url.searchParams.get('personaId') || '';
         const onlyErrors = ['1', 'true', 'yes'].includes(String(url.searchParams.get('onlyErrors') || '').toLowerCase());
-        sendJson(res, 200, { ok: true, items: listTraces(root, { limit, op, personaId, onlyErrors }) });
-        return;
+        return sendJson(res, 200, { ok: true, items: listTraces(root, { limit, op, personaId, onlyErrors }) });
       }
       if (method === 'GET' && pathname.startsWith('/api/traces/')) {
         const traceId = decodeURIComponent(pathname.slice('/api/traces/'.length)).trim();
         const rec = getTraceById(root, traceId);
         if (!rec) return sendJson(res, 404, { ok: false, error: `未找到指定 traceId：${traceId}` });
-        sendJson(res, 200, { ok: true, trace: rec });
-        return;
+        return sendJson(res, 200, { ok: true, trace: rec });
       }
 
       // P17：夜间自动代谢与分级自治策略配置 + 决策特征审计流水

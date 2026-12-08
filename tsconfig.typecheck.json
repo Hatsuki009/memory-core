@@ -15,6 +15,7 @@
   },
   "include": [
     "src/organ.mjs",
+    "src/organ-http.mjs",
     "src/trace.mjs",
     "src/time.mjs",
     "src/lock.mjs",

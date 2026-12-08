@@ -58,6 +58,7 @@
 | **`v1.5.1` 首个外部实测闭环与四路 CI** | 2026-12-08 | 依据外部群友 Agent 独立实测修复全部 7 项问题（`onboard` 自包含、默认 `autoSync: false` 守隐私、`.gitattributes` LF、`fileURLToPath` 中文路径兼容等）；建成四路全绿 CI 与 `npm run repro` | 从“作者本机能跑”迈向“陌生环境敢装、基准可独立复现、隐私默认安全” |
 | **`v1.6.0` 工程治理底座封顶** | 2026-12-08 | 结构化 Trace 与全链路回放（`src/trace.mjs` + CLI/Studio）、Tag → CI 自动发 npm 流水线、`checkJs` 零构建类型门禁、三条封顶机械架构门禁（`test/architecture.test.mjs`）、4 笔实债清零（向量退化等价锁、20 条/10 问冻结调参集、抽取 prompt 配置化、`plugin/README.md` 边界明示） | 停加新机制、把可维护性与运行时可观测性焊成绕不过去的自动化门禁（**473/473 单测 + 294/294 自检 + 0 Typecheck Error**） |
 | **`v1.7.0` 基础核心系统调用冻结** | 2026-12-08 | 正式导出冻结公开入口 `memory-core/organ`（`src/organ.mjs`，`ORGAN_API_VERSION = '1.0'`，纳入 `@ts-check` 门禁）；补齐时间窗 `since/until`、`minScore`、`orderBy` 与三档保真度 `fidelity`（`essence`/`balanced`/`verbatim`）；落地最小事件订阅 `subscribe`、类型注册 `registerType` 与契约测试 `test/organ-contract.test.mjs` | 让外部器官开发者看到文档即可立刻接入，一行公开 API 完成「7 天实体取证按时间倒序」，零接触 `nodes.jsonl` |
+| **`v1.8.0` 显著性机制与跨语言协议** | 2026-12-08 | 落实“机制在内核、策略归外设”：内核原生支持只追加 `salience`（`-2..+2`）温和微调检索排序并保护高显著性记忆免于僵尸自动归档；新增独立模块 `src/organ-http.mjs` 将 `organ` v1.0 1:1 暴露为 `/api/v1/organ/*` 跨语言本地 HTTP API；新增 `docs/ORGAN-PROTOCOL-v1.md` 与 Node/Python 吃狗粮示例 | 让记忆器官自身具备完整显著性感知，同时向 Python/Rust/Go 等跨语言外部器官开放统一协议 |
 
 ---
 

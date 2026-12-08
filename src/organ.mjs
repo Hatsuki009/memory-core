@@ -26,6 +26,7 @@ export const ORGAN_API_VERSION = '1.0';
 export const FIDELITY_LEVELS = Object.freeze(['essence', 'balanced', 'verbatim']);
 export const ORDER_MODES = Object.freeze(['relevance', 'time_desc', 'time_asc']);
 export const ORGAN_EVENTS = Object.freeze(['write', 'tombstone', 'annotate', 'sleep']);
+export const SALIENCE_LEVELS = Object.freeze({ error: -2, irrelevant: -1, normal: 0, important: 1, core: 2 });
 
 /**
  * 解析相对或绝对时间边界（支持 Date / 时间戳 ms / ISO 字符串 / '7d' / '24h'）。
@@ -182,6 +183,7 @@ export function openMemoryOrgan(root, defaults = {}) {
         id: res.id,
         personaId: pid,
         kind: saved.kind,
+        text: saved.text || '',
         traceId: res.traceId || null,
         evidenceRefs: saved.evidenceRefs || [],
       });
@@ -351,6 +353,7 @@ export function openMemoryOrgan(root, defaults = {}) {
         tags: Array.isArray(it.tags) ? it.tags : [],
         scope: it.scope || null,
         stability: it.stability || null,
+        salience: typeof it.salience === 'number' ? it.salience : 0,
         evidence: it.evidence || null,
         evidenceRefs: Array.isArray(it.evidenceRefs) ? it.evidenceRefs : [],
         rawRef: it.rawRef || null,
@@ -383,6 +386,20 @@ export function openMemoryOrgan(root, defaults = {}) {
     const res = storeAnnotate(memoryRoot, id, patch, opts);
     emitSafe('annotate', { id, patch });
     return { apiVersion: ORGAN_API_VERSION, ...res };
+  }
+
+  /**
+   * 显式显著性快捷原语（机制在内核，策略归外部器官或人工标注）。
+   * @param {string} id
+   * @param {number | 'error' | 'irrelevant' | 'normal' | 'important' | 'core'} salience
+   * @param {{ note?: string, organ?: string, now?: Date }} [opts]
+   */
+  function setSalience(id, salience, opts = {}) {
+    /** @type {Record<string, any>} */
+    const patch = { salience };
+    if (opts.note) patch.note = opts.note;
+    if (opts.organ) patch.source = `organ:${opts.organ}`;
+    return annotate(id, patch, { now: opts.now });
   }
 
   /**
@@ -458,6 +475,7 @@ export function openMemoryOrgan(root, defaults = {}) {
     recall,
     readEvidence,
     annotate,
+    setSalience,
     tombstone,
     subscribe,
     registerType,
