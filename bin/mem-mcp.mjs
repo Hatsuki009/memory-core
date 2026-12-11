@@ -575,6 +575,39 @@ const TOOLS = [
     },
   },
   {
+    name: 'fishmem_assemble',
+    description:
+      '把一次「回忆」直接组装成可拼进 prompt 的记忆包（organ.assemble）：多 query 合并 → 去重 → 按预算裁剪 → 可选带原文块。'
+      + '适合"要给某个场景凑一份上下文"而不是"查一条事实"的场合；只要检索结果就用 fishmem_recall。'
+      + '返回 JSON（items/budget/traceId）；render=true 时返回拼好的纯文本。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        queries: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '一个或多个查询（同一个 id 只留最高分那次命中）；也可用 query 传单个字符串',
+        },
+        query: { type: 'string', description: '单个查询（与 queries 二选一）' },
+        personaId: { type: 'string', description: '可选：以哪个角色检索（缺省 default，带隔离）' },
+        kind: {
+          type: 'string',
+          enum: ['work', 'life', 'style', 'skill'],
+          description: '可选：只在某个类别里找',
+        },
+        limit: { type: 'number', description: '可选：每个 query 先取几条候选（缺省 12）' },
+        budgetUnits: { type: 'number', description: '可选：记忆包预算（字符单位，缺省 1200，最小 200）' },
+        fidelity: {
+          type: 'string',
+          enum: ['balanced', 'verbatim'],
+          description: '可选：verbatim 会带原文证据块（缺省 balanced）',
+        },
+        render: { type: 'boolean', description: '可选：true 返回拼好的纯文本，否则返回 JSON' },
+        header: { type: 'string', description: '可选：render 时放在最前面的一行标题' },
+      },
+    },
+  },
+  {
     name: 'fishmem_raw_search',
     description:
       '在**原文层**（raw/ 对话原文）里反查某句话到底是怎么说的。'
@@ -807,6 +840,41 @@ const HANDLERS = {
     if (r.error && !parts.length) throw new Error(r.error);
     // 空结果是正常答案：说清楚"库里没有"比抛错有用，也不会让宿主以为服务器挂了
     return parts.length ? parts.join('\n\n') : '（库里没有找到相关记忆或叙事。空结果是正常答案。）';
+  },
+
+  /**
+   * 记忆包组装（organ.assemble）：一次给一组 query，拿回已经按预算裁好、
+   * 可直接拼进 prompt 的记忆块。和 recall 的分工是"凑上下文" vs "查一条"。
+   */
+  async fishmem_assemble(args = {}) {
+    const rawQ = args.queries ?? args.query;
+    const queries = (Array.isArray(rawQ) ? rawQ : [rawQ]).map((q) => String(q ?? '').trim()).filter(Boolean);
+    if (!queries.length) throw new Error('fishmem_assemble 需要至少一个非空 query/queries');
+
+    let organ;
+    try {
+      organ = await import('../src/organ.mjs');
+    } catch (e) {
+      throw new Error(`记忆器官模块不可用：${e?.message ?? e}`);
+    }
+    if (typeof organ.openMemoryOrgan !== 'function') {
+      throw new Error('记忆器官模块缺少 openMemoryOrgan（src/organ.mjs 版本不匹配）');
+    }
+
+    const api = organ.openMemoryOrgan(ROOT, {});
+    const res = api.assemble({
+      queries,
+      personaId: args.personaId,
+      kind: args.kind,
+      limit: Number(args.limit ?? args.k),
+      budgetUnits: Number(args.budgetUnits ?? args.budget),
+      fidelity: args.fidelity,
+      render: Boolean(args.render),
+      header: args.header,
+    });
+    if (!res || res.ok === false) throw new Error(res?.error ?? 'assemble 失败');
+    if (args.render) return String(res.text ?? '');
+    return JSON.stringify(res, null, 2);
   },
 
   /**

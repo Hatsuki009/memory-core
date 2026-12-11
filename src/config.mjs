@@ -435,6 +435,14 @@ function validate(cfg) {
   if (!(r.minScoreFull <= r.minScoreLexical + 1)) {
     throw new ConfigError('retrieve.minScoreFull 与 minScoreLexical 差得太远（>1），多半是单位写错');
   }
+  // high 档的覆盖面门限（2026-12-11）：0 或正整数。写错成 1.5 / "2" 会静默改变档位判据，
+  // 所以这里直接拒 —— 这类阈值错一个字全库的措辞都跟着变，且在结果里看不出来。
+  if (r.highCoverageMin !== undefined) {
+    const n = r.highCoverageMin;
+    if (!Number.isInteger(n) || n < 0) {
+      throw new ConfigError('retrieve.highCoverageMin 必须是 >=0 的整数（0 = 关掉覆盖面门限）');
+    }
+  }
   if (!(r.bm25K1 > 0) || !(r.bm25B >= 0 && r.bm25B <= 1)) {
     throw new ConfigError('retrieve.bm25K1 必须 > 0，bm25B 必须在 [0,1]');
   }

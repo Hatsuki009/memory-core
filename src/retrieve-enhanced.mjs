@@ -13,7 +13,7 @@
 import { bm25Options } from './config.mjs';
 import { buildEntityIndex, expandByEntityBridge } from './entity-bridge.mjs';
 import { embedTexts, expandQuery, rerankDocs } from './enhancer.mjs';
-import { buildIndex, scoreFromIndex } from './index.mjs';
+import { buildIndex, matchedTokenCount, scoreFromIndex } from './index.mjs';
 import { retrieve } from './retrieve.mjs';
 import { bestFactor } from './salience.mjs';
 import { DEFAULT_SCOPE_BOOST, clamp01, confidenceOf, minScoreFor, scoreItem } from './score.mjs';
@@ -258,8 +258,18 @@ export async function retrieveEnhanced(root, items, query, cfg, opts = {}) {
 
   const minScore = minScoreFor(mode, rcfg);
   const allScores = cands.map((c) => c.score);
+  // 覆盖面口径与 retrieve.mjs 同一把尺（2026-12-11）：首名命中几个不同原查询词。
+  // enhanced 的分数掺了 cosine/rerank，但「排第一那条压住了几个词」还是拿原话去数 ——
+  // 扩写出来的同义词不算，否则一个词加一堆别名就能装成定论。
+  let top1 = cands[0];
+  for (const c of cands) if (c.score > top1.score) top1 = c;
+  const coverage = top1
+    ? Math.max(matchedTokenCount(index, query, top1.seq), top1.hardHit ? 1 : 0)
+    : 0;
   const confidence = confidenceOf(allScores, {
     minScore,
+    coverage,
+    highCoverageMin: rcfg.highCoverageMin,
     noiseMargin: rcfg.noiseMargin,
     strongScore: rcfg.strongScore,
     minCandidatesForNoise: rcfg.minCandidatesForNoise,

@@ -26,7 +26,7 @@
 //
 // 本文件只读：不写盘、不改 items、不改 cfg。
 
-import { buildIndex, scoreFromIndex } from './index.mjs';
+import { buildIndex, matchedTokenCount, scoreFromIndex } from './index.mjs';
 import { scopeOf, seqOf } from './store.mjs';
 import { extractHardTokens, hardHits, hasHardHit, tokenSet } from './text.mjs';
 import { bestFactor } from './salience.mjs';
@@ -206,8 +206,17 @@ function replay(items, query, cfg, opts) {
   gate.blocked = blocked;
 
   const scores = cands2.map((c) => c.score);
+  // 覆盖面口径必须与 retrieve.mjs 逐字一致（2026-12-11）：首名命中了几个不同原查询词。
+  // 少这一行，consistent 立刻变 false —— 那是自检在正确工作，不是 bug。
+  let top1 = cands2[0];
+  for (const c of cands2) if (c.score > top1.score) top1 = c;
+  const coverage = top1
+    ? Math.max(matchedTokenCount(index, query, top1.seq), top1.hardHit ? 1 : 0)
+    : 0;
   let confidence = confidenceOf(scores, {
     minScore,
+    coverage,
+    highCoverageMin: rcfg.highCoverageMin,
     noiseMargin: rcfg.noiseMargin,
     strongScore: rcfg.strongScore,
     minCandidatesForNoise: rcfg.minCandidatesForNoise,

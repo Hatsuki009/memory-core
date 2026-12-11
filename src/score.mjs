@@ -114,7 +114,19 @@ export const DEFAULT_RETRIEVE = {
   strongScore: 0.60,
   minCandidatesForNoise: 4,
   dedupeByHash: true,
+  // 置信度"覆盖面"门限：high 档要求首名至少命中这么多个**不同的**查询词。
+  // 为什么加（2026-12-11）：strongScore 是绝对分，而绝对分可以被单个稀有词堆起来
+  // ——「身份证号」「北京天气」这类假阳性全从 ① 直通 high。覆盖面 ≥2 才说明
+  // 这条记忆同时讲到了你的几个词，不是一个词的巧合。
+  // 0 = 关掉；拿不到覆盖面数据的调用方（不传 coverage）也落到这条退路：不判覆盖面。
+  highCoverageMin: 2,
 };
+
+/** 满分线：top1 到这里就当"实词基本全被这条命中"，不再问覆盖面。
+ *  实测（2026-12-11，20 条探针，见 AUDIT-20261211-CONFIDENCE.md）：假阳性最高只到 0.815，0.95 以上住的都是真阳性；
+ *  而"满分但覆盖面数不出来"的情况来自分词把查询切碎（短查询、硬标识被 BM25 拆开），
+ *  不是证据薄。所以这条豁免没有假阳性代价，只是不让门限误杀满分命中。 */
+const FULL_SCORE = 0.95;
 
 /** BM25 饱和：有界 [0,1)、单调、不用扫全候选集归一
  *  ⚠ 这里的 `saturation` 与 BM25 的 `k1` 是**两个毫不相干的参数**，数值同为 1.5 纯属巧合。
@@ -207,7 +219,10 @@ export function median(values) {
  * （否则「库里十条摘要都 0.8」会被噪声条件误拒）。
  *
  * @param {number[]} scores 候选分数（顺序无所谓，内部排序）
- * @param {{minScore:number, noiseMargin?:number, strongScore?:number, minCandidatesForNoise?:number}} opts
+ * @param {{minScore:number, noiseMargin?:number, strongScore?:number, minCandidatesForNoise?:number,
+ *   coverage?:number, highCoverageMin?:number}} opts
+ *   `coverage` = 首名命中的**不同查询词数**（调用方用 index.mjs 的 `matchedTokenCount(index, 原查询, top1.seq)` 数出来，硬标识命中记 1）。
+ *   传了才判覆盖面，不传就当"这个调用方没有这份数据"，不因此降档。
  * @returns {'high'|'medium'|'low'}
  */
 export function confidenceOf(scores, opts = {}) {
@@ -216,6 +231,8 @@ export function confidenceOf(scores, opts = {}) {
     noiseMargin = DEFAULT_RETRIEVE.noiseMargin,
     strongScore = DEFAULT_RETRIEVE.strongScore,
     minCandidatesForNoise = DEFAULT_RETRIEVE.minCandidatesForNoise,
+    coverage,
+    highCoverageMin = DEFAULT_RETRIEVE.highCoverageMin,
   } = opts;
 
   if (!scores || scores.length === 0) return 'low';
@@ -224,8 +241,18 @@ export function confidenceOf(scores, opts = {}) {
   const sorted = [...scores].sort((a, b) => b - a);
   const top1 = sorted[0];
 
-  // ① 强分直通：绝对分够高，直接 high
-  if (top1 >= strongScore) return 'high';
+  // ① 强分直通（2026-12-11 加覆盖面门限）：绝对分够高 **且** 首名同时命中了
+  //    highCoverageMin 个不同查询词，才直接 high。
+  //    不满足就往下走 —— 分数仍然过线，所以最终落 medium（降断言，不判空）。
+  //
+  //    例外：FULL_SCORE（0.95）以上不问覆盖面。理由：BM25 打满意味着查询里的实词
+  //    几乎全被这一条覆盖，覆盖率低是**分词把词切碎了**（「QQ 发图走哪个端口」这类
+  //    短查询、硬标识被切碎），不是证据薄。实测「QQ 发图走哪个端口」top1 = 1.000、
+  //    matched 只数出 2 个词；再往上没有假阳性住在 0.95 以上（20 条探针最高假阳性
+  //    0.815），所以这条豁免是零代价的，只用来堵住"满分被门限误杀"这个洞。
+  const covMin = Number.isFinite(coverage) ? highCoverageMin : 0;
+  const fullScore = top1 >= FULL_SCORE;
+  if (top1 >= strongScore && (covMin <= 0 || coverage >= covMin || fullScore)) return 'high';
 
   // ② 绝对下限
   if (top1 < minScore) return 'low';
@@ -245,13 +272,17 @@ export function confidenceOf(scores, opts = {}) {
   }
 
   // ④ 到这里只可能 medium。
-  //    **high 只有一条路：top1 ≥ strongScore（规则①）** —— 这是 YG 的判定：
+  //    **high 只有一条路：规则①（top1 ≥ strongScore **且** 首名命中 ≥ highCoverageMin
+  //    个不同查询词）** —— 这是 YG 的判定：
   //    「假阳性不在核里解决，在适配器：那 5 条该落在 medium，不是 high」。
   //    原先还有一条「top1 ≥ minScore × 1.5 → high」，门槛算下来只有 0.33，
   //    等于把「刚过下限两倍」也叫成定论 —— 身份证号（0.589）、北京天气（0.590）
   //    这类靠罕见词凑分的假阳性全从这条路走了 high。
   //    现在它们落 medium，适配器会带「（以下记忆不太确定，可能对不上，别当定论用）」这句。
-  //    核不判空（判空会误杀「画图用哪个？」这种 df=1 的真答案），**只降低断言的强度**。
+  //    **medium 不是"判空的一半"**：三个调用方拿到 'low' 都会把结果清成空数组
+  //    （retrieve.mjs / explain.mjs / retrieve-enhanced.mjs 里都是 `confidence === 'low' ? [] : …`），
+  //    拿到 medium 才照给、只降断言。所以'给不给'由 ②③ 两道绝对/噪声下限负责，
+  //    '要不要把话说满'才由 ① 和这里负责 —— 别把这两件事混成一件。
   return 'medium';
 }
 

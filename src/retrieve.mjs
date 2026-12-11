@@ -10,7 +10,7 @@
 //   于是几乎所有查询都掉 low，三档退化成「永远返回空」。
 //   绝对下限只决定「哪些能进注入」，不决定「基线怎么算」。
 
-import { buildIndex, scoreFromIndex } from './index.mjs';
+import { buildIndex, matchedTokenCount, scoreFromIndex } from './index.mjs';
 import { SCOPES, scopeOf, seqOf } from './store.mjs';
 import { extractHardTokens, hardHits, hasHardHit, tokenSet } from './text.mjs';
 import { bestFactor } from './salience.mjs';
@@ -455,8 +455,19 @@ export function retrieve(items, query, cfg = {}, opts = {}) {
 
   // 置信度拿的是「参与打分的全部候选」的分数（见文件头）
   const scores = cands2.map((c) => c.score);
+  // 覆盖面口径（2026-12-11）：**分数最高的那条**命中了几个不同的原查询词。
+  // 只给首名算 —— 置信度说的是「我要不要信排第一的那条」，不是全体的平均。
+  // 硬标识命中（路径/BV 号被分词切碎）也算一个词：它确实是查询里的一个词，
+  // 只是 BM25 数不到，否则「准 BV 号」这种查询永远够不到 highCoverageMin。
+  let top1 = cands2[0];
+  for (const c of cands2) if (c.score > top1.score) top1 = c;
+  const coverage = top1
+    ? Math.max(matchedTokenCount(index, query, top1.seq), top1.hardHit ? 1 : 0)
+    : 0;
   let confidence2 = confidenceOf(scores, {
     minScore,
+    coverage,
+    highCoverageMin: rcfg.highCoverageMin,
     noiseMargin: rcfg.noiseMargin,
     strongScore: rcfg.strongScore,
     minCandidatesForNoise: rcfg.minCandidatesForNoise,

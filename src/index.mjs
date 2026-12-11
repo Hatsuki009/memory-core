@@ -132,6 +132,38 @@ export function scoreFromIndex(index, q, opts = {}) {
   return out;
 }
 
+/**
+ * 一条记忆命中了**几个不同的查询词**（不是 tf 总和，也不是 BM25 分）。
+ *
+ * 为什么单独一个函数而不在 `scoreFromIndex` 里顺手记：置信度判据（score.mjs 的
+ * `highCoverageMin`，2026-12-11）只关心「最高分那条压住了几个词」，而这必须相对
+ * **用户原话**去数 —— 增强检索打分的查询是扩写过的（同义词一大堆），拿扩写后的
+ * token 数覆盖面会把「靠一个词 + 一堆同义词」误判成定论。所以口径固定在原查询上。
+ *
+ * @param {object} index buildIndex 的产物
+ * @param {string} q 查询（原话）
+ * @param {number} seq 记忆序号
+ * @returns {number} 命中词数（0 表示这条只是硬标识/桥接进来的）
+ */
+export function matchedTokenCount(index, q, seq) {
+  if (!index || !seq) return 0;
+  const { postings, dead } = index;
+  if (!postings || dead?.has(seq)) return 0;
+  let n = 0;
+  for (const t of new Set(queryTokens(q))) {
+    const arr = postings.get(t);
+    if (!arr) continue;
+    // posting 每 2 个一组（seq, tf），按 seq 升序 —— 线性扫够用（查询词通常 <10 个）。
+    for (let i = 0; i < arr.length; i += 2) {
+      if (arr[i] === seq) {
+        if (arr[i + 1] > 0) n += 1;
+        break;
+      }
+    }
+  }
+  return n;
+}
+
 /** 索引 → 候选数组（按分数降序，只含命中者）。给 retrieve/search 用。 */
 export function candidatesOf(index, q, opts = {}) {
   const scored = scoreFromIndex(index, q, opts);

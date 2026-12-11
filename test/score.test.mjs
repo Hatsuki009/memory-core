@@ -165,3 +165,35 @@ test('12. 四个可调键真的接上了（配置里改了必须影响分数）'
     'halfLifeDays 缩短也没生效',
   );
 });
+
+// ── 覆盖面门限（highCoverageMin）+ 满分豁免（2026-12-11）──────────────────
+// 背景：high 原来是"过 strongScore 就直通"，单个稀有词就能堆出高分，假阳性全走 high。
+// 门限要求首名同时命中 >=2 个不同查询词（opts.coverage）。满分（>=0.95）不查覆盖——
+// 那是分词把词切碎，不是证据薄。下面把这三个方向钉住。
+
+const M = { minScore: 0.22 };
+
+test('置信度：过 strongScore 但只命中 1 个词 → 不发 high（掉 medium）', () => {
+  assert.equal(confidenceOf([0.68, 0.2], { ...M, coverage: 1 }), 'medium');
+});
+
+test('置信度：过 strongScore 且命中 >=2 个词 → high', () => {
+  assert.equal(confidenceOf([0.68, 0.2], { ...M, coverage: 2 }), 'high');
+});
+
+test('置信度：满分（>=0.95）即使只命中 1 个词也发 high（分词切碎的豁免）', () => {
+  // 回归点：「QQ 发图走哪个端口」这类短查询，实词被 BM25 切碎、coverage 只有 1-2，
+  // 但 top1 打满。门限不该把满分命中摁成 medium。
+  assert.equal(confidenceOf([1.0, 0.3], { ...M, coverage: 1 }), 'high');
+  assert.equal(confidenceOf([0.95, 0.3], { ...M, coverage: 1 }), 'high');
+  // 边界钉死：0.94 就不豁免了，以后别被人随手往下挪
+  assert.equal(confidenceOf([0.94, 0.3], { ...M, coverage: 1 }), 'medium');
+});
+
+test('置信度：highCoverageMin=0 关掉门限，回到旧行为（过线即 high）', () => {
+  assert.equal(confidenceOf([0.68, 0.2], { ...M, coverage: 1, highCoverageMin: 0 }), 'high');
+});
+
+test('置信度：不传 coverage 的调用方不被门限误伤（覆盖率未知 = 不判覆盖面）', () => {
+  assert.equal(confidenceOf([0.68, 0.2], M), 'high');
+});
