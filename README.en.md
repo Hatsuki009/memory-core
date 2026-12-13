@@ -82,6 +82,8 @@ organ.setSalience(res.items[0].id, 'core', { organ: 'amygdala', note: 'Critical 
 
 All five read and write the same `<memoryRoot>` with zero split state, bound strictly to `127.0.0.1` by default.
 
+> **Codex Responses API Adapter**: To keep using the OpenAI Responses API in Codex with zero-token `/persona` interception, one-click setup, self-check, and rollback, see **[adapters/codex-fishmem-adapter/](./adapters/codex-fishmem-adapter/README.md)** (listens on `127.0.0.1:3741` by default, bundled with `setup-codex-config.ps1`, `check-adapter.ps1`, and `config.example.toml`).
+
 ---
 
 ## What It Is (and Explicitly Is Not)

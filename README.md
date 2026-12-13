@@ -81,6 +81,8 @@ organ.setSalience(res.items[0].id, 'core', { organ: 'amygdala', note: '关键故
 
 五者读写同一份 `<memoryRoot>` 正本，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
 
+> **Codex Responses API 适配器**：如需在 Codex 中保留 OpenAI Responses API 并支持 `/persona` 零 Token 拦截与一键配置/自检/回滚，参见内置适配器 **[adapters/codex-fishmem-adapter/](./adapters/codex-fishmem-adapter/README.md)**（默认监听 `127.0.0.1:3741`，附带 `setup-codex-config.ps1`、`check-adapter.ps1` 与 `config.example.toml`）。
+
 ```bash
 node bin/mem.mjs onboard --src ~/.dsh/sessions --dir ./memory   # 从你的会话建库
 node bin/mem.mjs search --dir ./memory "denoise 调多少"
