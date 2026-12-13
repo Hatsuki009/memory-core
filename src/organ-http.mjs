@@ -45,9 +45,31 @@ function organFor(root) {
  * }} ctx
  * @returns {Promise<boolean>}
  */
+/**
+ * 仅对本机环回来源（如 SillyTavern http://127.0.0.1:8000）附加安全 CORS 头。
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ */
+function applyLoopbackCors(req, res) {
+  const origin = String(req.headers.origin || '').trim();
+  if (/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(origin)) {
+    res.setHeader('access-control-allow-origin', origin);
+    res.setHeader('vary', 'Origin');
+    res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    res.setHeader('access-control-allow-headers', 'Content-Type');
+  }
+}
+
 export async function handleOrganHttp(req, res, ctx) {
   const { root, method, pathname, url, readJsonBody, sendJson } = ctx;
   if (!pathname.startsWith('/api/v1/organ/')) return false;
+
+  applyLoopbackCors(req, res);
+  if (method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return true;
+  }
 
   const organ = organFor(root);
   const sub = pathname.slice('/api/v1/organ/'.length);
@@ -95,6 +117,59 @@ export async function handleOrganHttp(req, res, ctx) {
         fidelity: body.fidelity,
       });
       sendJson(res, 200, out);
+      return true;
+    }
+
+    if (method === 'POST' && sub === 'assemble') {
+      const body = (await readJsonBody(req)) || {};
+      const q = body.query ?? body.queries;
+      const hasQuery = Array.isArray(q) ? q.some((x) => String(x ?? '').trim()) : String(q ?? '').trim();
+      if (!hasQuery) {
+        sendJson(res, 400, { apiVersion: ORGAN_API_VERSION, ok: false, error: '缺少必填字段 query（字符串或字符串数组）' });
+        return true;
+      }
+      const out = organ.assemble(body, {
+        query: q,
+        personaId: body.personaId,
+        organ: body.organ,
+        kind: body.kind,
+        scope: body.scope,
+        since: body.since,
+        until: body.until,
+        minScore: body.minScore,
+        orderBy: body.orderBy,
+        limit: body.limit ?? body.k,
+        fidelity: body.fidelity,
+        budgetUnits: body.budgetUnits ?? body.budget,
+        withEvidence: body.withEvidence,
+        render: body.render,
+        header: body.header,
+      });
+      sendJson(res, out.ok ? 200 : 400, out);
+      return true;
+    }
+
+    if (method === 'POST' && sub === 'assemble_request') {
+      const body = (await readJsonBody(req)) || {};
+      const sessionId = String(body.session_id ?? '').trim();
+      const turn =
+        typeof body.turn === 'string'
+          ? body.turn.trim()
+          : (typeof body.turn === 'number' && Number.isFinite(body.turn) ? String(body.turn) : '');
+      if (!sessionId || !turn) {
+        sendJson(res, 400, { apiVersion: ORGAN_API_VERSION, ok: false, error: '缺少必填字段 session_id 与 turn' });
+        return true;
+      }
+      if (!FIDELITY_LEVELS.includes(body.fidelity_budget)) {
+        sendJson(res, 400, {
+          apiVersion: ORGAN_API_VERSION,
+          ok: false,
+          error: 'fidelity_budget 必须是 essence / balanced / verbatim 之一',
+        });
+        return true;
+      }
+      const out = organ.assembleRequest(body);
+      sendJson(res, out.ok ? 200 : 400, out);
       return true;
     }
 

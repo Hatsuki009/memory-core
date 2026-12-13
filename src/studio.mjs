@@ -29,6 +29,8 @@ import { assembleContext, assembleContextAsync, buildPersonaSegment, readCfg } f
 export { assembleContext, assembleContextAsync };
 import { KINDS, loadLibrary, markDead, writeNode } from './store.mjs';
 import { handleOrganHttp } from './organ-http.mjs';
+import { listEcosystem, planGithubAction } from './ecosystem.mjs';
+import { mergeMcpConfigFile, renderClientConfig } from './connect.mjs';
 import { getTraceById, listTraces } from './trace.mjs';
 import {
   approveBiographyRing,
@@ -835,6 +837,50 @@ export function createStudioServer(opts = {}) {
       // 整体状态快照
       if (method === 'GET' && pathname === '/api/state') {
         sendJson(res, 200, buildState());
+        return;
+      }
+
+      // 生态全景：组件状态 + 可接入 MCP 客户端（只读探测）
+      if (method === 'GET' && pathname === '/api/ecosystem') {
+        sendJson(res, 200, { ok: true, ...(await listEcosystem({ dir: root })) });
+        return;
+      }
+
+      // 快捷接入：预览或写入某家客户端的 MCP 配置（留 .bak，坏 JSON 不动）
+      if (method === 'POST' && pathname === '/api/ecosystem/connect') {
+        const body = await readJsonBody(req);
+        const client = String(body.client || '').trim();
+        let rendered;
+        try {
+          rendered = renderClientConfig(client, { dir: root });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: String(err?.message ?? err) });
+          return;
+        }
+        if (!body.write) {
+          sendJson(res, 200, {
+            ok: true,
+            preview: true,
+            client,
+            serverName: rendered.serverName,
+            entry: rendered.entry,
+            defaultPath: rendered.defaultPath,
+            guide: rendered.guide,
+          });
+          return;
+        }
+        const merged = mergeMcpConfigFile(rendered.defaultPath, rendered.entry, {
+          serverName: rendered.serverName,
+        });
+        sendJson(res, merged.ok ? 200 : 400, { ...merged, client, serverName: rendered.serverName });
+        return;
+      }
+
+      // 预留：GitHub 安装/更新计划（只返回命令，绝不执行）
+      if (method === 'POST' && pathname === '/api/ecosystem/github') {
+        const body = await readJsonBody(req);
+        const plan = planGithubAction(String(body.id || '').trim(), String(body.action || 'install').trim());
+        sendJson(res, plan.ok || plan.reserved ? 200 : 400, plan);
         return;
       }
 

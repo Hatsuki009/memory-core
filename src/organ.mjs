@@ -461,6 +461,344 @@ export function openMemoryOrgan(root, defaults = {}) {
     };
   }
 
+  /** 估算一段文本的「字数」（CJK 按字、其余按 token 近似 4 字符 1 个） */
+  function estimateUnits(text) {
+    const s = String(text ?? '');
+    if (!s) return 0;
+    const cjk = (s.match(/[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+    const rest = s.replace(/[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g, '');
+    return cjk + Math.ceil(rest.length / 4);
+  }
+
+  /**
+   * 组装请求包：把一次 recall 的结果按调用方的预算裁剪成可直接塞进提示词的记忆上下文。
+   * 与 recall 的区别：recall 返回「检索结果」，assemble 返回「这次要用的那一份」——
+   * 带预算裁剪记录（哪些被丢、为什么）、字数统计、可选渲染成文本块。
+   *
+   * @param {Record<string, any>} input
+   * @param {{
+   *   query?: string | string[],
+   *   personaId?: string,
+   *   organ?: string,
+   *   kind?: string,
+   *   scope?: string,
+   *   since?: string,
+   *   until?: string,
+   *   minScore?: number,
+   *   orderBy?: string,
+   *   limit?: number,
+   *   fidelity?: string,
+   *   budgetUnits?: number,
+   *   withEvidence?: boolean,
+   *   render?: boolean,
+   *   header?: string,
+   * }} [opts]
+   */
+  function assemble(input = {}, opts = {}) {
+    const rawQuery = opts.query ?? input?.query ?? input?.queries ?? '';
+    const queries = (Array.isArray(rawQuery) ? rawQuery : [rawQuery])
+      .map((q) => String(q ?? '').trim())
+      .filter(Boolean);
+    const budgetUnits = Math.max(200, Number(opts.budgetUnits ?? input?.budgetUnits ?? input?.budget ?? 1200));
+    const fidelity = normalizeFidelity(opts.fidelity ?? input?.fidelity ?? 'balanced');
+    const withEvidence = Boolean(opts.withEvidence ?? input?.withEvidence ?? (fidelity === 'verbatim'));
+    const render = Boolean(opts.render ?? input?.render);
+    const perQueryLimit = Math.max(1, Number(opts.limit ?? input?.limit ?? 12));
+
+    if (!queries.length) {
+      return {
+        apiVersion: ORGAN_API_VERSION,
+        ok: false,
+        error: 'assemble 需要至少一个非空 query',
+        query: '',
+        items: [],
+        evidenceBlocks: [],
+        budget: { units: budgetUnits, used: 0, dropped: 0 },
+      };
+    }
+
+    // 多 query 合并：同一个 id 只留分数最高的那次命中
+    const seen = new Map();
+    let totalMatched = 0;
+    let traceId;
+    let personaId;
+    for (const q of queries) {
+      const r = /** @type {any} */ (recall(q, {
+        personaId: opts.personaId ?? input?.personaId,
+        kind: opts.kind ?? input?.kind,
+        scope: opts.scope ?? input?.scope,
+        since: opts.since ?? input?.since,
+        until: opts.until ?? input?.until,
+        minScore: opts.minScore ?? input?.minScore,
+        orderBy: opts.orderBy ?? input?.orderBy,
+        limit: perQueryLimit,
+        fidelity,
+      }));
+      personaId = personaId ?? r.personaId;
+      traceId = traceId ?? r.traceId;
+      totalMatched += Number(r.totalMatched ?? 0);
+      for (const it of r.items || []) {
+        const prev = seen.get(it.id);
+        if (!prev || Number(it.score) > Number(prev.score)) {
+          seen.set(it.id, { ...it, matchedBy: q });
+        }
+      }
+    }
+
+    const candidates = [...seen.values()].sort((a, b) => Number(b.score) - Number(a.score));
+    /** @type {any[]} */
+    const kept = [];
+    /** @type {any[]} */
+    const dropped = [];
+    let used = 0;
+    const headerText = String(opts.header ?? input?.header ?? '');
+    let usedUnits = headerText ? estimateUnits(headerText) : 0;
+    for (const it of candidates) {
+      const cost = estimateUnits(it.text);
+      if (usedUnits + cost > budgetUnits) {
+        dropped.push({ id: it.id, units: cost, reason: 'over-budget' });
+        continue;
+      }
+      usedUnits += cost;
+      kept.push(it);
+      used = kept.length;
+    }
+
+    /** @type {Record<string, any>} */
+    const out = {
+      apiVersion: ORGAN_API_VERSION,
+      ok: true,
+      query: queries.join(' | '),
+      queries,
+      personaId: personaId ?? null,
+      fidelity,
+      totalMatched,
+      items: kept,
+      evidenceBlocks: [],
+      budget: {
+        units: budgetUnits,
+        used: usedUnits,
+        kept: used,
+        dropped: dropped.length,
+        droppedItems: dropped,
+      },
+      ...(traceId ? { traceId } : {}),
+    };
+
+    if (withEvidence && kept.length) {
+      const blocks = kept
+        .map((it) => it.evidenceRef || (it.evidenceRefs || [])[0])
+        .filter(Boolean);
+      /** @type {any[]} */
+      const collected = [];
+      for (const ref of blocks) {
+        if (usedUnits >= budgetUnits) break;
+        try {
+          const ev = /** @type {any} */ (readEvidenceAnchor(memoryRoot, ref, { maxChars: 600 }));
+          const cost = estimateUnits(ev.text);
+          if (usedUnits + cost > budgetUnits) continue;
+          usedUnits += cost;
+          collected.push({ ref, ...ev });
+        } catch {
+          /* 单条原文读不到就跳过，不拖垮整个包 */
+        }
+      }
+      out.evidenceBlocks = collected;
+      out.budget.used = usedUnits;
+    }
+
+    if (render) {
+      const lines = [];
+      const head = String(opts.header ?? input?.header ?? '').trim();
+      if (head) lines.push(head);
+      for (const it of out.items) lines.push(`- [${it.kind}] ${it.text}`);
+      for (const ev of out.evidenceBlocks) {
+        lines.push(`  ↳ ${String(ev.text ?? '').slice(0, 600)}`);
+      }
+      out.text = lines.join('\n');
+    }
+
+    return out;
+  }
+
+  /**
+   * 归一化 `turn`：兼容有限数字、字符串与常见对象外壳。
+   * @param {unknown} raw
+   * @returns {string}
+   */
+  function normalizeTurn(raw) {
+    if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+    if (typeof raw === 'string') return raw.trim();
+    if (raw && typeof raw === 'object') {
+      const obj = /** @type {Record<string, any>} */ (raw);
+      return String(obj.query ?? obj.text ?? obj.content ?? '').trim();
+    }
+    return '';
+  }
+
+  /**
+   * 组装带稳定前缀切点的请求包。稳定条目只取自 ESSENCE 召回结果，
+   * 不读取宿主内部对象或 raw/ 原文。
+   *
+   * @param {Record<string, any>} input
+   * @param {{
+   *   session_id?: string,
+   *   turn?: number | string | Record<string, any>,
+   *   fidelity_budget?: 'essence' | 'balanced' | 'verbatim',
+   *   personaId?: string,
+   * }} [opts]
+   */
+  function assembleRequest(input = {}, opts = {}) {
+    const sessionId = String(opts.session_id ?? input?.session_id ?? input?.sessionId ?? '').trim();
+    const rawTurn = opts.turn ?? input?.turn ?? input?.query;
+    const numericTurn = typeof rawTurn === 'number' && Number.isFinite(rawTurn);
+    const turn = normalizeTurn(rawTurn);
+    const rawFidelityBudget = opts.fidelity_budget ?? input?.fidelity_budget ?? input?.fidelityBudget;
+    const fidelityBudget = typeof rawFidelityBudget === 'string' ? rawFidelityBudget.trim().toLowerCase() : '';
+    const personaId = normalizePersonaId(opts.personaId ?? input?.personaId) || defaultPersonaId;
+    if (!sessionId) {
+      return { apiVersion: ORGAN_API_VERSION, ok: false, error: 'assemble_request 需要非空 session_id' };
+    }
+    if (!turn) {
+      return { apiVersion: ORGAN_API_VERSION, ok: false, error: 'assemble_request 需要非空 turn' };
+    }
+    if (!FIDELITY_LEVELS.includes(fidelityBudget)) {
+      return {
+        apiVersion: ORGAN_API_VERSION,
+        ok: false,
+        error: 'assemble_request 的 fidelity_budget 必须是 essence / balanced / verbatim 之一',
+      };
+    }
+
+    const tr = createTrace({
+      op: 'recall',
+      personaId,
+      sessionId,
+      inputSummary: turn,
+      plane: 'essence',
+    });
+    const recalled = /** @type {Record<string, any>} */ (recall(turn, {
+      personaId,
+      orderBy: 'relevance',
+      limit: 20,
+      fidelity: 'essence',
+      trace: false,
+    }));
+    const recalledItems = Array.isArray(recalled.items) ? recalled.items : [];
+    /** @type {Record<string, any>[]} */
+    let stableItems = recalledItems.filter((/** @type {Record<string, any>} */ it) => it?.stability === 'stable');
+    if (numericTurn && stableItems.length === 0) {
+      const lib = loadLibrary(memoryRoot);
+      const persona = readPersona(memoryRoot, personaId) || readPersona(memoryRoot, DEFAULT_PERSONA_ID);
+      /** @type {Record<string, any>[]} */
+      const stablePool = filterByPersonaScope(lib.items, personaId, persona);
+      stableItems = stablePool
+        .filter((/** @type {Record<string, any>} */ it) => it?.stability === 'stable')
+        .slice(0, 20)
+        .map((/** @type {Record<string, any>} */ it) => ({
+          id: it.id,
+          kind: it.kind,
+          text: it.text,
+          score: 0,
+          created: it.created,
+          tags: Array.isArray(it.tags) ? it.tags : [],
+          scope: it.scope || null,
+          stability: it.stability || null,
+          salience: typeof it.salience === 'number' ? it.salience : 0,
+          evidence: it.evidence || null,
+          evidenceRefs: Array.isArray(it.evidenceRefs) ? it.evidenceRefs : [],
+          rawRef: it.rawRef || null,
+        }));
+      tr.step('stable-fallback', { numericTurn, stableItems: stableItems.length });
+    }
+    const mutableItems = recalledItems.filter((it) => it?.stability !== 'stable');
+    const renderItems = (items) => items.map((it) => `- [${it.kind}] ${it.text}`).join('\n');
+    const stableContent = renderItems(stableItems);
+    const mutableContent = renderItems(mutableItems);
+
+    /** @type {Array<Record<string, any>>} */
+    const evidenceRefs = [];
+    if (fidelityBudget !== 'essence') {
+      const seenRefs = new Set();
+      for (const item of mutableItems) {
+        const refs = Array.isArray(item.evidenceRefs) ? item.evidenceRefs : [];
+        const limit = fidelityBudget === 'verbatim' ? refs.length : Math.min(1, refs.length);
+        for (const ref of refs.slice(0, limit)) {
+          const key = JSON.stringify(ref);
+          if (seenRefs.has(key)) continue;
+          seenRefs.add(key);
+          evidenceRefs.push(ref);
+        }
+      }
+    }
+
+    const decisions = [];
+    for (const item of stableItems) {
+      decisions.push({
+        id: item.id,
+        decision: 'include',
+        bucket: 'stable_prefix',
+        reason: 'stable-essence',
+      });
+      decisions.push({
+        id: item.id,
+        decision: 'exclude',
+        bucket: 'mutable_suffix',
+        reason: 'already-in-stable-prefix',
+      });
+    }
+    for (const item of mutableItems) {
+      decisions.push({
+        id: item.id,
+        decision: 'include',
+        bucket: 'mutable_suffix',
+        reason: 'mutable-recall',
+      });
+    }
+
+    const savedTokens = -(estimateUnits(stableContent) + estimateUnits(mutableContent));
+    tr.step('assemble', {
+      stableItems: stableItems.length,
+      mutableItems: mutableItems.length,
+      savedTokens,
+    });
+    const traceRecord = /** @type {Record<string, any>} */ (tr.finish({
+      ok: true,
+      status: 'ok',
+      plane: 'essence',
+      resultSummary: {
+        stableItems: stableItems.length,
+        mutableItems: mutableItems.length,
+        savedTokens,
+      },
+    }));
+    traceRecord.savedTokens = savedTokens;
+    traceRecord.saved_tokens = savedTokens;
+    appendTrace(memoryRoot, /** @type {any} */ (traceRecord));
+
+    return {
+      apiVersion: ORGAN_API_VERSION,
+      ok: true,
+      session_id: sessionId,
+      fidelity_budget: fidelityBudget,
+      trace_id: tr.traceId,
+      cache_breakpoint_at: stableItems.length,
+      stable_prefix: {
+        items: stableItems,
+        text: stableContent,
+        content: stableContent,
+        cache_breakpoint_at: stableItems.length,
+      },
+      mutable_suffix: {
+        items: mutableItems,
+        text: mutableContent,
+        content: mutableContent,
+        evidence_refs: evidenceRefs,
+      },
+      decisions,
+    };
+  }
+
   const audit = Object.freeze({
     traces: (opts = {}) => ({ apiVersion: ORGAN_API_VERSION, ok: true, items: listTraces(memoryRoot, opts) }),
     traceById: (traceId) => ({ apiVersion: ORGAN_API_VERSION, ok: true, trace: getTraceById(memoryRoot, traceId) }),
@@ -473,6 +811,8 @@ export function openMemoryOrgan(root, defaults = {}) {
     root: memoryRoot,
     remember,
     recall,
+    assemble,
+    assembleRequest,
     readEvidence,
     annotate,
     setSalience,

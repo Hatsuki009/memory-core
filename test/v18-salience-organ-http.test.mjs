@@ -40,7 +40,7 @@ describe('v1.8.0 内核显著性机制 + 跨语言 Organ HTTP 协议 + 独立杏
     // 两条同日期、同骨架的记忆，初始分数完全一致
     const oldDate = new Date('2026-11-20T12:00:00+08:00');
     const wA = organ.remember({ text: '项目部署检查清单甲包含灰度与回滚验证', kind: 'work' }, { now: oldDate });
-    const wB = organ.remember({ text: '项目部署检查清单乙包含灰度与回滚验证', kind: 'work' }, { now: oldDate });
+    const wB = organ.remember({ text: '项目部署检查清单乙包含灰度与回滚验证', kind: 'work', stability: 'stable' }, { now: oldDate });
     assert.equal(wA.ok, true);
     assert.equal(wB.ok, true);
 

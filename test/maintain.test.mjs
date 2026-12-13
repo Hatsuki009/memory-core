@@ -19,8 +19,13 @@ function run(args) {
   }
 }
 
-const OLD = '2026-09-01T10:00:00+08:00'; // 70 天前
-const NEW = '2026-11-10T10:00:00+08:00';
+// 日期一律相对「现在」算：archive 的闸门是「已死且超过 30 天」，
+// 写死绝对值的话，NEW 那条会在某天悄悄越过 30 天，测试就从绿变红（2026-12-10 就是这样红的）。
+const isoDaysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
+const OLD = isoDaysAgo(70);
+const NEW = isoDaysAgo(1);
+// n1 的归档文件名按它自己的 created 月份分桶，跟着 OLD 走
+const ARCHIVE_FILE = `archive-${OLD.slice(0, 7).replace('-', '')}.jsonl`;
 
 function makeLib() {
   const dir = mkdtempSync(join(tmpdir(), 'maint-'));
@@ -87,7 +92,7 @@ test('P3. archive 只搬「已死且够老」的，行文本一个字节都不�
   for (const id of ['n2', 'n3', 'n4']) assert.ok(rest.includes(`"${id}"`), `${id} 不该被动`);
 
   // 搬过去的是**原文**（键序、空格、引号全都不动）
-  const archived = readFileSync(join(dir, 'nodes', 'archive-202609.jsonl'), 'utf8');
+  const archived = readFileSync(join(dir, 'nodes', ARCHIVE_FILE), 'utf8');
   const original = JSON.stringify({ v: 1, id: 'n1', text: '老的死条目：denoise 0.75 背景会糊', kind: 'work', created: OLD });
   assert.equal(archived.trim(), original, '归档必须逐字节等于原行');
 });
@@ -103,7 +108,7 @@ test('P4. archive 幂等：连跑两次不会在 archive 里堆重复', (t) => {
   assert.equal(second.code, 0);
   assert.match(second.stdout, /没有可归档的行/, '第二次应当无事可做 —— 已经搬走的条目虽然还读得到，但不在 nodes.jsonl 里了');
 
-  const archived = readFileSync(join(dir, 'nodes', 'archive-202609.jsonl'), 'utf8');
+  const archived = readFileSync(join(dir, 'nodes', ARCHIVE_FILE), 'utf8');
   assert.equal(archived.trim().split('\n').length, 1, 'archive 里只该有一行');
 });
 
@@ -130,7 +135,7 @@ test('P6. archive --dry-run 什么都不动', (t) => {
   assert.match(r.stdout, /将归档 1 条/);
   assert.match(r.stdout, /什么都没动/);
   assert.equal(readFileSync(join(dir, 'nodes', 'nodes.jsonl'), 'utf8'), before);
-  assert.equal(existsSync(join(dir, 'nodes', 'archive-202609.jsonl')), false);
+  assert.equal(existsSync(join(dir, 'nodes', ARCHIVE_FILE)), false);
 });
 
 test('P7. archive 之后再 reindex：索引与归档后的库一致，水位线不退成负数', (t) => {

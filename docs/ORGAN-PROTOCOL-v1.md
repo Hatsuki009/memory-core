@@ -118,3 +118,67 @@
 | **审计/排障工具**：按 `traceId` 回放单次写入/召回/下钻/巩固各步骤耗时与失败归因 | ✅ 已覆盖 | `organ.audit.traceById(id)` / `mem explain --trace <id>` | `test/trace.test.mjs` |
 | **跨角色细粒度共享授权**（公共事实层授权共享 + 个人叙事层严格隔离） | ⏳ 暂需上层协调 | 当前提供 persona 级 `shareFacts` 开关；细粒度授权审计留待后续版本 | — |
 | **多模态二进制资产托管 / 关系图谱推理 / 任务规划决策** | ⛔ 明确不做 | 保持“记忆基础核心”宪法边界；仅接受外部器官写入文本描述 + `evidenceRefs` 外部引用 | — |
+
+---
+
+## 6. `assemble_request` 契约
+
+### `POST /api/v1/organ/assemble_request`
+
+把一轮对话请求组装成“稳定前缀 + 可变后缀”，供上层编排层直接安排 KV Cache 切点。底层 SDK 入口为 `organ.assembleRequest(input)`。
+
+请求体：
+
+```json
+{
+  "session_id": "s1",
+  "turn": "Apollo-9 故障排查结论",
+  "fidelity_budget": "balanced"
+}
+```
+
+- `session_id`：非空字符串，原样回传，用于上层关联同一会话。
+- `turn`：有限数字或非空字符串。`context-governor` 会传用户轮次数字，memory-core 将其归一化为字符串并用于 ESSENCE 召回；数字不命中稳定条目时，从同一 persona 的 ESSENCE `stability: "stable"` 条目回退生成稳定前缀，避免正常轮次被误判为降级。字符串表示本轮需要召回并组装进请求的文本。
+- `fidelity_budget`：`essence` / `balanced` / `verbatim` 之一。`essence` 不返回证据锚点；`balanced` 为每个可变条目返回首个证据锚点；`verbatim` 返回可变条目的全部证据锚点。
+
+响应体：
+
+```json
+{
+  "apiVersion": "1.0",
+  "ok": true,
+  "session_id": "s1",
+  "fidelity_budget": "balanced",
+  "trace_id": "trace-...",
+  "cache_breakpoint_at": 1,
+  "stable_prefix": {
+    "items": [
+      { "id": "n1", "kind": "work", "text": "Apollo-9 故障排查固定流程", "stability": "stable" }
+    ],
+    "text": "- [work] Apollo-9 故障排查固定流程",
+    "content": "- [work] Apollo-9 故障排查固定流程",
+    "cache_breakpoint_at": 1
+  },
+  "mutable_suffix": {
+    "items": [
+      { "id": "n2", "kind": "work", "text": "Apollo-9 本轮临时排查记录", "stability": "volatile" }
+    ],
+    "text": "- [work] Apollo-9 本轮临时排查记录",
+    "content": "- [work] Apollo-9 本轮临时排查记录",
+    "evidence_refs": [
+      { "sessionId": "s1", "rawFile": "raw/202612/s1.jsonl", "line": 12 }
+    ]
+  },
+  "decisions": [
+    { "id": "n1", "decision": "include", "bucket": "stable_prefix", "reason": "stable-essence" },
+    { "id": "n1", "decision": "exclude", "bucket": "mutable_suffix", "reason": "already-in-stable-prefix" },
+    { "id": "n2", "decision": "include", "bucket": "mutable_suffix", "reason": "mutable-recall" }
+  ]
+}
+```
+
+- `stable_prefix` 只取自 ESSENCE 平面的召回结果，条目必须是 `stability: "stable"`。本端点不读取 `raw/` 原文，外部器官也不得回调宿主内部对象。
+- 顶层 `cache_breakpoint_at` 与 `stable_prefix.cache_breakpoint_at` 均使用 **1 基**语义：表示稳定区共有前 N 条，断点在第 N 条末尾。无稳定条目时为 `0`。`context-governor` 消费顶层断点。
+- `stable_prefix.content` 是稳定区可直接注入请求前缀的文本；`text` 保留为兼容别名。`mutable_suffix.content` 是可变后缀文本；`mutable_suffix` 的 `evidence_refs` 只是锚点引用，按 `fidelity_budget` 控制数量。
+- `trace_id` 对应的审计 trace 包含 `savedTokens`；装配上下文本身增加 Token 时该值为负，便于 `context-governor` 如实累计净值而不截断为 `0`。
+- `decisions` 逐条记录 `include` / `exclude` 以及可审计 `reason`。稳定条目会加入稳定区，并在可变区记录 `exclude`，避免重复注入。

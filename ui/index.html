@@ -889,6 +889,14 @@
 
         <div class="bento-card">
           <div class="bento-head">
+            <div class="bento-title">🧩 记忆核生态与快捷安装</div>
+            <div class="row-ops"><button class="btn btn-sm" id="btnEcoRefresh">刷新状态</button></div>
+          </div>
+          <div id="ecoListBox" class="muted">加载中…</div>
+        </div>
+
+        <div class="bento-card">
+          <div class="bento-head">
             <div class="bento-title">🔀 3739 伴随反代上游热切（免重启实时生效）</div>
             <div class="row-ops">
               <button class="btn btn-sm" id="btnSyncMH">从 ModelHub 同步模型</button>
@@ -1068,7 +1076,7 @@ function switchPage(page) {
   $('pageDesc').textContent = desc;
   if (page === 'personas') renderPersonasPage();
   if (page === 'immune') renderImmuneSleepPage();
-  if (page === 'routing') renderRoutingPage();
+  if (page === 'routing') { renderRoutingPage(); loadEcosystem().catch(() => {}); }
   if (page === 'chat') renderChatPage();
 }
 
@@ -1926,6 +1934,40 @@ async function setUpstream(payload) {
   } catch (e) { toast(e.message, true); }
 }
 $('btnSaveUpstream').onclick = () => setUpstream($('upUrlInput').value.trim());
+// ==================== 生态与快捷安装 ====================
+let ecoCache = null;
+async function loadEcosystem() {
+  ecoCache = await api('/api/ecosystem');
+  renderEcosystem();
+}
+function renderEcosystem() {
+  const box = $('ecoListBox');
+  if (!box || !ecoCache) return;
+  const comps = (ecoCache.components || []).map((c) => {
+    const st = c.status || {};
+    const ports = (st.ports || []).map((p) => `${p.port} ${p.listening ? '在线' : '离线'}`).join(' · ') || '无端口';
+    const repo = c.repo ? `<a href="${esc(c.repo)}" target="_blank" rel="noreferrer">${esc(c.repo)}</a>` : '<span class="muted">待建仓（接口已预留）</span>';
+    return `<div class="row-item"><div class="row-main"><div class="row-title">${esc(c.name)} <span class="muted">${esc(c.role)}</span></div><div class="row-sub mono">目录：${esc(st.dir || '未安装')} · 端口：${ports}</div><div class="row-sub mono">GitHub：${repo}</div><div class="row-sub">${esc(c.note || '')}</div></div><div class="row-ops"><button class="btn btn-sm" data-eco="${esc(c.id)}" data-act="install">安装计划</button><button class="btn btn-sm" data-eco="${esc(c.id)}" data-act="update">更新计划</button></div></div>`;
+  }).join('');
+  const clients = (ecoCache.clients || []).map((k) => `<div class="row-item"><div class="row-main"><div class="row-title">MCP 客户端：${esc(k.client)}</div><div class="row-sub mono">${esc(k.cli || '')}</div><div class="row-sub mono">配置文件：${esc(k.defaultPath || '')}</div></div><div class="row-ops"><button class="btn btn-sm" data-cli="${esc(k.client)}">写入配置</button></div></div>`).join('');
+  box.className = '';
+  box.innerHTML = `${comps}<div class="row-sub" style="margin:12px 0 6px;">一键接入 MCP 客户端（写入前留 .bak，坏 JSON 不动）</div>${clients}`;
+  box.querySelectorAll('[data-eco]').forEach((b) => {
+    b.onclick = () => api('/api/ecosystem/github', { method: 'POST', body: JSON.stringify({ id: b.dataset.eco, action: b.dataset.act }) })
+      .then((r) => { if (r.command) { navigator.clipboard?.writeText(r.command); toast('已复制计划命令（接口预留，未执行）'); } else toast(r.error, true); })
+      .catch((e) => toast(e.message, true));
+  });
+  box.querySelectorAll('[data-cli]').forEach((b) => {
+    b.onclick = () => {
+      if (!confirm(`把 MCP 条目写入 ${b.dataset.cli} 的配置文件？`)) return;
+      api('/api/ecosystem/connect', { method: 'POST', body: JSON.stringify({ client: b.dataset.cli, write: true }) })
+        .then((r) => toast(`已写入 ${r.path}${r.backupPath ? '（已留 .bak）' : ''}`))
+        .catch((e) => toast(e.message, true));
+    };
+  });
+}
+$('btnEcoRefresh').onclick = () => loadEcosystem().then(() => toast('生态状态已刷新')).catch((e) => toast(e.message, true));
+
 $('btnSyncMH').onclick = () => api('/api/providers/sync-modelhub', { method: 'POST', body: '{}' }).then(() => loadAll()).then(() => toast('已同步 ModelHub 模型')).catch((e) => toast(e.message, true));
 $('btnSyncMagpie').onclick = () => api('/api/providers/sync-magpie', { method: 'POST', body: '{}' }).then(() => loadAll()).then(() => toast('已同步 Magpie 模型')).catch((e) => toast(e.message, true));
 $('btnRescanTobs').onclick = async () => { tobsCache = await api('/api/tobs/scan'); renderRoutingPage(); toast('重新扫描完成'); };

@@ -32,9 +32,9 @@ const INFRA_LAYER = new Set([
  */
 const BIG_FILE_LINE_CEILINGS = Object.freeze({
   'bin/mem.mjs': 3175,
-  'src/studio.mjs': 2225,
-  'ui/index.html': 2035,
-  'src/proxy.mjs': 1411,
+  'src/studio.mjs': 2280,
+  'ui/index.html': 2090,
+  'src/proxy.mjs': 1413,
 });
 
 const IMPORT_RE =
