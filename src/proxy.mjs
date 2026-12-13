@@ -28,9 +28,9 @@
 // 设计边界（刻意不做）：不做鉴权、不做限流、不做多上游负载均衡、不做模型名改写。
 // 这是个透明管道，多一件事就多一处「无感」会漏的地方。
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 
 import { buildMemoryExtractionPrompt, normalizeDistillMode, parseMemoryExtraction, validateCandidates } from '../plugin/lib/extract.js';
 import { VERDICT, classify } from '../plugin/lib/policy.js';
@@ -41,7 +41,24 @@ import { collectAllowed, injectAllowed, normalizeSessionId } from './session-fla
 import { listSkillPacks, normalizeSkillId } from './skill-cortex.mjs';
 import { writeNode } from './store.mjs';
 import { assembleContextAsync } from './context.mjs';
-import { parseModelCommand, parsePersonaCommand, parseSkillCommand, sendSyntheticCompletion } from './proxy-commands.mjs';
+import { collectExternalOrganPrompts, notifyExternalOrgansWrite } from './organ-host.mjs';
+import { executeMarkCommand, parseMarkCommand, parseModelCommand, parsePersonaCommand, parseSkillCommand, sendSyntheticCompletion } from './proxy-commands.mjs';
+import {
+  contentToText,
+  createSseCollector,
+  forwardHeaders,
+  injectIntoMessages,
+  isInternalSystemTask,
+  lastUserText,
+  parseScopedPath,
+  readBody,
+  resolveUpstreamChatUrl,
+  responseHeaders,
+  sendJson,
+  trimSlash,
+  upstreamOrigin,
+  writeFileAtomicQuiet,
+} from './proxy-http.mjs';
 import { markReferenced } from './usegate.mjs';
 import {
   PROXY_UPSTREAM_PRESETS,
@@ -57,6 +74,7 @@ export {
   inferUpstreamPreset,
   proxyUpstreamFilePath,
   readProxyUpstreamConfig,
+  resolveUpstreamChatUrl,
   writeProxyUpstreamConfig,
 };
 
@@ -86,305 +104,6 @@ const AUTO_EXTRACT_SOURCE = 'proxy:auto-extract';
 
 /** 请求体上限。聊天请求正常远低于此；设上限只为别让一个错误请求把内存吃穿。 */
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-
-/** 防双注守卫：上游链路里已经有注入方时，看到这两个标记就不再重复塞一遍。 */
-const DUP_MARK_PINNED = '【永久档】';
-const DUP_MARK_RECALL = '【想起】';
-
-/** 逐跳头：不该由代理再转发出去（每跳都要重新协商）。 */
-const HOP_BY_HOP = new Set([
-  'host',
-  'content-length',
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-]);
-
-/**
- * 解析带角色/会话前缀的反代路径（URL 路径永远不会被中间代理剥离，彻底杜绝剥头静默串号）：
- *   - `/p/<personaId>/v1/...`
- *   - `/p/<personaId>/s/<sessionId>/v1/...`
- * 其余路径原样返回 `{ scoped: false, innerPath: pathname }`。
- */
-function parseScopedPath(pathname) {
-  const mFull = /^\/p\/([^/]+)\/s\/([^/]+)(\/v1(?:\/.*)?)$/.exec(pathname);
-  if (mFull) {
-    return {
-      scoped: true,
-      rawPersonaId: decodeURIComponent(mFull[1]),
-      rawSessionId: decodeURIComponent(mFull[2]),
-      innerPath: mFull[3],
-    };
-  }
-  const mPersona = /^\/p\/([^/]+)(\/v1(?:\/.*)?)$/.exec(pathname);
-  if (mPersona) {
-    return {
-      scoped: true,
-      rawPersonaId: decodeURIComponent(mPersona[1]),
-      rawSessionId: '',
-      innerPath: mPersona[2],
-    };
-  }
-  return { scoped: false, rawPersonaId: '', rawSessionId: '', innerPath: pathname };
-}
-
-/** 回写客户端时不该照抄的响应头：正文已经是 fetch 解压后的明文，长度和编码都对不上了。 */
-const RES_STRIP = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection']);
-
-/** 去尾部斜杠。 */
-function trimSlash(u) {
-  return String(u ?? '').trim().replace(/\/+$/, '');
-}
-
-/**
- * 算聊天补全的上游地址。
- *
- * 兼容两种写法，是「用户填什么都别让他踩坑」的那部分：
- *   - 已含 `/v1`（`http://127.0.0.1:3738/v1`）→ `.../v1/chat/completions`
- *   - 只有域名（`https://api.deepseek.com`）→ `.../v1/chat/completions`
- *
- * @param {string} upstream 上游基址
- * @returns {string} 空输入返回空串（调用方据此报人话错误）
- */
-export function resolveUpstreamChatUrl(upstream) {
-  const base = trimSlash(upstream);
-  if (!base) return '';
-  return /\/v1$/i.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
-}
-
-/**
- * 上游的「站根」：去掉尾部的 `/v1`。
- *
- * 透明透传要拼 `${站根}${pathname}` 而不是 `${upstream}${pathname}`：
- * upstream 已经带 `/v1` 时，后者会拼出 `/v1/v1/models` 这种不存在的路径。
- */
-function upstreamOrigin(upstream) {
-  return trimSlash(upstream).replace(/\/v1$/i, '');
-}
-
-/** 把 OpenAI 的 content 归一成纯文本（字符串 / 多模态数组两种形态）。 */
-function contentToText(content) {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => {
-        if (typeof part === 'string') return part;
-        if (part && typeof part === 'object' && typeof part.text === 'string') return part.text;
-        return '';
-      })
-      .join('');
-  }
-  return '';
-}
-
-/**
- * 判断一条 user 角色消息是不是宿主 harness（如 DSH）追加在末尾的内部元数据垫料：
- *   - `<system-reminder>...</system-reminder>`
- *   - `Time sampled while preparing turn ...`
- */
-function isHarnessMetaMessage(text) {
-  const s = String(text ?? '').trim();
-  if (!s) return true;
-  if (/^<system-reminder>[\s\S]*<\/system-reminder>$/i.test(s)) return true;
-  if (/^Time sampled while preparing turn\b/i.test(s)) return true;
-  return false;
-}
-
-/**
- * 取本轮最后一条真正由用户发出的正文。
- * 仅在末尾连续的 user 消息段内跳过宿主垫料（一遇到非 user 角色立刻停止，绝不回溯历史轮次）。
- */
-function lastUserText(messages) {
-  if (!Array.isArray(messages)) return '';
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const m = messages[i];
-    if (!m || m.role !== 'user') break;
-    const txt = contentToText(m.content);
-    if (isHarnessMetaMessage(txt)) continue;
-    return txt;
-  }
-  return '';
-}
-
-/** 已有的 system 里是不是已经有两个注入标记（说明上游链路上已经有别的注入方）。 */
-function alreadyInjected(text) {
-  const s = typeof text === 'string' ? text : '';
-  return s.includes(DUP_MARK_PINNED) && s.includes(DUP_MARK_RECALL);
-}
-
-/**
- * 把记忆块塞进 messages。
- *
- * 规则（与任务书一致）：
- *   - 已有首条 system → 追加到末尾，用 `\n\n` 接（保住客户端自己的系统提示）；
- *   - 没有 system → 在**最前面**插一条；
- *   - 防双注守卫命中 → 一条不动。
- *
- * @returns {{messages: Array, injected: boolean, reason: string}}
- */
-function injectIntoMessages(messages, memText) {
-  const list = Array.isArray(messages) ? messages.slice() : [];
-  const idx = list.findIndex((m) => m && m.role === 'system');
-
-  if (idx < 0) {
-    return { messages: [{ role: 'system', content: memText }, ...list], injected: true, reason: 'inserted' };
-  }
-
-  const existing = contentToText(list[idx].content);
-  if (alreadyInjected(existing)) {
-    return { messages: list, injected: false, reason: 'already-injected' };
-  }
-  list[idx] = { ...list[idx], content: existing ? `${existing}\n\n${memText}` : memText };
-  return { messages: list, injected: true, reason: 'appended' };
-}
-
-/**
- * 透传用的请求头：去掉逐跳头，其余原样搬。
- *
- * Authorization 在这里**只是被搬**，从没被读出来看过 —— 见文件头「性质 1」。
- * accept-encoding 也去掉：让上游回明文，SSE 解析才不用跟压缩流打交道。
- */
-function forwardHeaders(reqHeaders) {
-  const out = {};
-  for (const [k, v] of Object.entries(reqHeaders || {})) {
-    const key = k.toLowerCase();
-    if (HOP_BY_HOP.has(key)) continue;
-    if (key === 'accept-encoding') continue;
-    if (v !== undefined) out[key] = v;
-  }
-  return out;
-}
-
-/** 回写给客户端的响应头：去掉长度/编码相关，其余照抄（含上游的 content-type）。 */
-function responseHeaders(upstreamHeaders) {
-  const out = {};
-  for (const [k, v] of upstreamHeaders.entries()) {
-    const key = k.toLowerCase();
-    if (RES_STRIP.has(key)) continue;
-    out[key] = v;
-  }
-  return out;
-}
-
-/**
- * 识别宿主 Agent 发出的内部上下文压缩（Compaction）系统任务。
- * 这类请求不是用户聊天：不该注入记忆、不该路由专业皮层，更绝不该把数万字压缩稿落进 raw/ 或触发自动蒸馏。
- */
-const INTERNAL_SYSTEM_TASK_RE =
-  /^\s*(?:You are now acting as a compaction engine|Condense the conversation ABOVE into a structured checkpoint|Summarize the conversation above for context compaction)/i;
-
-function isInternalSystemTask(text) {
-  return INTERNAL_SYSTEM_TASK_RE.test(String(text ?? '').slice(0, 260));
-}
-
-/** 读完整请求体，超上限就抛（由调用方转成 413）。 */
-async function readBody(req, limit) {
-  const chunks = [];
-  let size = 0;
-  for await (const c of req) {
-    const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
-    size += buf.length;
-    if (size > limit) {
-      const e = new Error('请求体过大');
-      e.code = 'BODY_TOO_LARGE';
-      throw e;
-    }
-    chunks.push(buf);
-  }
-  return Buffer.concat(chunks);
-}
-
-/**
- * SSE 旁路解析器：把流式增量拼成完整回复正文。
- *
- * 只做拼装、**不参与发送** —— 所以它慢一点、错一点，都不会影响用户看到的字。
- *
- * 三处必须小心的地方：
- *   - **chunk 边界会切在半个 JSON 行中间**：所以维护行缓冲，只用 `\n` 切完整的行；
- *   - **多字节汉字也会被切**：所以 TextDecoder 用 `{ stream: true }`；
- *   - `data: [DONE]` 不是 JSON，不能拿去 parse。
- */
-function createSseCollector() {
-  const decoder = new TextDecoder('utf-8');
-  const parts = [];
-  let buf = '';
-
-  function consumeLine(rawLine) {
-    const line = rawLine.replace(/\r$/, '').trim();
-    if (!line.startsWith('data:')) return;
-    const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]') return;
-    let json;
-    try {
-      json = JSON.parse(payload);
-    } catch {
-      return; // 半个 JSON 不该打断透传，也不该污染正文
-    }
-    const choice = json?.choices?.[0];
-    if (!choice) return;
-    if (choice.delta && typeof choice.delta.content === 'string') {
-      parts.push(choice.delta.content);
-    } else if (choice.delta === undefined && choice.message && typeof choice.message.content === 'string') {
-      // 少数上游在流式里直接给整条 message，兼容一下
-      parts.push(choice.message.content);
-    }
-  }
-
-  return {
-    feed(chunk) {
-      buf += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
-      for (;;) {
-        const i = buf.indexOf('\n');
-        if (i < 0) break;
-        const line = buf.slice(0, i);
-        buf = buf.slice(i + 1);
-        consumeLine(line);
-      }
-    },
-    finish() {
-      buf += decoder.decode();
-      if (buf.trim()) {
-        consumeLine(buf);
-        buf = '';
-      }
-      return parts.join('');
-    },
-  };
-}
-
-/** 发一个 JSON 响应（错误路径用）。 */
-function sendJson(res, status, obj) {
-  if (res.writableEnded) return;
-  const body = JSON.stringify(obj);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(body),
-  });
-  res.end(body);
-}
-
-/** 原子写文本文件（旁路用，失败静默返回 false）。 */
-function writeFileAtomicQuiet(filePath, content) {
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  try {
-    mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(tmp, content, 'utf8');
-    renameSync(tmp, filePath);
-    return true;
-  } catch {
-    try {
-      if (existsSync(tmp)) unlinkSync(tmp);
-    } catch {
-      /* ignore */
-    }
-    return false;
-  }
-}
 
 /**
  * 创建透明记忆反代。
@@ -457,17 +176,8 @@ export function createMemoryProxy(opts = {}) {
   // 生产不传 fetchFn 时必须回退到 globalThis.fetch（Node 18+ 自带）
   const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
 
-  // ─────────── 自动蒸馏（P7-1）：满 N 轮静默抽一次长期记忆 ───────────
-  //
-  // 三条不许破的性质：
-  //   ① **零阻塞**：抽取是事后整理，绝不在响应路径上 await —— 回复的时间点一字不动，
-  //      抽取在后台自己跑，跑失败也没人知道（与 sideChannel 同一条纪律）。
-  //   ② **采集闸门照样管用**：会话 collect:false 时连抽取请求都不许发出去，
-  //      否则用户关掉了采集，却还在替代理花 token。
-  //   ③ **Key 只借不存**：抽取请求复用触发那一轮的 headers 对象，跟着那次调用一起消失；
-  //      这里不 split、不截断、不进 Map、不进日志，与主链路同一条纪律。
-  //   ④ **缺省开**：施工单 L37 定的就是默认 true —— "彻底无感"是这条短板的立项理由，
-  //      默认关等于没补。不想要的人在 CLI 敲 `--no-auto-extract`，库调用方传 `autoExtract: false`。
+  // 自动蒸馏（P7-1）：零阻塞后台抽取、严格服从 collect 闸门、Key 只借不存、默认开启。
+  const sessionLastUser = new Map();
   //      代价说清楚：默认开意味着代理会替你写记忆，所以启动横幅与 /health 都如实自曝。
   const autoExtract = opts.autoExtract !== false;
 
@@ -958,7 +668,7 @@ export function createMemoryProxy(opts = {}) {
 
         // 去重 / 近重复 / 威胁扫描在 writeNode 里；命中它不是错误，是这次抽取的正常结局
         const firstAnchor = Array.isArray(anchors) && anchors.length ? anchors[0] : null;
-        writeNode(root, {
+        const wr = writeNode(root, {
           text: c.text,
           kind: c.kind || 'work',
           tags,
@@ -972,6 +682,9 @@ export function createMemoryProxy(opts = {}) {
           ...(Array.isArray(anchors) && anchors.length ? { evidenceRefs: anchors } : {}),
           source: AUTO_EXTRACT_SOURCE,
         });
+        if (wr?.id) {
+          notifyExternalOrgansWrite(root, { id: wr.id, personaId, kind: c.kind || 'work', text: c.text, evidenceRefs: Array.isArray(anchors) ? anchors : [], tags, source: AUTO_EXTRACT_SOURCE }).catch(() => {});
+        }
       }
     } catch {
       /* 后台整理失败，对用户来说就是「什么都没发生」 */
@@ -1126,35 +839,32 @@ export function createMemoryProxy(opts = {}) {
     // (c) 本轮用户说了什么
     const userText = lastUserText(body.messages);
 
-    // (c.1) 聊天框热切角色指令拦截：原地 0 Token 合成响应，不发上游、不记 raw/
+    // (c.1) 聊天框 0 Token 斜杠指令拦截（/persona、/skill、/model、/mark），不发上游、不记 raw/
     const personaCmd = parsePersonaCommand(userText);
     if (personaCmd) {
-      handlePersonaCommand(personaCmd, {
-        res,
-        body,
-        sessionId,
-        effectivePersonaId: personaId,
-        headerLocked,
-      });
+      handlePersonaCommand(personaCmd, { res, body, sessionId, effectivePersonaId: personaId, headerLocked });
       return;
     }
-
-    // (c.2) 聊天框 0 Token 专业皮层热挂载/卸载（/skill coding+paper / /skill off）
     const skillCmd = parseSkillCommand(userText);
     if (skillCmd) {
       handleSkillCommand(skillCmd, { res, body, sessionId, effectivePersonaId: personaId });
       return;
     }
-
-    // (c.2.5) 聊天框 0 Token 会话级模型热切（/model list / /model <id> / /model reset）
     const modelCmd = parseModelCommand(userText);
     if (modelCmd) {
       await handleModelCommand(modelCmd, { req, res, body, sessionId, effectivePersonaId: personaId });
       return;
     }
+    const markCmd = parseMarkCommand(userText);
+    if (markCmd) {
+      const content = await executeMarkCommand(root, markCmd, { personaId, lastUserText: sessionLastUser.get(sessionId) || '' });
+      sendSyntheticCompletion(res, { model: body?.model || 'fishmem-proxy', content, stream: body?.stream === true, sessionId, personaId, command: 'mark' });
+      return;
+    }
 
     // (c.3) 宿主内部系统任务（如上下文压缩 compaction engine）：纯透传，不注入、不落 raw/、不蒸馏
     const skipMemoryBypass = isInternalSystemTask(userText);
+    if (userText && !skipMemoryBypass) sessionLastUser.set(sessionId, userText);
 
     // (d) 无感注入。**第一道闸**：会话关注入或内部系统任务 → messages 一字不改；内部异常/超时自动降级纯透传。
     const mayInject = !skipMemoryBypass && injectAllowed(root, sessionId);
@@ -1186,8 +896,10 @@ export function createMemoryProxy(opts = {}) {
       if (injection?.skillModelRoute?.model && req.headers['x-fishmem-no-skill-route'] !== '1') {
         routedSkillModel = injection.skillModelRoute.model;
       }
-      if (injection?.injected && injection.text) {
-        const applied = injectIntoMessages(outMessages, injection.text);
+      const organBlock = await collectExternalOrganPrompts(root, personaId).catch(() => '');
+      const finalInjectText = [injection?.injected ? injection.text : '', organBlock].filter(Boolean).join('\n\n');
+      if (finalInjectText) {
+        const applied = injectIntoMessages(outMessages, finalInjectText);
         outMessages = applied.messages;
         injected = applied.injected;
         injectReason = applied.reason;

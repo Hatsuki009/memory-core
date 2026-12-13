@@ -13,7 +13,7 @@
 ```text
 入口层（bin/mem.mjs, bin/mem-ui.mjs, bin/mem-proxy.mjs, bin/mem-mcp.mjs, bin/memory-core.mjs）
    ↓
-服务/适配层（src/studio.mjs, src/proxy.mjs, src/proxy-commands.mjs, plugin/）
+服务/适配层（src/studio.mjs, src/proxy.mjs, src/proxy-http.mjs, src/proxy-commands.mjs, src/organ-http.mjs, src/organ-host.mjs, plugin/）
    ↓
 编排层（src/context.mjs, src/sleep-consolidate.mjs, src/onboard.mjs）
    ↓
@@ -54,6 +54,11 @@ CLI / MCP / Proxy / Studio / Plugin
 3. **只读会话发现**：`ModelHub` 发现 `memory-core` Studio 会话严格保持只读，不得反向修改记忆库或会话状态。
 4. **凭据与正文分离**：API Key 永不写入记忆节点、请求摘要或 Trace 日志；网关隐私遮罩不能替代最小化数据发送。
 5. **故障按职责降级**：模型网关不可用时，调用模型的功能返回明确上游错误；本地检索、写入、CLI、体检等能力继续独立运行。
+
+### 2.1 本地端口归属唯一口径（`3737` vs `3739`）
+
+- **`127.0.0.1:3737`（Studio / `src/studio.mjs`）**：**唯一对外跨语言 Organ HTTP 协议端口**（`/api/v1/organ/*`，由 `src/organ-http.mjs` 承载，含仅限本机环回 Origin 的 CORS 预检放行）。所有外部器官与浏览器扩展（如 `context-governor`、`st-memory-bridge`、Python/Go 客户端）统一对接 `3737`。
+- **`127.0.0.1:3739`（透明聊天反代 / `src/proxy.mjs`）**：**仅承载 OpenAI `/v1/*` 聊天透明反代**（严禁挂载 `/api/v1/organ/*`、严禁发送 CORS 头），专职保护明文 API Key 零落盘、执行上下文注入、`/m` 主动标识与后台自动蒸馏。
 
 ---
 

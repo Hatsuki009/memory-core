@@ -13,7 +13,7 @@ import { buildDigest, dateKey } from './digest.mjs';
 import { addHabit, listHabits } from './habits.mjs';
 import { DEFAULT_PERSONA_ID, filterByPersonaScope, normalizePersonaId, personaTagOf, readPersona } from './personas.mjs';
 import { rawFileOf, searchRaw } from './raw.mjs';
-import { loadLibrary, markDead, readWriteLog, writeNode } from './store.mjs';
+import { annotate, loadLibrary, markDead, readWriteLog, writeNode } from './store.mjs';
 import { normalizeForHash } from './text.mjs';
 import { localIso, localMonth, parseIso } from './time.mjs';
 import { appendTrace, createTrace } from './trace.mjs';
@@ -294,6 +294,97 @@ export function runSleepConsolidation(root, opts = {}) {
     });
   }
 
+  // ④ 高置信度/高显著性长期规则自动晋升为 stability: 'stable'（只追加 + supersedes 墓碑，不原地改写 nodes.jsonl）
+  // 解决 assemble_request 找不到 stable 节点导致 x-cg-breakpoint-index: 0、吃不满 KV Cache 稳定前缀红利的问题。
+  const promotedStable = [];
+  if (opts.promoteStable !== false) {
+    const maxPromote = Math.max(1, Math.min(30, Number(opts.maxPromoteStable) || 12));
+    const usegate = summarizeUsegate(root);
+    const refCounts = usegate?.byNode && typeof usegate.byNode === 'object' ? usegate.byNode : {};
+    const candidates = [];
+
+    for (const it of scoped) {
+      if (it.stability === 'stable' || it.stability === 'volatile') continue;
+      const sal = Number(it.salience ?? 0);
+      if (sal < 0) continue; // 忽略/错误节点绝不晋升
+      const t = String(it.text || '').trim();
+      if (!t || [...t].length < 4) continue;
+      const isAuto = Boolean(it.source && /^(?:proxy:auto-extract|auto)/i.test(String(it.source)));
+      const grounded = Boolean(it.evidence || it.rawRef || (Array.isArray(it.evidenceRefs) && it.evidenceRefs.length));
+      if (isAuto && !grounded) continue; // 遵守双平面契约：无溯源自动蒸馏孤儿绝不晋升
+
+      const used = Number(refCounts[it.id]?.used || 0);
+      const weight = Number(it.weight ?? 1);
+      let promoteReason = '';
+      let priority = 0;
+
+      if (sal >= 2) {
+        promoteReason = '核心显著性记忆（salience>=2）晋升为稳定前缀';
+        priority = 100 + sal * 10;
+      } else if (sal >= 1) {
+        promoteReason = '高显著性重要记忆（salience>=1）晋升为稳定前缀';
+        priority = 80 + sal * 10;
+      } else if (used >= 2) {
+        promoteReason = `高频复现引用记忆（used=${used}）晋升为稳定前缀`;
+        priority = 60 + used;
+      } else if ((it.kind === 'style' || HABIT_CUE_RE.test(t)) && grounded) {
+        promoteReason = '有溯源的长期规则/偏好晋升为稳定前缀';
+        priority = 50;
+      } else if (weight >= 1.5 && grounded) {
+        promoteReason = `高权重有溯源记忆（weight=${weight}）晋升为稳定前缀`;
+        priority = 40;
+      }
+
+      if (promoteReason) {
+        candidates.push({ item: it, reason: promoteReason, priority });
+      }
+    }
+
+    candidates.sort((a, b) => b.priority - a.priority);
+    for (const c of candidates.slice(0, maxPromote)) {
+      const it = c.item;
+      const tags = Array.isArray(it.tags) ? [...it.tags] : [];
+      if (personaId !== DEFAULT_PERSONA_ID) {
+        const pTag = personaTagOf(personaId);
+        if (!tags.includes(pTag)) tags.push(pTag);
+      }
+      const wr = writeNode(
+        root,
+        {
+          text: it.text,
+          kind: it.kind || 'work',
+          tags,
+          ...(typeof it.weight === 'number' ? { weight: it.weight } : {}),
+          ...(it.scope ? { scope: it.scope } : {}),
+          stability: 'stable',
+          ...(it.evidence ? { evidence: it.evidence } : {}),
+          ...(it.rawRef ? { rawRef: it.rawRef } : {}),
+          ...(Array.isArray(it.evidenceRefs) && it.evidenceRefs.length ? { evidenceRefs: it.evidenceRefs } : {}),
+          supersedes: it.id,
+          source: `sleep:promote-stable:${date}`,
+        },
+        { now, force: true },
+      );
+      if (wr?.ok && wr.id) {
+        const sal = Number(it.salience ?? 0);
+        if (sal > 0) {
+          try {
+            annotate(root, wr.id, { salience: sal, organ: 'sleep-consolidate', note: c.reason }, { now });
+          } catch {
+            /* 继承显著性失败不阻断晋升 */
+          }
+        }
+        promotedStable.push({
+          fromId: it.id,
+          toId: wr.id,
+          reason: c.reason,
+          text: clip(it.text, 80),
+        });
+      }
+    }
+    tr?.step('promote_stable', { candidates: candidates.length, promoted: promotedStable.length });
+  }
+
   const report = {
     v: 1,
     date,
@@ -302,6 +393,7 @@ export function runSleepConsolidation(root, opts = {}) {
     lookbackDays,
     isolatedUngrounded,
     scannedRecent: recent.length,
+    promotedStable,
     suggestions,
   };
 
@@ -309,6 +401,7 @@ export function runSleepConsolidation(root, opts = {}) {
   if (tr) {
     tr.step('persist', {
       suggestions: suggestions.length,
+      promotedStable: promotedStable.length,
       isolatedUngrounded,
       file: `review/sleep-${date}.json`,
     });
@@ -322,6 +415,7 @@ export function runSleepConsolidation(root, opts = {}) {
           date,
           scannedRecent: recent.length,
           suggestions: suggestions.length,
+          promotedStable: promotedStable.length,
           isolatedUngrounded,
         },
         now,
