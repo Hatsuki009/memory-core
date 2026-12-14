@@ -1,4 +1,4 @@
-// fishmem/src/entities.mjs —— 轻量中英实体槽位抽取与相对时间绝对化（P10，纯本地零依赖）
+// memorycore/src/entities.mjs —— 轻量中英实体槽位抽取与相对时间绝对化（P10，纯本地零依赖）
 //
 // 职责：
 //   1. 入库增强（enrichDraftForWrite）：在不修改原文的前提下，将相对时间（昨天/上周/last month）

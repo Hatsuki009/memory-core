@@ -2,7 +2,7 @@
 //
 // 涵盖：
 //   P7-1：src/proxy.mjs 旁路自动攒批蒸馏抽取（满 N 轮静默抽取写 nodes.jsonl + 策略闸拦凭证 + 关采集零抽取 + Key 零落盘）
-//   P7-2：src/proxy.mjs 碎片化 SSE 多字节分块透传回归 + bin/mem-proxy.mjs 自动抽取参数与 FISHMEM_DIR
+//   P7-2：src/proxy.mjs 碎片化 SSE 多字节分块透传回归 + bin/mem-proxy.mjs 自动抽取参数与 MEMORYCORE_DIR
 //   P7-3：src/text.mjs 年份数字（2023年 / 2026-03）不再被误判为端口号硬标识，避免 missing-hard 误杀
 //   P7-4：src/export-md.mjs + CLI `mem export-md` 只读导出 Obsidian 友好 Markdown 视图（零改动源 JSONL）
 //   P7-5：src/connect.mjs + CLI `mem connect --check` 端到端 MCP 子进程握手自检
@@ -32,7 +32,7 @@ const MEM_CLI = join(REPO, 'bin', 'mem.mjs');
 const MEM_PROXY = join(REPO, 'bin', 'mem-proxy.mjs');
 const toUrl = (p) => `file:///${p.replace(/\\/g, '/')}`;
 
-function makeTempRoot(prefix = 'fishmem-p7-') {
+function makeTempRoot(prefix = 'memorycore-p7-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   mkdirSync(join(dir, 'nodes'), { recursive: true });
   return dir;
@@ -106,8 +106,8 @@ describe('P7 契约：代理无感自动蒸馏 + 年份硬标识修复 + Obsidia
           headers: {
             'content-type': 'application/json',
             authorization: `Bearer ${secretKey}`,
-            'x-fishmem-session': sid,
-            'x-fishmem-persona': persona,
+            'x-memorycore-session': sid,
+            'x-memorycore-persona': persona,
           },
           body: JSON.stringify({ model: 'deepseek-chat', messages: [{ role: 'user', content: text }] }),
         });
@@ -184,7 +184,7 @@ describe('P7 契约：代理无感自动蒸馏 + 年份硬标识修复 + Obsidia
       const info = await proxy.start();
       const res = await fetch(`${info.url}/v1/chat/completions`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-fishmem-session': 's-frag' },
+        headers: { 'content-type': 'application/json', 'x-memorycore-session': 's-frag' },
         body: JSON.stringify({ model: 'm1', stream: true, messages: [{ role: 'user', content: '测试碎片化流' }] }),
       });
       const text = await res.text();

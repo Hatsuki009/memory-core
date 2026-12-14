@@ -1,4 +1,4 @@
-// fishmem/src/salience.mjs —— 通用度衰减：越常被提起的 token，加成越少
+// memorycore/src/salience.mjs —— 通用度衰减：越常被提起的 token，加成越少
 //
 // 动机（2026-11-28 主人定，比数字那一版更彻底）：
 //   一开始只想处理纯数字（`2000` 不该像 `BV1k7nm` 那样拿满加成）。

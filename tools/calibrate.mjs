@@ -29,8 +29,8 @@ import { loadIndex } from '../src/lexicon.mjs';
 import { mergeConfig } from '../src/config.mjs';
 import { retrieve } from '../src/retrieve.mjs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
-const BASE = '/path/to/fishmem/tools/baseline-derived.json';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
+const BASE = '/path/to/memorycore/tools/baseline-derived.json';
 const APPLY = process.argv.includes('--apply');
 const QUICK = process.argv.includes('--quick');
 
@@ -151,7 +151,7 @@ const out = {
   rounds: round,
   result: { ...best, overrides: current },
 };
-fs.writeFileSync('/path/to/fishmem/tools/calibration-result.json', JSON.stringify(out, null, 2), 'utf8');
+fs.writeFileSync('/path/to/memorycore/tools/calibration-result.json', JSON.stringify(out, null, 2), 'utf8');
 console.log('\n已写 tools/calibration-result.json');
 
 if (APPLY) {

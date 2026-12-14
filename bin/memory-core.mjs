@@ -23,7 +23,7 @@ const first = argv[0] || '';
 function printHelp() {
   process.stdout.write(
     [
-      'MemoryCore (formerly memorycore-fishmem) — 可审计的本地机械生命记忆核',
+      'MemoryCore (formerly memorycore-memorycore) — 可审计的本地机械生命记忆核',
       '',
       '30 秒一键启动（默认拉起 Studio 3737 + 透明反代 3739）：',
       '  npx memory-core',
@@ -39,7 +39,7 @@ function printHelp() {
       '  memory-core search <查询>      词法检索记忆库',
       '  memory-core --help             显示本帮助',
       '',
-      '默认数据目录：~/.memory-core/memory（可通过 --dir 或 FISHMEM_DIR 指定）',
+      '默认数据目录：~/.memory-core/memory（可通过 --dir 或 MEMORYCORE_DIR 指定）',
       '接入任意客户端：将 Base URL 设为 http://127.0.0.1:3739/v1 即可。',
       '',
     ].join('\n'),
@@ -65,7 +65,7 @@ function forwardTo(scriptName, extraArgs) {
 
 function ensureDefaultDirArgs(args) {
   const hasDir = args.some((a) => a === '--dir' || a === '-d' || a.startsWith('--dir='));
-  if (hasDir || String(process.env.FISHMEM_DIR || '').trim()) return args;
+  if (hasDir || String(process.env.MEMORYCORE_DIR || '').trim()) return args;
   // 若在仓库本地且存在 ./memory 则优先复用，否则落盘 ~/.memory-core/memory（防止 npx 缓存回收丢数据）
   const localMem = resolve(HERE, '..', 'memory');
   const targetDir = existsSync(localMem) ? localMem : join(homedir(), '.memory-core', 'memory');

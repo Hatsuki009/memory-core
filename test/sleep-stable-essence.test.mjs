@@ -9,7 +9,7 @@ import { runSleepConsolidation } from '../src/sleep-consolidate.mjs';
 import { loadLibrary, writeNode } from '../src/store.mjs';
 
 function makeTempRoot() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'fishmem-sleep-stable-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'memorycore-sleep-stable-'));
 }
 
 test('sleep-consolidate: 高显著性/长期规则经睡眠整理晋升为 stability=stable，驱动 assemble_request 命中稳定前缀', () => {

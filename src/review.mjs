@@ -1,4 +1,4 @@
-// fishmem/src/review.mjs —— 审核队列（候选先进待审区，人点头才入库）
+// memorycore/src/review.mjs —— 审核队列（候选先进待审区，人点头才入库）
 //
 // 对标 dsh-noema 的 review_list / review_decide：抽取出来的一条「事实」先不直接写进
 // nodes.jsonl，而是进 nodes/pending.jsonl 等人（或模型）复核。

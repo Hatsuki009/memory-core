@@ -1,4 +1,4 @@
-// fishmem/src/segment.mjs —— 中文分词的唯一入口（封装 segmentit）
+// memorycore/src/segment.mjs —— 中文分词的唯一入口（封装 segmentit）
 //
 // 为什么单独一个文件而不是各处直接 import：
 //   ① segmentit 是 CJS，ESM 下要 `import('segmentit')` 再取 `.default`，
@@ -7,7 +7,7 @@
 //   ② 词典加载有一次性成本（约 200ms），必须**单例**，不能每个调用点新建
 //   ③ 将来换分词器（jieba / pkuseg）只改这里，调用方不动
 //
-// 依赖说明（2026-11-28 新增，打破了 fishmem 原「零依赖」的设计）：
+// 依赖说明（2026-11-28 新增，打破了 memorycore 原「零依赖」的设计）：
 //   主人的要求是「用中文词典标注」+「多级权重做语境语义查询」，
 //   零依赖做不到词性标注（自己写词典等于重做一个分词器）。
 //   segmentit 是纯 JS、无原生编译、词表内置，是这个需求下最轻的选择。
@@ -56,7 +56,7 @@ export function isReady() {
 }
 
 /**
- * 把 segmentit 的 `{w, p}` 转成 fishmem 内部的片段口径
+ * 把 segmentit 的 `{w, p}` 转成 memorycore 内部的片段口径
  * （与 cooccur.toSequence 一致：ASCII 词整段、CJK 单字）。
  *
  * 为什么不直接用 segmentit 的词：BM25 索引是按 2-gram 建的，

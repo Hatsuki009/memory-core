@@ -26,8 +26,8 @@ import { loadIndex } from '../src/lexicon.mjs';
 import { mergeConfig } from '../src/config.mjs';
 import { retrieve } from '../src/retrieve.mjs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
-const OUT = '/path/to/fishmem/tools/baseline-realqueries.json';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
+const OUT = '/path/to/memorycore/tools/baseline-realqueries.json';
 
 const cfg = mergeConfig(JSON.parse(fs.readFileSync(`${LIB}/config.json`, 'utf8')));
 const { items } = loadLibrary(LIB);
@@ -99,7 +99,7 @@ for (const q of queries) {
 
     // ⚠️ 排除自指污染（2026-11-28 踩到）：
     //   有一条记忆把我今天列过的几个查询原文抄了进去（「修对后 B 类筛出来的都是漏召的真查询：
-    //   bytecat 也有生图模型吧、fishmem 现在是哪个会话在写……」）。
+    //   bytecat 也有生图模型吧、memorycore 现在是哪个会话在写……」）。
     //   于是那几条查询全都 100% 覆盖它，被判成"正确答案"——
     //   **答案就是问题本身**，这种 case 毫无价值，必须排除。
     //

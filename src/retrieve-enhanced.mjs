@@ -1,4 +1,4 @@
-// fishmem/src/retrieve-enhanced.mjs —— 标准化 A+B 混合检索管线（P8）
+// memorycore/src/retrieve-enhanced.mjs —— 标准化 A+B 混合检索管线（P8）
 //
 // 为什么不把 src/retrieve.mjs 改成 async：
 //   现有同步 retrieve() 已被 398 条契约单测、CLI 与插件同步链路依赖。

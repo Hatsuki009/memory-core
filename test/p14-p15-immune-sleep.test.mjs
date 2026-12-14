@@ -18,7 +18,7 @@ import { loadLibrary, readWriteLog, writeNode } from '../src/store.mjs';
 import { markInjected } from '../src/usegate.mjs';
 
 function makeTmpRoot() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-p14-p15-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-p14-p15-'));
 }
 
 test('P14：写侧决策日志记录 write/reject + buildImmuneReport 聚合谱系、僵尸与 digest', () => {

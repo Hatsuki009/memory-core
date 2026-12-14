@@ -46,7 +46,7 @@ const runNode = (script, args = [], opts = {}) => {
 
 /** 造一个空库（走真实 `mem init`），返回库根；结束时自动删。 */
 const makeTmpLib = (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-p2-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-p2-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const r = runNode(BIN, ['init', '--dir', dir]);
   assert.equal(r.code, 0, `init 失败：${r.stderr}`);
@@ -140,8 +140,8 @@ test('P2-1a [运维词不串台] 错标成 style 的运维正文：chat 态插�
   //    work 那条显式传 mode:'work'（此处要验的是过滤方向，不是分流准确度）。
   const reqs = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'p2-host', version: '0.1' } } },
-    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'fishmem_recall', arguments: { query: CHAT_Q } } },
-    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'fishmem_recall', arguments: { query: WORK_Q, mode: 'work' } } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'memorycore_recall', arguments: { query: CHAT_Q } } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'memorycore_recall', arguments: { query: WORK_Q, mode: 'work' } } },
   ];
   const mcp = runNode(MCP_BIN, ['--dir', dir], {
     input: reqs.map((x) => JSON.stringify(x)).join('\n') + '\n',
@@ -171,7 +171,7 @@ test('P2-1b [节奏约束] 【说话的样子】块头紧跟一行短句提示�
   const exMod = await import(toUrl(join(ROOT_DIR, 'src', 'exemplars.mjs')));
   assert.equal(typeof exMod.recallExemplars, 'function', '必须导出 recallExemplars');
 
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-p2-ex-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-p2-ex-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
   const w1 = exMod.appendExemplar(dir, {

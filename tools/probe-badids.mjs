@@ -6,7 +6,7 @@ import { mergeConfig } from '../src/config.mjs';
 import { seqOf, isId } from '../src/store.mjs';
 import fs from 'node:fs';
 
-const LIB = '/path/to/fishmem/memory';
+const LIB = '/path/to/memorycore/memory';
 const cfg = mergeConfig(fs.existsSync(`${LIB}/config.json`) ? JSON.parse(fs.readFileSync(`${LIB}/config.json`, 'utf8')) : {});
 const { items } = loadLibrary(LIB);
 const li = loadIndex(LIB, cfg, { items });

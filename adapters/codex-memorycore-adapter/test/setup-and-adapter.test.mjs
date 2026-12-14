@@ -24,16 +24,16 @@ function runSetupScript(args) {
 
 test('config.example.toml contains required fields and no top-level openai_base_url', () => {
   const content = fs.readFileSync(EXAMPLE_CONFIG, 'utf8');
-  assert.match(content, /^model\s*=\s*"fishmem-proxy\/dsh"/m);
-  assert.match(content, /^model_provider\s*=\s*"magpie-fishmem"/m);
-  assert.match(content, /^\[model_providers\.magpie-fishmem\]/m);
+  assert.match(content, /^model\s*=\s*"memorycore-proxy\/dsh"/m);
+  assert.match(content, /^model_provider\s*=\s*"magpie-memorycore"/m);
+  assert.match(content, /^\[model_providers\.magpie-memorycore\]/m);
   assert.match(content, /^base_url\s*=\s*"http:\/\/127\.0\.0\.1:3741\/v1"/m);
   assert.match(content, /^wire_api\s*=\s*"responses"/m);
   assert.doesNotMatch(content, /^\s*openai_base_url\s*=/m);
 });
 
 test('setup-codex-config.ps1 backs up config, updates provider, and removes top-level openai_base_url', { skip: process.platform !== 'win32' }, () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-fishmem-setup-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-memorycore-setup-'));
   try {
     const configPath = path.join(tmpDir, 'config.toml');
     const original = [
@@ -54,18 +54,18 @@ test('setup-codex-config.ps1 backs up config, updates provider, and removes top-
     assert.equal(fs.readFileSync(configPath, 'utf8'), original);
     assert.equal(fs.readdirSync(tmpDir).length, 1);
 
-    // Actual run should create backup, clean top-level openai_base_url, and upsert magpie-fishmem
+    // Actual run should create backup, clean top-level openai_base_url, and upsert magpie-memorycore
     runSetupScript(['-ConfigPath', configPath]);
     const files = fs.readdirSync(tmpDir);
-    const backups = files.filter((f) => f.startsWith('config.toml.bak-before-fishmem-setup-'));
+    const backups = files.filter((f) => f.startsWith('config.toml.bak-before-memorycore-setup-'));
     assert.equal(backups.length, 1);
     assert.equal(fs.readFileSync(path.join(tmpDir, backups[0]), 'utf8'), original);
 
     const updated = fs.readFileSync(configPath, 'utf8');
     assert.doesNotMatch(updated, /^\s*openai_base_url\s*=/m);
-    assert.match(updated, /^model\s*=\s*"fishmem-proxy\/dsh"$/m);
-    assert.match(updated, /^model_provider\s*=\s*"magpie-fishmem"$/m);
-    assert.match(updated, /^\[model_providers\.magpie-fishmem\]$/m);
+    assert.match(updated, /^model\s*=\s*"memorycore-proxy\/dsh"$/m);
+    assert.match(updated, /^model_provider\s*=\s*"magpie-memorycore"$/m);
+    assert.match(updated, /^\[model_providers\.magpie-memorycore\]$/m);
     assert.match(updated, /^base_url\s*=\s*"http:\/\/127\.0\.0\.1:3741\/v1"$/m);
     assert.match(updated, /^wire_api\s*=\s*"responses"$/m);
     // Preserve unrelated provider section
@@ -76,7 +76,7 @@ test('setup-codex-config.ps1 backs up config, updates provider, and removes top-
 });
 
 test('adapter server handles /health, /persona list zero-token interception, and normal forwarding', async () => {
-  const fishmemServer = http.createServer((req, res) => {
+  const memorycoreServer = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       choices: [{ message: { content: 'Personas: default, helper' } }],
@@ -92,16 +92,16 @@ test('adapter server handles /health, /persona list zero-token interception, and
     }));
   });
 
-  await new Promise((resolve) => fishmemServer.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => memorycoreServer.listen(0, '127.0.0.1', resolve));
   await new Promise((resolve) => magpieServer.listen(0, '127.0.0.1', resolve));
 
-  const fishmemPort = fishmemServer.address().port;
+  const memorycorePort = memorycoreServer.address().port;
   const magpiePort = magpieServer.address().port;
 
   const adapter = createAdapterServer({
-    fishmemUrl: `http://127.0.0.1:${fishmemPort}`,
+    memorycoreUrl: `http://127.0.0.1:${memorycorePort}`,
     magpieUrl: `http://127.0.0.1:${magpiePort}`,
-    fishmemSession: 'test-session',
+    memorycoreSession: 'test-session',
   });
   await new Promise((resolve) => adapter.listen(0, '127.0.0.1', resolve));
   const adapterPort = adapter.address().port;
@@ -119,7 +119,7 @@ test('adapter server handles /health, /persona list zero-token interception, and
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: 'fishmem-proxy/dsh',
+        model: 'memorycore-proxy/dsh',
         stream: false,
         input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: '/persona list' }] }],
       }),
@@ -141,7 +141,7 @@ test('adapter server handles /health, /persona list zero-token interception, and
     });
   } finally {
     await new Promise((resolve) => adapter.close(resolve));
-    await new Promise((resolve) => fishmemServer.close(resolve));
+    await new Promise((resolve) => memorycoreServer.close(resolve));
     await new Promise((resolve) => magpieServer.close(resolve));
   }
 });

@@ -1,4 +1,4 @@
-' fishmem Studio silent background launcher (SW_HIDE = 0, no console window, idempotent)
+' memorycore Studio silent background launcher (SW_HIDE = 0, no console window, idempotent)
 Option Explicit
 
 Dim fso, shell, scriptDir, repoRoot, binEntry, memDir, logFile, host, port, nodeExe, cmd
@@ -9,14 +9,14 @@ scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
 repoRoot = fso.GetParentFolderName(scriptDir)
 binEntry = fso.BuildPath(fso.BuildPath(repoRoot, "bin"), "mem-ui.mjs")
 
-host = shell.ExpandEnvironmentStrings("%FISHMEM_HOST%")
-If host = "" Or host = "%FISHMEM_HOST%" Then host = "127.0.0.1"
+host = shell.ExpandEnvironmentStrings("%MEMORYCORE_HOST%")
+If host = "" Or host = "%MEMORYCORE_HOST%" Then host = "127.0.0.1"
 
-port = shell.ExpandEnvironmentStrings("%FISHMEM_PORT%")
-If port = "" Or port = "%FISHMEM_PORT%" Then port = "3737"
+port = shell.ExpandEnvironmentStrings("%MEMORYCORE_PORT%")
+If port = "" Or port = "%MEMORYCORE_PORT%" Then port = "3737"
 
-memDir = shell.ExpandEnvironmentStrings("%FISHMEM_DIR%")
-If memDir = "" Or memDir = "%FISHMEM_DIR%" Then
+memDir = shell.ExpandEnvironmentStrings("%MEMORYCORE_DIR%")
+If memDir = "" Or memDir = "%MEMORYCORE_DIR%" Then
   memDir = fso.BuildPath(repoRoot, "memory")
 End If
 If Not fso.FolderExists(memDir) Then
@@ -51,8 +51,8 @@ If IsReady("http://" & host & ":" & port & "/api/ping") Or IsReady("http://" & h
   WScript.Quit 0
 End If
 
-nodeExe = shell.ExpandEnvironmentStrings("%FISHMEM_NODE_PATH%")
-If nodeExe = "" Or nodeExe = "%FISHMEM_NODE_PATH%" Or Not fso.FileExists(nodeExe) Then
+nodeExe = shell.ExpandEnvironmentStrings("%MEMORYCORE_NODE_PATH%")
+If nodeExe = "" Or nodeExe = "%MEMORYCORE_NODE_PATH%" Or Not fso.FileExists(nodeExe) Then
   nodeExe = "node.exe"
 End If
 

@@ -1,9 +1,9 @@
-// dsh-fishmem / client.js —— 会话窗口上的两个开关（采集 / 注入）
+// dsh-memorycore / client.js —— 会话窗口上的两个开关（采集 / 注入）
 //
 // ── 这是什么格式 ──
 //
 //   宿主浏览器那一半从 `window.__ModuleLoader__.load({id, factory})` 取模块，
-//   id 必须**等于包名**（dsh-fishmem），factory 里自己 require('react')。
+//   id 必须**等于包名**（dsh-memorycore），factory 里自己 require('react')。
 //   这是宿主官方的客户端模块格式，**手写就行，不需要打包**：
 //   Xsdsh-purge 的 client.js（1 MB）也是这个形状，它只是把 TSX 编出来的片段拼在一起。
 //   所以这一份零依赖、零构建，改完重启 DSH 就生效。
@@ -17,8 +17,8 @@
 //
 // ── 状态从哪来、写回哪去 ──
 //
-//   读写都打本机宿主的 `/fishmem/session-flags`（plugin/lib/flags-http.js），
-//   端点背后是 `memory/session-flags.json` —— 和 Host 侧注入闸、fishmem_session_flags 工具
+//   读写都打本机宿主的 `/memorycore/session-flags`（plugin/lib/flags-http.js），
+//   端点背后是 `memory/session-flags.json` —— 和 Host 侧注入闸、memorycore_session_flags 工具
 //   读的是**同一份文件**，所以界面显示的开/关就是实际生效的值，不存在第二份状态。
 //   不经过 QQ 桥接、不经过 SnowLuma、也不经过任何远程服务。
 //
@@ -31,7 +31,7 @@
 //   · 外面包一层错误边界：这个控件崩了只能是它自己不显示，不能把整个 slot 弄白
 
 window.__ModuleLoader__.load({
-  id: 'dsh-fishmem',
+  id: 'dsh-memorycore',
   // ── 导出形状（2026-12-01 照 dsh-fish-memory 改）──
   //   fish-memory 是同一台机器上跑得好好的那一份，它的半边是**玩具 CJS**：
   //     var module = { exports: {} } / var exports = module.exports / … / exports.apply = apply /
@@ -52,19 +52,19 @@ window.__ModuleLoader__.load({
     const React = require('react')
 
     const h = React.createElement
-    const NS = 'fishmem'
+    const NS = 'memorycore'
     /** 只依赖 slots：没有它就没地方挂；locale 走可选查表（见 apply）。 */
     const inject = ['slots']
     /** 与 plugin/lib/flags-http.js 的 SESSION_FLAGS_PATH 必须一致。 */
-    const API = '/fishmem/session-flags'
+    const API = '/memorycore/session-flags'
 
     /** 文案。走宿主 locale 服务；注册失败时退回中文常量（界面不能因为缺字典变空白）。 */
     const DICT = {
       zh: {
         collect: '采集',
         inject: '注入',
-        collectTitle: '采集：这个会话的内容能不能被 fishmem 读取、抽取、进库',
-        injectTitle: '注入：fishmem 能不能在这个会话里自动注入回忆（任务卡 + 记忆块）',
+        collectTitle: '采集：这个会话的内容能不能被 memorycore 读取、抽取、进库',
+        injectTitle: '注入：memorycore 能不能在这个会话里自动注入回忆（任务卡 + 记忆块）',
         on: '开',
         off: '关',
         saving: '保存中…',
@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({
         collect: 'Capture',
         inject: 'Inject',
         collectTitle: 'Capture: whether this session\'s content may be read, extracted and stored',
-        injectTitle: 'Inject: whether fishmem may inject memories into this session',
+        injectTitle: 'Inject: whether memorycore may inject memories into this session',
         on: 'on',
         off: 'off',
         saving: 'saving…',
@@ -86,16 +86,16 @@ window.__ModuleLoader__.load({
       },
     }
 
-    const STYLE_ID = 'dsh-fishmem-switches'
+    const STYLE_ID = 'dsh-memorycore-switches'
 
     /** 组件内联样式：卸载即随元素消失，不往 document.head 里塞东西。 */
     function StyleTag() {
       return h(
         'style',
-        { 'data-dsh-fishmem': STYLE_ID },
+        { 'data-dsh-memorycore': STYLE_ID },
         `
-.dsh-fishmem-sw { display:inline-flex; align-items:center; gap:2px; }
-.dsh-fishmem-sw button {
+.dsh-memorycore-sw { display:inline-flex; align-items:center; gap:2px; }
+.dsh-memorycore-sw button {
   font: inherit; font-size: 11px; line-height: 1;
   display: inline-flex; align-items: center; gap: 4px;
   padding: 5px 8px; border-radius: 999px; cursor: pointer;
@@ -104,19 +104,19 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-text-secondary, inherit);
   transition: background-color .12s ease, border-color .12s ease, color .12s ease;
 }
-.dsh-fishmem-sw button:hover:not(:disabled) { background: var(--dsw-alias-bg-hover, rgba(128,128,128,.12)); }
-.dsh-fishmem-sw button:disabled { opacity: .55; cursor: default; }
-.dsh-fishmem-sw button[aria-checked="true"] {
+.dsh-memorycore-sw button:hover:not(:disabled) { background: var(--dsw-alias-bg-hover, rgba(128,128,128,.12)); }
+.dsh-memorycore-sw button:disabled { opacity: .55; cursor: default; }
+.dsh-memorycore-sw button[aria-checked="true"] {
   border-color: var(--dsw-alias-accent, #247bbf);
   color: var(--dsw-alias-accent, #247bbf);
 }
-.dsh-fishmem-sw .dot {
+.dsh-memorycore-sw .dot {
   width: 6px; height: 6px; border-radius: 50%;
   background: currentColor; opacity: .35;
 }
-.dsh-fishmem-sw button[aria-checked="true"] .dot { opacity: 1; }
-.dsh-fishmem-sw .err { font-size: 11px; color: var(--dsw-alias-status-danger, #d9534f); margin-left: 6px; }
-.dsh-fishmem-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.dsh-memorycore-sw button[aria-checked="true"] .dot { opacity: 1; }
+.dsh-memorycore-sw .err { font-size: 11px; color: var(--dsw-alias-status-danger, #d9534f); margin-left: 6px; }
+.dsh-memorycore-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
         `,
       )
     }
@@ -225,7 +225,7 @@ window.__ModuleLoader__.load({
           },
           h('span', { className: 'dot', 'aria-hidden': true }),
           h('span', null, label(key)),
-          h('span', { className: 'dsh-fishmem-sr' }, busy === key ? t('saving') : state && state[key] ? t('on') : t('off')),
+          h('span', { className: 'dsh-memorycore-sr' }, busy === key ? t('saving') : state && state[key] ? t('on') : t('off')),
         )
 
       return h(
@@ -234,14 +234,14 @@ window.__ModuleLoader__.load({
         h(StyleTag),
         h(
           'span',
-          { className: 'dsh-fishmem-sw', 'data-dsh-fishmem-switches': '1' },
+          { className: 'dsh-memorycore-sw', 'data-dsh-memorycore-switches': '1' },
           item('collect'),
           item('inject'),
           // 读不到状态时给一次重试 + 原因；状态正常时不占位。
           !state ? h('button', { type: 'button', onClick: () => sync(), title: err || t('retry') }, t('retry')) : null,
           err
             ? h('span', { className: 'err', role: 'alert' }, err)
-            : h('span', { className: 'dsh-fishmem-sr', role: 'status', 'aria-live': 'polite' },
+            : h('span', { className: 'dsh-memorycore-sr', role: 'status', 'aria-live': 'polite' },
                 state ? `${label('collect')}${state.collect ? t('on') : t('off')}，${label('inject')}${state.inject ? t('on') : t('off')}` : ''),
         ),
       )
@@ -261,7 +261,7 @@ window.__ModuleLoader__.load({
         return { failed: true }
       }
       componentDidCatch(error) {
-        try { console.error('[dsh-fishmem] session switch slot:', error) } catch { /* ignore */ }
+        try { console.error('[dsh-memorycore] session switch slot:', error) } catch { /* ignore */ }
       }
       render() {
         if (this.state.failed) return null
@@ -277,11 +277,11 @@ window.__ModuleLoader__.load({
       try {
         const locale = typeof ctx.get === 'function' ? ctx.get('locale') : null
         if (locale && typeof locale.register === 'function') {
-          ctx.effect(() => locale.register(NS, DICT), 'dsh-fishmem: dictionaries')
+          ctx.effect(() => locale.register(NS, DICT), 'dsh-memorycore: dictionaries')
           translate = typeof locale.bind === 'function' ? locale.bind(NS) : null
         }
       } catch (e) {
-        try { console.warn('[dsh-fishmem] locale unavailable:', e) } catch { /* ignore */ }
+        try { console.warn('[dsh-memorycore] locale unavailable:', e) } catch { /* ignore */ }
       }
 
       // 两个开关排在一起，order 30/31（purge 用的是 20/22，留出空档不抢它的位置）。
@@ -289,7 +289,7 @@ window.__ModuleLoader__.load({
         ctx.slots.register(
           {
             name: 'conversation.input.right',
-            id: 'dsh-fishmem-switches',
+            id: 'dsh-memorycore-switches',
             order: 30,
             // inject 回调拿到的是**当前会话 id**：会话级开关靠它分流，不靠猜。
             inject: (sessionId) => ({ sessionId, ...(translate ? { t: translate } : {}) }),

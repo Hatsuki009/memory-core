@@ -1,5 +1,5 @@
 // @ts-check
-// fishmem/src/write-guard.mjs —— 写入侧三道闸
+// memorycore/src/write-guard.mjs —— 写入侧三道闸
 // 规格：memory/sub/99c-接口配置与运维.md §9
 //
 // 写入噪声比查询噪声更致命：查询可以重试，写进去的脏数据会一直影响检索。

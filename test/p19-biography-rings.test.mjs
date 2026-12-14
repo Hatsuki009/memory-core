@@ -17,7 +17,7 @@ import { writeNode } from '../src/store.mjs';
 import { assembleContext, createStudioServer } from '../src/studio.mjs';
 
 function makeTempRoot() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-p19-bio-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-p19-bio-'));
 }
 
 test('P19：自传体成长年轮提炼、无溯源孤儿隔离、角色物理隔离与按需注入', async () => {

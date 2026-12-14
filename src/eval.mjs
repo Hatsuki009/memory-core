@@ -1,4 +1,4 @@
-// fishmem/src/eval.mjs —— 合成语料评测（F）
+// memorycore/src/eval.mjs —— 合成语料评测（F）
 //
 // 规格：M1c 施工规格 §6，判词 Q3。
 //

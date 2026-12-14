@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// dsh-fishmem 外部守卫 / check-fishmem.mjs
+// dsh-memorycore 外部守卫 / check-memorycore.mjs
 //
 // ── 它解决什么问题 ──────────────────────────────────────────────
 // 插件失效的典型形态是**安静**的：engines.dsh 预发布 semver 不匹配、显式依赖的
@@ -24,9 +24,9 @@
 //     （守卫崩掉比不装守卫更糟 —— 它会让"没告警"被误读成"没问题"）
 //   · 退出码：0 = 正常，1 = 异常（给计划任务和别的脚本用）
 //
-// 用法：node /path/to/fishmem/guard/check-fishmem.mjs
-// 环境变量：FISHMEM_DIR（库根，默认 ../memory）、FISHMEM_GUARD_NO_ALERT=1（不发 QQ）、
-//           FISHMEM_GUARD_ALERT_DEDUPE_MIN（同因去重窗口，默认 180 分钟，0=关）
+// 用法：node /path/to/memorycore/guard/check-memorycore.mjs
+// 环境变量：MEMORYCORE_DIR（库根，默认 ../memory）、MEMORYCORE_GUARD_NO_ALERT=1（不发 QQ）、
+//           MEMORYCORE_GUARD_ALERT_DEDUPE_MIN（同因去重窗口，默认 180 分钟，0=关）
 
 import { existsSync, readFileSync, statSync, mkdirSync, appendFileSync, writeFileSync, renameSync, openSync, readSync, closeSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
@@ -35,8 +35,8 @@ import { spawnSync } from 'node:child_process'
 
 const GUARD_DIR = dirname(fileURLToPath(import.meta.url))
 const PKG_ROOT = resolve(GUARD_DIR, '..')
-const MEM_ROOT = String(process.env.FISHMEM_DIR || '').trim()
-  ? resolve(String(process.env.FISHMEM_DIR).trim())
+const MEM_ROOT = String(process.env.MEMORYCORE_DIR || '').trim()
+  ? resolve(String(process.env.MEMORYCORE_DIR).trim())
   : join(PKG_ROOT, 'memory')
 
 const BOOT_LOG_DEFAULT = join(MEM_ROOT, 'logs', 'plugin-boot.log')
@@ -56,21 +56,21 @@ const STATUS_FILE = join(GUARD_DIR, 'last-check.json')
 const GUARD_LOG = join(GUARD_DIR, 'guard.log')
 const MEM_BIN = join(PKG_ROOT, 'bin', 'mem.mjs')
 // 本机真实路径一律走环境变量，仓库里只留占位符：
-//   FISHMEM_SAY / FISHMEM_ALERT_FILE / FISHMEM_ALERT_CWD
-const SAY = process.env.FISHMEM_SAY || '/path/to/qq-bridge/scripts/say.mjs'
+//   MEMORYCORE_SAY / MEMORYCORE_ALERT_FILE / MEMORYCORE_ALERT_CWD
+const SAY = process.env.MEMORYCORE_SAY || '/path/to/qq-bridge/scripts/say.mjs'
 // 告警正文写这里、传参用 `/tmp/xxx.txt`：say.mjs 里是 path.resolve(p)，
 // 盘符相对的 `/tmp/...` 会补成"当前盘:\tmp\..." —— 所以下面 spawn 时把 cwd 钉在 Z:\。
 // （实测教训：传 `/z/tmp/xxx.txt` 会被解析成 Z:\z\tmp\xxx.txt 而失败。）
-const ALERT_FILE = process.env.FISHMEM_ALERT_FILE || '/tmp/fishmem-guard-alert.txt'
+const ALERT_FILE = process.env.MEMORYCORE_ALERT_FILE || '/tmp/memorycore-guard-alert.txt'
 // ALERT_FILE 是"写"，ALERT_FILE_ARG 是"读回给 say.mjs"，两者恒等，共用一个 env。
-const ALERT_FILE_ARG = process.env.FISHMEM_ALERT_FILE || '/tmp/fishmem-guard-alert.txt'
+const ALERT_FILE_ARG = process.env.MEMORYCORE_ALERT_FILE || '/tmp/memorycore-guard-alert.txt'
 // spawn 时把 cwd 钉在盘符根，让盘符相对的 `/tmp/...` 落到该盘的 \tmp\...
-// 本机可通过 FISHMEM_ALERT_CWD 指定巡查工作目录（缺省取当前进程工作目录）。
-const ALERT_CWD = process.env.FISHMEM_ALERT_CWD || process.cwd()
+// 本机可通过 MEMORYCORE_ALERT_CWD 指定巡查工作目录（缺省取当前进程工作目录）。
+const ALERT_CWD = process.env.MEMORYCORE_ALERT_CWD || process.cwd()
 
 const DSH_EXE = 'DeepSeek Harness.exe'
-const DEDUPE_MIN = Number.isFinite(Number(process.env.FISHMEM_GUARD_ALERT_DEDUPE_MIN))
-  ? Number(process.env.FISHMEM_GUARD_ALERT_DEDUPE_MIN)
+const DEDUPE_MIN = Number.isFinite(Number(process.env.MEMORYCORE_GUARD_ALERT_DEDUPE_MIN))
+  ? Number(process.env.MEMORYCORE_GUARD_ALERT_DEDUPE_MIN)
   : 180
 
 const evidence = []
@@ -185,16 +185,16 @@ function dshCheck() {
 // ─────────────────────────────────────────────────────────────
 
 // 两行两种形状，所以分两段解析：
-//   [fishmem-boot] 2026-11-30T15:07:03.110Z pid=36008 apply=start ctx.tools=object register=function systemPrompt=object
-//   [fishmem-boot] 2026-11-30T15:07:03.112Z pid=36008 apply=ok tools=6/6
-const BOOT_LINE_RE = /^\[fishmem-boot\]\s+(\S+)\s+pid=(\d+)\s+(.*)$/
+//   [memorycore-boot] 2026-11-30T15:07:03.110Z pid=36008 apply=start ctx.tools=object register=function systemPrompt=object
+//   [memorycore-boot] 2026-11-30T15:07:03.112Z pid=36008 apply=ok tools=6/6
+const BOOT_LINE_RE = /^\[memorycore-boot\]\s+(\S+)\s+pid=(\d+)\s+(.*)$/
 const APPLY_START_RE = /^apply=start\b/
 const APPLY_RESULT_RE = /^apply=(ok|partial|fail)\s+tools=(\d+)\/(\d+)(?:\s+reason=(.*))?$/
 
 // ── 旧格式（2026-11-30 之前插件写的"人话两行配对"），只做兜底 ──────────
 //   <ISO> apply 被调用；ctx.tools=object register=function systemPrompt=object
 //   <ISO> 工具注册：成功 <N>/<M>[；错误：...]
-// 为什么必须留这条路：插件改成 [fishmem-boot] 结构化行之后，**已经在跑的那个 DSH
+// 为什么必须留这条路：插件改成 [memorycore-boot] 结构化行之后，**已经在跑的那个 DSH
 // 进程**加载的还是旧代码，写出来的只有这两行。只认新格式，守卫就会在"插件其实
 // 装好了"的情况下每小时报一次 no-apply-ok（2026-11-30 实况，误报）。
 // 为什么新格式优先：结构化行带 pid，能多做一层"写这条的进程是不是本次 DSH"的核对。
@@ -217,10 +217,10 @@ function bootCheck() {
   let badLines = 0
   for (const line of text.split('\n')) {
     const s = line.trim()
-    if (!s.startsWith('[fishmem-boot]')) continue
+    if (!s.startsWith('[memorycore-boot]')) continue
     const head = s.match(BOOT_LINE_RE)
     if (!head) {
-      badLines += 1 // 以 [fishmem-boot] 开头却连 pid 都拆不出来 = 格式真漂了
+      badLines += 1 // 以 [memorycore-boot] 开头却连 pid 都拆不出来 = 格式真漂了
       continue
     }
     const at = Date.parse(head[1])
@@ -304,7 +304,7 @@ function bootCheck() {
     // 兜底：格式漂移时至少从形如 "... apply=ok tools=6/6" 的片段里捞一条，
     // 免得"日志格式变了"被误报成"插件没加载"（那会把人引到完全错误的方向）。
     for (const line of text.split('\n')) {
-      const m = line.match(/\[fishmem-boot\]\s+(\S+)\s+pid=(\d+)\s+apply=(ok|partial|fail)\s+tools=(\d+)\/(\d+)/)
+      const m = line.match(/\[memorycore-boot\]\s+(\S+)\s+pid=(\d+)\s+apply=(ok|partial|fail)\s+tools=(\d+)\/(\d+)/)
       if (!m) continue
       const at = Date.parse(m[1])
       if (!Number.isFinite(at)) continue
@@ -320,7 +320,7 @@ function bootCheck() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 三、库的只读自检（等价 fishmem_status 的最小版）
+// 三、库的只读自检（等价 memorycore_status 的最小版）
 // ─────────────────────────────────────────────────────────────
 
 function libraryCheck() {
@@ -398,7 +398,7 @@ function judge(dsh, boot, lib) {
   } else if (boot.error) {
     problems.push({ code: 'boot-log-unreadable', detail: boot.error })
   } else if (boot.badLines > 0) {
-    problems.push({ code: 'boot-log-format-drift', detail: `${boot.badLines} 行以 [fishmem-boot] 开头但解析不了` })
+    problems.push({ code: 'boot-log-format-drift', detail: `${boot.badLines} 行以 [memorycore-boot] 开头但解析不了` })
   }
 
   if (!dsh.running) {
@@ -445,7 +445,7 @@ function judge(dsh, boot, lib) {
 
   // 位置检查（不参与判定，只写进证据）：本次启动的 pid 有没有出现在记录里
   if (dsh.running && Number.isFinite(dsh.startedAt) && boot.lastOk.at >= dsh.startedAt) {
-    // 只看"时间对得上"是不够的：任何进程 import 了这个插件、又把 FISHMEM_DIR 指到真库，
+    // 只看"时间对得上"是不够的：任何进程 import 了这个插件、又把 MEMORYCORE_DIR 指到真库，
     // 都会写一条 apply=ok —— 那会把"DSH 根本没装插件"掩盖成正常。
     // 所以再核一层：写这条记录的 pid 是不是本次 DSH 的进程之一。
     // 不把它做成硬失败，是因为无法先验证 apply 一定跑在主进程还是某个子进程里
@@ -523,7 +523,7 @@ function lastAlertReason() {
 }
 
 function sendAlert(status) {
-  if (String(process.env.FISHMEM_GUARD_NO_ALERT || '') === '1') return { sent: false, why: 'no-alert-env' }
+  if (String(process.env.MEMORYCORE_GUARD_NO_ALERT || '') === '1') return { sent: false, why: 'no-alert-env' }
   if (!existsSync(SAY)) return { sent: false, why: 'say.mjs 不存在' }
   if (!existsSync(join(dirname(SAY), '..', 'state', 'console-token'))) return { sent: false, why: 'console-token 不存在' }
 
@@ -535,12 +535,12 @@ function sendAlert(status) {
   }
 
   const lines = [
-    '【fishmem 守卫】记忆插件可能没加载',
+    '【memorycore 守卫】记忆插件可能没加载',
     `判定：${status.reason}`,
     ...status.problems.slice(0, 3).map((p) => `· ${p.detail}`),
     `DSH pid=${status.dsh.pid ?? '?'} 启动于 ${status.dsh.startedAtLocal ?? '?'}`,
     `最后 apply=ok：${status.boot.lastOk?.atLocal ?? '无'}`,
-    `详情：fishmem\\guard\\last-check.json`,
+    `详情：memorycore\\guard\\last-check.json`,
   ]
   try {
     mkdirSync(dirname(ALERT_FILE), { recursive: true })

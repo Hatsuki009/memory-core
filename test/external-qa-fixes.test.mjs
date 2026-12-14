@@ -13,13 +13,13 @@ import { readSyncConfig } from '../src/sessions-sync.mjs';
 
 const BIN_MEM = fileURLToPath(new URL('../bin/mem.mjs', import.meta.url));
 
-function makeTempDir(prefix = 'fishmem-qa-fix-') {
+function makeTempDir(prefix = 'memorycore-qa-fix-') {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
 test('P0-1：mem onboard 不依赖缺失 tools/cif-from-dsh.mjs，可离线独立完成建库', () => {
-  const srcDir = makeTempDir('fishmem-onboard-src-');
-  const outDir = makeTempDir('fishmem-onboard-out-');
+  const srcDir = makeTempDir('memorycore-onboard-src-');
+  const outDir = makeTempDir('memorycore-onboard-out-');
   try {
     const sessFile = join(srcDir, 'demo-session.jsonl');
     writeFileSync(
@@ -43,7 +43,7 @@ test('P0-1：mem onboard 不依赖缺失 tools/cif-from-dsh.mjs，可离线独�
 });
 
 test('P0-2：readSyncConfig 默认 autoSync=false 且 includeSubagents=false，不静默吸入本机私聊', () => {
-  const root = makeTempDir('fishmem-sync-def-');
+  const root = makeTempDir('memorycore-sync-def-');
   try {
     const cfg = readSyncConfig(root);
     assert.equal(cfg.autoSync, false);
@@ -54,7 +54,7 @@ test('P0-2：readSyncConfig 默认 autoSync=false 且 includeSubagents=false，�
 });
 
 test('P2-1 & P2-2：mem exemplar list --persona 可见角色示范；searchRaw 硬标识不误命中无关会话', () => {
-  const root = makeTempDir('fishmem-p2-');
+  const root = makeTempDir('memorycore-p2-');
   try {
     appendExemplar(root, { scene: '打招呼', user: '早安', reply: '早安呀', tags: ['日常'] }, { personaId: 'cardtest' });
     const out = execFileSync(process.execPath, [BIN_MEM, 'exemplar', 'list', '--persona', 'cardtest', '--dir', root, '--json'], {

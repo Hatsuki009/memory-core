@@ -1,4 +1,4 @@
-// dsh-fishmem / collect.js —— 采集编排（T1）：攒批 → 调模型 → 解析 → 过闸 → 写核
+// dsh-memorycore / collect.js —— 采集编排（T1）：攒批 → 调模型 → 解析 → 过闸 → 写核
 //
 // ── 它补的是哪个缺口（2026-12-01）──
 //
@@ -265,7 +265,7 @@ export function createCollector(opts = {}) {
       /* 日志是旁路 */
     }
     try {
-      if (typeof opts.log === 'function') opts.log('[dsh-fishmem] 采集', entry)
+      if (typeof opts.log === 'function') opts.log('[dsh-memorycore] 采集', entry)
     } catch {
       /* ignore */
     }
@@ -522,7 +522,7 @@ export function createCollector(opts = {}) {
    *     根本没留下。这一层补的就是原料：每来一条有效对话就立刻追加一行，一条不落。
    *   · 因此它**不受四个阈值约束**，也不看 `cfg.enabled`（关掉自动抽取 ≠ 不留底），
    *     只受**一个**闸：`collectAllowed(root, sid)` —— 会话级「采集」开关。主人关掉采集
-   *     就是"这个会话的内容别进 fishmem"，原文层也算进，所以一样要停。
+   *     就是"这个会话的内容别进 memorycore"，原文层也算进，所以一样要停。
    *   · 落盘失败只记数、不记日志行：这一层每轮都跑，写一行日志就成了心跳（`logs/` 下
    *     同行的心跳日志占过 97%，见 collect.js 文件头与 maybeRun 里的注释）。
    *

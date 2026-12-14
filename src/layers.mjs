@@ -1,4 +1,4 @@
-// fishmem/src/layers.mjs —— 热/冷分层（2026-11-28）
+// memorycore/src/layers.mjs —— 热/冷分层（2026-11-28）
 //
 // 抄的是 dsh-memory-layers 的分层，但**只抄到"机制"那一层**，不抄它的自动决策：
 //

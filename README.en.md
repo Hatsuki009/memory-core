@@ -1,4 +1,4 @@
-# MemoryCore (formerly `memorycore-fishmem`)
+# MemoryCore (formerly `memorycore-memorycore`)
 
 [![CI](https://github.com/Hatsuki009/memory-core/actions/workflows/ci.yml/badge.svg)](https://github.com/Hatsuki009/memory-core/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/memory-core)](https://www.npmjs.com/package/memory-core)
@@ -82,7 +82,7 @@ organ.setSalience(res.items[0].id, 'core', { organ: 'amygdala', note: 'Critical 
 
 All five read and write the same `<memoryRoot>` with zero split state, bound strictly to `127.0.0.1` by default.
 
-> **Codex Responses API Adapter**: To keep using the OpenAI Responses API in Codex with zero-token `/persona` interception, one-click setup, self-check, and rollback, see **[adapters/codex-fishmem-adapter/](./adapters/codex-fishmem-adapter/README.md)** (listens on `127.0.0.1:3741` by default, bundled with `setup-codex-config.ps1`, `check-adapter.ps1`, and `config.example.toml`).
+> **Codex Responses API Adapter**: To keep using the OpenAI Responses API in Codex with zero-token `/persona` interception, one-click setup, self-check, and rollback, see **[adapters/codex-memorycore-adapter/](./adapters/codex-memorycore-adapter/README.md)** (listens on `127.0.0.1:3741` by default, bundled with `setup-codex-config.ps1`, `check-adapter.ps1`, and `config.example.toml`).
 
 ---
 

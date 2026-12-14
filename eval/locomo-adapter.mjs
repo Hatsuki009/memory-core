@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/eval/locomo-adapter.mjs —— 在 LoCoMo 公开数据集上复现 Recall@K
+// memorycore/eval/locomo-adapter.mjs —— 在 LoCoMo 公开数据集上复现 Recall@K
 //
 // 为什么有这个文件
 // ----------------
@@ -327,7 +327,7 @@ const isLowConfidenceAbstain = (r) => r?.confidence === 'low' || !Array.isArray(
 export async function evaluateLocomoDataset(samples, opts = {}) {
   const list = Array.isArray(samples) ? samples : [];
   const topK = Number.isFinite(opts.topK) && opts.topK > 0 ? Math.floor(opts.topK) : 5;
-  const baseDir = opts.baseDir ?? mkdtempSync(join(tmpdir(), 'fishmem-locomo-'));
+  const baseDir = opts.baseDir ?? mkdtempSync(join(tmpdir(), 'memorycore-locomo-'));
   const ownBase = !opts.baseDir;
 
   const report = {

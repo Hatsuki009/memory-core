@@ -6,7 +6,7 @@ import { retrieve } from '../src/retrieve.mjs';
 import { mergeConfig } from '../src/config.mjs';
 import fs from 'node:fs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 const LOG = process.argv.includes('--file')
   ? process.argv[process.argv.indexOf('--file') + 1]
   : `${LIB}/logs/inject-202611.jsonl`;

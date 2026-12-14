@@ -20,7 +20,7 @@ import {
 const NOW = new Date('2026-11-11T06:00:00+08:00');
 
 function freshLib() {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-store-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-store-'));
   mkdirSync(join(root, 'nodes'), { recursive: true });
   mkdirSync(join(root, 'index'), { recursive: true });
   return root;

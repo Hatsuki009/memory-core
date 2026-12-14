@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem / guard/check-wiring.mjs —— 孤岛导出、死 import 与脏备份静态守卫
+// memorycore / guard/check-wiring.mjs —— 孤岛导出、死 import 与脏备份静态守卫
 //
 // 目的（解决真相页暴露的「349 条测试全绿，但功能在生产代码零调用」问题）：
 //   1. 揪出「被 test/ 测试，但生产代码（src/bin/plugin）零调用、且本模块也未自用」的导出；

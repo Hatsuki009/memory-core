@@ -14,7 +14,7 @@ import { loadLibrary, writeNode } from '../src/store.mjs';
 import { assembleContextAsync } from '../src/studio.mjs';
 
 test('P13-1: 个人记忆与专业记忆物理分离（chat 态 0 挂载，work 态自动按需挂载 + 跨界多挂）', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p13-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p13-'));
   try {
     // 1. 个人主脑记忆（日常连续性）
     writeNode(root, { text: '用户平时偏好短句直球沟通，晚上 11 点后尽量不安排重体力活', kind: 'style', tags: ['偏好'] }, { force: true });
@@ -81,7 +81,7 @@ test('P13-1: 个人记忆与专业记忆物理分离（chat 态 0 挂载，work 
 });
 
 test('P13-2: 透明反代单大脑动态路由专长模型 + /skill 0 Token 热挂载卸载 + CLI 闭环', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p13-proxy-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p13-proxy-'));
   let receivedModel = '';
   let receivedSys = '';
   const mockUpstream = createServer(async (req, res) => {
@@ -118,7 +118,7 @@ test('P13-2: 透明反代单大脑动态路由专长模型 + /skill 0 Token 热�
     // 1. /skill coding 0 Token 热挂载（不打上游）
     const cmdRes = await fetch(`${started.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 's-brain' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 's-brain' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '/skill coding' }] }),
     });
     const cmdJson = await cmdRes.json();
@@ -128,29 +128,29 @@ test('P13-2: 透明反代单大脑动态路由专长模型 + /skill 0 Token 热�
     // 2. 真实发问：单大脑自动注入编程皮层并将上游 model 动态路由到 codex-expert
     const r1 = await fetch(`${started.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 's-brain' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 's-brain' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '帮我写个脚本' }] }),
     });
     assert.equal(r1.status, 200);
     assert.equal(receivedModel, 'codex-expert', '反代应将本轮路由至专长模型 codex-expert');
-    assert.equal(r1.headers.get('x-fishmem-skills'), 'coding');
-    assert.equal(r1.headers.get('x-fishmem-skill-model'), 'codex-expert');
+    assert.equal(r1.headers.get('x-memorycore-skills'), 'coding');
+    assert.equal(r1.headers.get('x-memorycore-skill-model'), 'codex-expert');
     assert.ok(receivedSys.includes('【专业皮层 · 编程皮层 (coding)】'));
 
     // 3. /skill off 卸载后恢复主脑默认模型 dsh
     await fetch(`${started.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 's-brain' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 's-brain' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '/skill off' }] }),
     });
     const r2 = await fetch(`${started.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 's-brain' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 's-brain' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '晚安啦' }] }),
     });
     assert.equal(r2.status, 200);
     assert.equal(receivedModel, 'dsh', '卸载后应恢复主脑默认模型 dsh');
-    assert.equal(r2.headers.get('x-fishmem-skills'), null);
+    assert.equal(r2.headers.get('x-memorycore-skills'), null);
 
     // 4. CLI `mem skill list --json` & 隐私红线
     const cliOut = execFileSync(process.execPath, ['bin/mem.mjs', 'skill', 'list', '--dir', root, '--json'], { encoding: 'utf8' });
@@ -166,7 +166,7 @@ test('P13-2: 透明反代单大脑动态路由专长模型 + /skill 0 Token 热�
 
 test('P13-3: 穿越助手共享主人个人记忆 + 角色绑定专属世界观（defaultSkills），零手动指令自动生效且互不串戏', async () => {
   const { savePersona } = await import('../src/personas.mjs');
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p13-worlds-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p13-worlds-'));
   try {
     // 主人个人记忆（所有 shareFacts=true 的穿越助手共享，因此都很了解主人）
     writeNode(root, { text: '主人喝咖啡只喝冰美式，绝不加糖', kind: 'life', tags: ['冰美式', '偏好'] }, { force: true });

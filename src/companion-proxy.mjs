@@ -1,10 +1,10 @@
-// fishmem/src/companion-proxy.mjs —— 记忆核伴随反代启动器（失败自动降级 + 切回提示）
+// memorycore/src/companion-proxy.mjs —— 记忆核伴随反代启动器（失败自动降级 + 切回提示）
 //
 // 设计目标：
 //   启动记忆核（mem-ui）时默认伴随拉起透明反代（127.0.0.1:3739 -> 上游网关），
 //   避免客户端把 Base URL 指向 3739 后因忘起反代而报 Connection error。
 //   三条铁律：
-//     1. 3739 已有健康 fishmem-proxy 在跑 → 识别为 reused 优雅复用，不冲突、不报错；
+//     1. 3739 已有健康 memorycore-proxy 在跑 → 识别为 reused 优雅复用，不冲突、不报错；
 //     2. 端口被无关程序占用或任何启动失败 → 绝不拖死 mem-ui，自动降级为仅 Studio 模式，
 //        并给出清晰中文原因与「请切回直连上游 <upstream>」的明确提示；
 //     3. 随宿主优雅退出（stop 幂等）。
@@ -16,16 +16,16 @@ const DEFAULT_PROXY_HOST = '127.0.0.1';
 const DEFAULT_PROXY_PORT = 3739;
 const DEFAULT_UPSTREAM = 'http://127.0.0.1:3738/v1';
 
-async function probeExistingFishmemProxy(host, port, fetchFn) {
+async function probeExistingMemoryCoreProxy(host, port, fetchFn) {
   try {
     const res = await fetchFn(`http://${host}:${port}/health`, {
       signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(1000) : undefined,
     });
     if (!res || !res.ok) return null;
     const json = await res.json();
-    if (json && json.service === 'fishmem-proxy') return json;
+    if (json && json.service === 'memorycore-proxy') return json;
   } catch {
-    /* 不是 fishmem-proxy 或没通 */
+    /* 不是 memorycore-proxy 或没通 */
   }
   return null;
 }
@@ -110,9 +110,9 @@ export async function startCompanionProxy(opts = {}) {
     };
   } catch (e) {
     const code = e?.code || '';
-    // 端口被占：先探测是不是已经有另一个 fishmem-proxy 在跑
+    // 端口被占：先探测是不是已经有另一个 memorycore-proxy 在跑
     if (code === 'EADDRINUSE' && port > 0) {
-      const existing = await probeExistingFishmemProxy(host, port, fetchFn);
+      const existing = await probeExistingMemoryCoreProxy(host, port, fetchFn);
       if (existing) {
         const st = {
           ok: true,

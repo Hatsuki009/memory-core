@@ -6,7 +6,7 @@
 //   P9-3：chat / work / all 切片，且【执行习惯】永远是拼装出来的最后一块（同步 + 异步两条路径）
 //   P9-4：多角色严格分居（default / private-whale / maomao 互不串味，shareFacts:false 不许回落默认库）
 //   P9-5：CLI mem habit list / add / remove 端到端（stdout 数据、stderr 用法、--json 纯 JSON）
-//   P9-6：Studio /api/habits 三个路由 + MCP 第 9 个工具 fishmem_habit 端到端
+//   P9-6：Studio /api/habits 三个路由 + MCP 第 9 个工具 memorycore_habit 端到端
 //
 // 纪律：全程只在系统临时目录（mkdtempSync）运行，绝不触碰真实 memory/ 与任何已存在的角色数据。
 //
@@ -36,7 +36,7 @@ const HABITS_SRC = join(REPO, 'src', 'habits.mjs');
 /** 文件头原文（§2.2 定死的那一行）；写文件的手改场景要与它一致。 */
 const HEADER = '# 习惯层（触发条件 → 动作，每轮必带，硬上限 20 条 / 600 字）';
 
-function makeTempRoot(prefix = 'fishmem-p9-') {
+function makeTempRoot(prefix = 'memorycore-p9-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   mkdirSync(join(dir, 'nodes'), { recursive: true });
   return dir;
@@ -404,7 +404,7 @@ describe('P9 契约：习惯层（触发条件 → 动作，每轮必带）', ()
     }
   });
 
-  it('P9-6：Studio /api/habits 三个路由 + MCP 第 9 个工具 fishmem_habit 端到端', async () => {
+  it('P9-6：Studio /api/habits 三个路由 + MCP 第 9 个工具 memorycore_habit 端到端', async () => {
     const root = makeTempRoot();
     const studio = createStudioServer({ root, host: '127.0.0.1', port: 0, watchDirs: [], autoSync: false });
     try {
@@ -493,7 +493,7 @@ describe('P9 契约：习惯层（触发条件 → 动作，每轮必带）', ()
       assert.match(healthText, /habits:maomao/, '体检里必须有 habits:<personaId> 这条');
       assert.match(healthText, /已超上限/, '超限必须落到 warn 上');
 
-      // 9) MCP：第 9 个工具 fishmem_habit
+      // 9) MCP：第 9 个工具 memorycore_habit
       const child = spawn(process.execPath, [MEM_MCP, '--dir', root], { stdio: ['pipe', 'pipe', 'pipe'] });
       const pending = new Map();
       let buf = '';
@@ -527,14 +527,14 @@ describe('P9 契约：习惯层（触发条件 → 动作，每轮必带）', ()
 
         const listed = await rpc('tools/list', {});
         const names = listed.result.tools.map((t) => t.name);
-        assert.ok(names.includes('fishmem_habit'), 'MCP 必须注册 fishmem_habit');
-        assert.ok(names.length >= 9, `MCP 工具数应 ≥ 9（含 fishmem_habit），实际：${names.join(',')}`);
+        assert.ok(names.includes('memorycore_habit'), 'MCP 必须注册 memorycore_habit');
+        assert.ok(names.length >= 9, `MCP 工具数应 ≥ 9（含 memorycore_habit），实际：${names.join(',')}`);
         // 原有 8 个工具签名一个都不许丢
-        for (const keep of ['fishmem_recall', 'fishmem_raw_search', 'fishmem_remember', 'fishmem_persona_context', 'fishmem_personas', 'fishmem_session_flags', 'fishmem_explain', 'fishmem_ledger']) {
+        for (const keep of ['memorycore_recall', 'memorycore_raw_search', 'memorycore_remember', 'memorycore_persona_context', 'memorycore_personas', 'memorycore_session_flags', 'memorycore_explain', 'memorycore_ledger']) {
           assert.ok(names.includes(keep), `原有工具 ${keep} 不许消失`);
         }
 
-        const mcpList = await rpc('tools/call', { name: 'fishmem_habit', arguments: { action: 'list', personaId: 'maomao' } });
+        const mcpList = await rpc('tools/call', { name: 'memorycore_habit', arguments: { action: 'list', personaId: 'maomao' } });
         assert.ok(!mcpList.result.isError, mcpList.result.content?.[0]?.text);
         const mcpParsed = JSON.parse(mcpList.result.content[0].text);
         assert.equal(mcpParsed.count, 25);
@@ -542,23 +542,23 @@ describe('P9 契约：习惯层（触发条件 → 动作，每轮必带）', ()
         assert.match(mcpParsed.warn, /已超上限/);
 
         const mcpAdd = await rpc('tools/call', {
-          name: 'fishmem_habit',
+          name: 'memorycore_habit',
           arguments: { action: 'add', personaId: 'coach', scope: 'work', text: '教练：先问目标再给方案' },
         });
         assert.ok(!mcpAdd.result.isError, mcpAdd.result.content?.[0]?.text);
         assert.match(mcpAdd.result.content[0].text, /已加入习惯（coach 第 1 条）/);
         assert.match(mcpAdd.result.content[0].text, /1\/20 条/);
 
-        const mcpRm = await rpc('tools/call', { name: 'fishmem_habit', arguments: { action: 'remove', personaId: 'coach', index: 1 } });
+        const mcpRm = await rpc('tools/call', { name: 'memorycore_habit', arguments: { action: 'remove', personaId: 'coach', index: 1 } });
         assert.ok(!mcpRm.result.isError);
         assert.match(mcpRm.result.content[0].text, /已删除 1 条习惯/);
 
         // 非法 action / 非法角色 id：必须是 isError（不许返回"看起来成功"的文本）
-        const badAction = await rpc('tools/call', { name: 'fishmem_habit', arguments: { action: 'purge' } });
+        const badAction = await rpc('tools/call', { name: 'memorycore_habit', arguments: { action: 'purge' } });
         assert.equal(badAction.result.isError, true);
         assert.match(badAction.result.content[0].text, /action 必须是 list \/ add \/ remove 之一/);
 
-        const badId = await rpc('tools/call', { name: 'fishmem_habit', arguments: { action: 'list', personaId: '../evil' } });
+        const badId = await rpc('tools/call', { name: 'memorycore_habit', arguments: { action: 'list', personaId: '../evil' } });
         assert.equal(badId.result.isError, true);
         assert.match(badId.result.content[0].text, /角色 id 不合法/);
       } finally {

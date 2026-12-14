@@ -1,4 +1,4 @@
-// dsh-fishmem / flags-http.js —— 给会话窗口那两个开关用的本地 HTTP 端点
+// dsh-memorycore / flags-http.js —— 给会话窗口那两个开关用的本地 HTTP 端点
 //
 // ── 为什么要开一个 HTTP 端点（而不是 remote / typert）──
 //
@@ -20,7 +20,7 @@
 import { readSession, setSession, clearSession, flagsPath, normalizeSessionId } from './session-flags.js'
 
 /** 路由路径。客户端 plugin/client.js 里写死了同一个常量，改这里要一起改。 */
-export const SESSION_FLAGS_PATH = '/fishmem/session-flags'
+export const SESSION_FLAGS_PATH = '/memorycore/session-flags'
 
 /** 取请求头（header 名大小写不定，Node 会归一成小写，但代理可能不归）。 */
 function headerOf(request, name) {

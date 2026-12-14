@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// fishmem/eval/e2e-qa-benchmark.mjs —— 同模型 4 路端到端 QA 对比评测（零偏心、全实测）
+// memorycore/eval/e2e-qa-benchmark.mjs —— 同模型 4 路端到端 QA 对比评测（零偏心、全实测）
 //
 // 严格在同一款模型下对比 4 种上下文策略，直接量化「记忆核到底帮模型多答对多少题、省了多少 Token」：
 //   1. no-memory    ：裸模型，不给任何历史（下界）
 //   2. recent-20    ：滑动窗口，仅保留最近 20 轮对话（模拟无记忆核的普通聊天软件）
-//   3. fishmem-top5 ：纯本地零向量 fishmem 检索 Top-5 注入（核心主角）
+//   3. memorycore-top5 ：纯本地零向量 memorycore 检索 Top-5 注入（核心主角）
 //   4. full-context ：把整段超长原始对话全塞进上下文（性能上界 + 暴露 Token 税）
 //
 // 支持两个真实公开数据集：
@@ -31,7 +31,7 @@ function parseArgs(argv) {
     dataset: 'clongeval',
     limit: 40,
     baseUrl: 'http://127.0.0.1:3738/v1',
-    apiKey: process.env.FISHMEM_EVAL_API_KEY || 'local',
+    apiKey: process.env.MEMORYCORE_EVAL_API_KEY || 'local',
     model: 'dsh',
     judgeModel: '',
     concurrency: 4,
@@ -263,7 +263,7 @@ async function main() {
     return out;
   };
 
-  const allStrategies = ['no-memory', 'recent-20', 'fishmem-top5', 'full-context'];
+  const allStrategies = ['no-memory', 'recent-20', 'memorycore-top5', 'full-context'];
   const strategies = opts.only
     ? opts.only.split(',').map((s) => s.trim()).filter((s) => allStrategies.includes(s))
     : allStrategies;
@@ -364,7 +364,7 @@ async function main() {
     const retMs = performance.now() - tRet0;
 
     const recentText = c.items.slice(-20).map((it) => it.text).join('\n');
-    const fishmemText = (ret.items || []).map((it) => {
+    const memorycoreText = (ret.items || []).map((it) => {
       if (opts.contextWindow > 0 && Number.isInteger(it._rawIdx)) {
         const s = Math.max(0, it._rawIdx - opts.contextWindow);
         const e = Math.min(c.items.length - 1, it._rawIdx + opts.contextWindow + (opts.twoTurn ? 1 : 0));
@@ -388,8 +388,8 @@ async function main() {
         { role: 'system', content: `${sys}\n\n【最近对话记录】\n${recentText}` },
         { role: 'user', content: c.question },
       ],
-      'fishmem-top5': [
-        { role: 'system', content: fishmemText ? `${sys}\n\n【fishmem 检索到的记忆】\n${fishmemText}` : sys },
+      'memorycore-top5': [
+        { role: 'system', content: memorycoreText ? `${sys}\n\n【memorycore 检索到的记忆】\n${memorycoreText}` : sys },
         { role: 'user', content: c.question },
       ],
       'full-context': [
@@ -407,8 +407,8 @@ async function main() {
         if (judged.correct) st.correct += 1;
         if (judged.by === 'exact') st.exactCorrect += 1;
         st.avgPromptTokens += resp.promptTokens;
-        st.avgTotalLatencyMs += resp.latencyMs + (s === 'fishmem-top5' ? retMs : 0);
-        if (s === 'fishmem-top5') st.avgRetrieveMs += retMs;
+        st.avgTotalLatencyMs += resp.latencyMs + (s === 'memorycore-top5' ? retMs : 0);
+        if (s === 'memorycore-top5') st.avgRetrieveMs += retMs;
         rowOut.results[s] = {
           correct: judged.correct,
           by: judged.by,
@@ -434,7 +434,7 @@ async function main() {
   }
 
   const fullTok = summary['full-context']?.avgPromptTokens || 0;
-  const fmTok = summary['fishmem-top5']?.avgPromptTokens || 0;
+  const fmTok = summary['memorycore-top5']?.avgPromptTokens || 0;
   const tokenSavedVsFull = fullTok > 0 && fmTok > 0
     ? Number((1 - fmTok / fullTok).toFixed(4))
     : null;

@@ -1,4 +1,4 @@
-// fishmem/src/enhancer.mjs —— 标准化外部模型增强接口（A 路扩词/精排 + B 路 Embedding）
+// memorycore/src/enhancer.mjs —— 标准化外部模型增强接口（A 路扩词/精排 + B 路 Embedding）
 //
 // 兼容主流本地推理服务（GTX 1060 6G 首推 llama.cpp 的 llama-server，原生支持 --lora / --embedding / --reranking）：
 //   1. Query Expand ：POST <endpoint>/chat/completions（或直连自定义 /expand）
@@ -241,7 +241,7 @@ export async function checkEnhancer(cfg, opts = {}) {
       ? expandQuery('画图太糊了怎么调参数', { ...enhCfg.expand, enabled: true }, opts)
       : Promise.resolve({ ok: false, skipped: true, reason: 'unconfigured', terms: [], ms: 0 }),
     embCfg.endpoint
-      ? embedTexts(['fishmem 健康检查探针'], embCfg, opts)
+      ? embedTexts(['memorycore 健康检查探针'], embCfg, opts)
       : Promise.resolve({ ok: false, skipped: true, reason: 'unconfigured', vectors: [], dim: 0, ms: 0 }),
     enhCfg.rerank?.endpoint
       ? rerankDocs('画图参数怎么调', ['ComfyUI denoise 调到 0.6', '今天中午吃了番茄炒蛋'], { ...enhCfg.rerank, enabled: true }, opts)

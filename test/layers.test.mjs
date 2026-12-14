@@ -22,7 +22,7 @@ import {
   readHot,
 } from '../src/layers.mjs';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'fishmem-layers-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'memorycore-layers-'));
 const writeHot = (root, text) => {
   mkdirSync(join(root, 'work'), { recursive: true });
   writeFileSync(hotPath(root), text, 'utf8');

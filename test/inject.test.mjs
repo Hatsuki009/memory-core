@@ -93,7 +93,7 @@ test('12. 字数截断先砍 life 再砍 work，但绝不砍到 0 条', () => {
 test('13. 渲染：空输入不出块；某组空就不出该组标题；不出现 id', () => {
   assert.equal(renderBlock([]), '', '没有记得的事就什么都不输出');
 
-  const workOnly = renderBlock([mk('a1', 'work', 0.9, '在建 fishmem 的测试')]);
+  const workOnly = renderBlock([mk('a1', 'work', 0.9, '在建 memorycore 的测试')]);
   assert.ok(workOnly.includes('【想起·工作】'));
   assert.ok(!workOnly.includes('【想起·日常】'));
 
@@ -102,7 +102,7 @@ test('13. 渲染：空输入不出块；某组空就不出该组标题；不出�
   assert.ok(!lifeOnly.includes('【想起·工作】'));
 
   const mixed = renderBlock([
-    mk('a1', 'work', 0.9, '在建 fishmem 的测试'),
+    mk('a1', 'work', 0.9, '在建 memorycore 的测试'),
     mk('b1', 'life', 0.8, '他喜欢深夜干活'),
   ]);
   assert.ok(mixed.indexOf('【想起·工作】') < mixed.indexOf('【想起·日常】'), '工作在前');

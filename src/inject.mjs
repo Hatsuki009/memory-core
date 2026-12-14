@@ -1,4 +1,4 @@
-// fishmem/src/inject.mjs —— 配额、截断、去重、渲染、重复窗口
+// memorycore/src/inject.mjs —— 配额、截断、去重、渲染、重复窗口
 // 规格：memory/sub/99f-注入协议.md §5.1–§5.3
 //
 // 铁律：阈值优先于 floor —— floor 只从「已过阈值的 work」里取，不足就少给，不硬凑。

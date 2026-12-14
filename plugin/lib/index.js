@@ -1,4 +1,4 @@
-// dsh-fishmem / lib/index.js —— fishmem 本地记忆核的 DSH 插件半边
+// dsh-memorycore / lib/index.js —— memorycore 本地记忆核的 DSH 插件半边
 //
 // 这个文件只做三件事，其余全交给 ../src/*.mjs：
 //   ① 注册七个 MCP 工具（recall / remember / session_flags / explain / task_get / task_set / status）
@@ -109,8 +109,8 @@ import { classify, VERDICT, policySummary } from './policy.js'
 // name 只是 Cordis 的**运行时标识**（用于日志和去重），不参与加载匹配 ——
 // 查过 cordis/lib/index.js:1625：`let name = plugin.name` 之后只存进 runtime，
 // 真正决定加载的是 `resolve(plugin)` 能不能拿到 apply。
-// 所以这里用短名 'fishmem'，跟 cordis.patch.yml 的 id 对上，排错时好认。
-export const name = 'fishmem'
+// 所以这里用短名 'memorycore'，跟 cordis.patch.yml 的 id 对上，排错时好认。
+export const name = 'memorycore'
 
 // inject：这两个服务不出现，本插件就不该激活 —— 它俩是本插件的全部立足点。
 //   systemPrompt：注入要靠它；没有它，装了也只是一堆没人调的工具。
@@ -135,13 +135,13 @@ function readVersion() {
 }
 export const version = readVersion()
 
-/** 包根目录 = plugin/ 的上一级 = fishmem 根。配置与记忆库的默认位置都从这儿算。 */
+/** 包根目录 = plugin/ 的上一级 = memorycore 根。配置与记忆库的默认位置都从这儿算。 */
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /**
  * 记忆库根。
  *
- * 优先级：FISHMEM_DIR 环境变量 > <包根>/memory。
+ * 优先级：MEMORYCORE_DIR 环境变量 > <包根>/memory。
  *
  * 为什么不用 config.json 里的 dataDir：
  *   那是**库内部**的相对路径，得先知道库在哪才能读它 —— 用它定位它自己是个循环。
@@ -151,14 +151,14 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
  *   把本机路径写进随包文件的默认值里，换台机器就是错的，而且错得很安静。
  */
 export function memoryRoot() {
-  const fromEnv = String(process.env.FISHMEM_DIR || '').trim()
+  const fromEnv = String(process.env.MEMORYCORE_DIR || '').trim()
   if (fromEnv) return resolve(fromEnv)
   return join(PKG_ROOT, 'memory')
 }
 
-/** 注入开关：FISHMEM_INJECT=0 / off / false 时完全不注入（工具照常可用）。 */
+/** 注入开关：MEMORYCORE_INJECT=0 / off / false 时完全不注入（工具照常可用）。 */
 function injectionEnabled() {
-  const v = String(process.env.FISHMEM_INJECT ?? '').trim().toLowerCase()
+  const v = String(process.env.MEMORYCORE_INJECT ?? '').trim().toLowerCase()
   return !(v === '0' || v === 'off' || v === 'false' || v === 'no')
 }
 
@@ -170,7 +170,7 @@ function injectionEnabled() {
  * 读生效配置。读不到 / 解析失败 → 用默认值。
  *
  * 为什么解析失败不报错：
- *   配置坏了确实该让人知道，但那是 `fishmem_status` 的活 —— 它会把错误明说并给出修法。
+ *   配置坏了确实该让人知道，但那是 `memorycore_status` 的活 —— 它会把错误明说并给出修法。
  *   在**注入路径**上抛异常等于「配置文件写错一个字，从此每轮对话都崩」。
  *   诊断归诊断，注入归注入，两条路不能交叉。
  */
@@ -300,11 +300,11 @@ function failure(tool, message, nextStep) {
  * 只写"检索记忆"是在描述功能；写"在重要工作之前先检索"是在给时机。
  * 少了这一句，工具注册得再对，也基本只有用户点名时才会被调用。
  */
-export const FISHMEM_USAGE_HINT =
-  '\n\n【什么时候用这一组】fishmem 是本机（DSH）的长期记忆库：事实、约定、参数、路径、踩过的坑都在这儿。' +
-  '**开始一件重要的工作之前，先用 fishmem_recall 查一遍相关背景**；' +
+export const MEMORYCORE_USAGE_HINT =
+  '\n\n【什么时候用这一组】memorycore 是本机（DSH）的长期记忆库：事实、约定、参数、路径、踩过的坑都在这儿。' +
+  '**开始一件重要的工作之前，先用 memorycore_recall 查一遍相关背景**；' +
   '过程中遇到值得长期留着的事（用户的偏好、定下来的决定、硬性约束、踩到的坑），' +
-  '**当场用 fishmem_remember 记下来**，不用等用户提醒。' +
+  '**当场用 memorycore_remember 记下来**，不用等用户提醒。' +
   '日常琐事（吃了什么、天气怎样）不记。'
 
 // ══════════════════════════════════════════════════════════════
@@ -524,14 +524,14 @@ function buildTools() {
   return [
     // ---------------------------------------------------------------
     {
-      name: 'fishmem_recall',
+      name: 'memorycore_recall',
       description:
         '从本机长期记忆库里检索相关条目，返回带分数的清单（每一行：分数、类别、id、正文）。' +
         '**在会话开头、或接手一件新任务之前先调它** —— 用一句描述用户诉求的话当 query，' +
         '把以前记下的事实、约定、参数、路径捞上来。' +
         '分数是 BM25 + 时间衰减 + 硬标识加成之后的综合分，0 到 1；分数低不代表无关，' +
         '但低于 0.2 基本是巧合命中。**搜不到会明确告诉你搜不到**（这个库宁可返回空也不给"最像的几条"），' +
-        '那时改用 fishmem_explain 查为什么，别自己猜。' + FISHMEM_USAGE_HINT,
+        '那时改用 memorycore_explain 查为什么，别自己猜。' + MEMORYCORE_USAGE_HINT,
       parameters: {
         query: {
           type: 'string',
@@ -555,7 +555,7 @@ function buildTools() {
         rawInput: args?.query,
       }),
       execute(args) {
-        const tool = 'fishmem_recall'
+        const tool = 'memorycore_recall'
         const query = String(args?.query ?? '').trim()
         if (!query) {
           return failure(tool, 'query 是空的，没法检索。', '传一句描述诉求的话，比如「上次那个报错怎么解决的」。')
@@ -566,16 +566,16 @@ function buildTools() {
             tool,
             `记忆库不存在：${root}`,
             `先建库：node "${join(PKG_ROOT, 'bin', 'mem.mjs')}" init --dir "${root}"，` +
-              '或者设 FISHMEM_DIR 指向已有的库。',
+              '或者设 MEMORYCORE_DIR 指向已有的库。',
           )
         }
 
         const kRaw = Number(args?.k)
         const k = Number.isFinite(kRaw) ? Math.max(1, Math.min(30, Math.floor(kRaw))) : undefined
         const out = runRecall(root, query, { ...(k ? { k } : {}) })
-        if (out.error) return failure(tool, out.error, '用 fishmem_status 看库和索引的状态。')
+        if (out.error) return failure(tool, out.error, '用 memorycore_status 看库和索引的状态。')
         if (out.empty) {
-          return envelope(tool, true, `库里还没有任何记忆（${root}）。\n先写一条：fishmem_remember，或跑 mem onboard 从会话建库。`)
+          return envelope(tool, true, `库里还没有任何记忆（${root}）。\n先写一条：memorycore_remember，或跑 mem onboard 从会话建库。`)
         }
 
         let items = out.r.items ?? []
@@ -600,8 +600,8 @@ function buildTools() {
             tool,
             true,
             `${head}\n没找到相关记忆（${why}）。\n` +
-              '想要一句人话解释：fishmem_explain 拿某个 id 去看它为什么落选；' +
-              '确认库里确实没有，就用 fishmem_remember 记下来。',
+              '想要一句人话解释：memorycore_explain 拿某个 id 去看它为什么落选；' +
+              '确认库里确实没有，就用 memorycore_remember 记下来。',
           )
         }
         return envelope(tool, true, `${head}\n\n${formatHits(items)}`)
@@ -610,7 +610,7 @@ function buildTools() {
 
     // ---------------------------------------------------------------
     {
-      name: 'fishmem_remember',
+      name: 'memorycore_remember',
       description:
         '往长期记忆库写一条。**一条只装一件事** —— 一个属性、一个约定、一次事件。' +
         '「她身高一米七、体重 52.5、侧睡」是三件事，分三次写；挤在一条里，检索时只能整条捞出来，' +
@@ -619,8 +619,8 @@ function buildTools() {
         '参数和路径这类下次还要用的硬事实。**不要记**日常琐事（吃了什么、天气）、' +
         '也不要记你自己这一轮做了什么（那是日志，不是记忆）。' +
         '写入有三道闸：一模一样的内容会被拒；跟已有条目高度重合会被拒；超过 300 字只警告不拒。' +
-        '被拒时返回的是"跟哪条像、像到什么程度"，看清楚了再决定是改写法还是用 fishmem_recall 确认已有。' +
-        FISHMEM_USAGE_HINT,
+        '被拒时返回的是"跟哪条像、像到什么程度"，看清楚了再决定是改写法还是用 memorycore_recall 确认已有。' +
+        MEMORYCORE_USAGE_HINT,
       parameters: {
         text: {
           type: 'string',
@@ -648,7 +648,7 @@ function buildTools() {
         rawInput: args?.text,
       }),
       execute(args, runCtx) {
-        const tool = 'fishmem_remember'
+        const tool = 'memorycore_remember'
         const text = String(args?.text ?? '').trim()
         if (!text) return failure(tool, 'text 是空的，没有可记的内容。', '把要记的那一件事写成一句话再调一次。')
 
@@ -668,7 +668,7 @@ function buildTools() {
           return failure(
             tool,
             '这个会话的「采集」开关是关的，内容不会进库（这是你自己在会话窗口里关的）。',
-            '确实要记就把开关打开：会话窗口 composer 右边那两个开关点一下，或用 fishmem_session_flags {action:"set", collect:true} 再重试。',
+            '确实要记就把开关打开：会话窗口 composer 右边那两个开关点一下，或用 memorycore_session_flags {action:"set", collect:true} 再重试。',
           )
         }
 
@@ -678,7 +678,7 @@ function buildTools() {
         try {
           mkdirSync(join(root, 'nodes'), { recursive: true })
         } catch (e) {
-          return failure(tool, `建不了库目录 ${root}：${e?.message ?? e}`, '检查这个路径的写权限，或把 FISHMEM_DIR 指到可写的位置。')
+          return failure(tool, `建不了库目录 ${root}：${e?.message ?? e}`, '检查这个路径的写权限，或把 MEMORYCORE_DIR 指到可写的位置。')
         }
 
         const { cfg } = readConfig(root)
@@ -697,7 +697,7 @@ function buildTools() {
           if (e instanceof StoreError) {
             return failure(tool, `拒写：${e.message}`, '按提示改内容或类别，再调一次。')
           }
-          return failure(tool, `写库失败：${e?.message ?? e}`, '用 fishmem_status 看库状态；库被占着就等几秒再试。')
+          return failure(tool, `写库失败：${e?.message ?? e}`, '用 memorycore_status 看库状态；库被占着就等几秒再试。')
         }
 
         if (r.ok) {
@@ -727,7 +727,7 @@ function buildTools() {
           : '与某条已有记忆'
         const advice =
           r.reason === 'duplicate'
-            ? '内容一模一样。要确认是不是已经有了，用 fishmem_recall 搜一下；确实是新的（比如数值变了），就换个说法重记。'
+            ? '内容一模一样。要确认是不是已经有了，用 memorycore_recall 搜一下；确实是新的（比如数值变了），就换个说法重记。'
             : '跟已有条目高度重合。是真的新事实就改写法（补上新数值/新条件）再记；否则这条不用记，已有的那条够用。'
         return failure(tool, `拒写：${who}`, advice)
       },
@@ -735,14 +735,14 @@ function buildTools() {
 
     // ---------------------------------------------------------------
     {
-      name: 'fishmem_session_flags',
+      name: 'memorycore_session_flags',
       description:
         '读 / 改**当前会话**的两个开关（都是会话级，缺省两个都开）：\n' +
-        '· `collect` —— 这个会话的内容能不能被 fishmem 读取、抽取、整理进库。关掉 = 本会话不再写库（已有的不动）。\n' +
-        '· `inject` —— fishmem 能不能在这个会话里自动注入回忆（任务卡 + 记忆块）。关掉 = 本会话不再注入，别的会话不受影响。\n' +
+        '· `collect` —— 这个会话的内容能不能被 memorycore 读取、抽取、整理进库。关掉 = 本会话不再写库（已有的不动）。\n' +
+        '· `inject` —— memorycore 能不能在这个会话里自动注入回忆（任务卡 + 记忆块）。关掉 = 本会话不再注入，别的会话不受影响。\n' +
         '两个开关互不牵连：关采集照样注入，关注入照样可以手动记。状态存在本机 memory/session-flags.json。' +
         '会话窗口 composer 右边那两个开关读写的是同一份状态，任一处改另一处即时跟着变。' +
-        FISHMEM_USAGE_HINT,
+        MEMORYCORE_USAGE_HINT,
       parameters: {
         action: {
           type: 'string',
@@ -772,7 +772,7 @@ function buildTools() {
           .join(' '),
       }),
       execute(args, runCtx) {
-        const tool = 'fishmem_session_flags'
+        const tool = 'memorycore_session_flags'
         const action = String(args?.action ?? 'get')
         const root = memoryRoot()
         // 显式给的 sessionId 优先（跨会话排查），否则用这次调用自己的会话。
@@ -817,23 +817,23 @@ function buildTools() {
 
     // ---------------------------------------------------------------
     {
-      name: 'fishmem_explain',
+      name: 'memorycore_explain',
       description:
         '诊断一条记忆**为什么被召回 / 为什么没被召回**：查询怎么切词、每个 token 的 df 与 idf、' +
         'BM25 贡献多少、时间衰减扣了多少、硬标识加成加了多少、排名第几、结论是什么。' +
-        '**只在 fishmem_recall 的结果不符合预期时用** —— 比如「我知道库里有这条，怎么就搜不出来」。' +
+        '**只在 memorycore_recall 的结果不符合预期时用** —— 比如「我知道库里有这条，怎么就搜不出来」。' +
         '它是只读诊断，不改任何数据、也不影响之后的检索行为。' +
-        '"没被召回"是正常答案，不是错误。' + FISHMEM_USAGE_HINT,
+        '"没被召回"是正常答案，不是错误。' + MEMORYCORE_USAGE_HINT,
       parameters: {
         query: {
           type: 'string',
           required: true,
-          description: '当时用的那句查询，尽量跟 fishmem_recall 里传的一致，否则比较的就不是同一件事。',
+          description: '当时用的那句查询，尽量跟 memorycore_recall 里传的一致，否则比较的就不是同一件事。',
         },
         id: {
           type: 'string',
           required: true,
-          description: '要诊断的那条记忆的 id（形如 n0123）。从 fishmem_recall 或 fishmem_status 里拿。',
+          description: '要诊断的那条记忆的 id（形如 n0123）。从 memorycore_recall 或 memorycore_status 里拿。',
         },
       },
       presentCall: (args) => ({
@@ -843,14 +843,14 @@ function buildTools() {
         rawInput: `${args?.id ?? ''} / ${args?.query ?? ''}`,
       }),
       execute(args) {
-        const tool = 'fishmem_explain'
+        const tool = 'memorycore_explain'
         const query = String(args?.query ?? '').trim()
         const id = String(args?.id ?? '').trim()
         if (!query || !id) {
           return failure(tool, 'query 和 id 都要给。', '两个参数分别填"当时那句查询"和"要诊断的条目 id（n0123 这种）"。')
         }
         if (!/^n\d+$/.test(id)) {
-          return failure(tool, `id 格式不对：${id}`, '记忆 id 形如 n0123（小写 n + 数字）。用 fishmem_recall 查到正确的 id。')
+          return failure(tool, `id 格式不对：${id}`, '记忆 id 形如 n0123（小写 n + 数字）。用 memorycore_recall 查到正确的 id。')
         }
 
         const root = memoryRoot()
@@ -858,7 +858,7 @@ function buildTools() {
           return failure(tool, `记忆库不存在：${root}`, `先建库：node "${join(PKG_ROOT, 'bin', 'mem.mjs')}" init --dir "${root}"。`)
         }
         const out = runRecall(root, query)
-        if (out.error) return failure(tool, out.error, '用 fishmem_status 看库和索引的状态。')
+        if (out.error) return failure(tool, out.error, '用 memorycore_status 看库和索引的状态。')
         if (out.empty) return envelope(tool, false, `库里还没有任何记忆（${root}），没什么可诊断的。`)
         if (!out.index) return failure(tool, '索引不可用。', `重建索引：node "${join(PKG_ROOT, 'bin', 'mem.mjs')}" reindex --dir "${root}"。`)
 
@@ -875,18 +875,18 @@ function buildTools() {
 
     // ---------------------------------------------------------------
     {
-      name: 'fishmem_task_get',
+      name: 'memorycore_task_get',
       description:
         '读当前的**任务卡**：目标 / 当前步 / 下一步 / 阻塞 / 已知坑，五行。' +
         '**接着做一件多步任务之前先读它** —— 这张卡回答的是"我们做到哪了、下一步是什么"，' +
-        '而不是"我们知道什么"（那个归 fishmem_recall）。' +
+        '而不是"我们知道什么"（那个归 memorycore_recall）。' +
         '它每轮也会自动注入进上下文，所以这个工具主要用于"想确认注入的是不是最新的"或"卡过期了没有"。' +
         '没有卡时明确返回"没有"，不是错误 —— 单步任务本来就没有卡。' +
-        FISHMEM_USAGE_HINT,
+        MEMORYCORE_USAGE_HINT,
       parameters: {},
       presentCall: () => ({ card: 'generic', kind: 'read', title: '看任务卡' }),
       execute() {
-        const tool = 'fishmem_task_get'
+        const tool = 'memorycore_task_get'
         const root = memoryRoot()
         const card = readTaskCard(root)
         if (!card) {
@@ -894,7 +894,7 @@ function buildTools() {
             tool,
             true,
             `没有任务卡（${join(root, 'work', 'current-task.md')} 不存在）。\n` +
-              '单步任务不需要它。要做多步任务，先用 fishmem_task_set 写下"下一步"，别让它活在对话历史里 —— ' +
+              '单步任务不需要它。要做多步任务，先用 memorycore_task_set 写下"下一步"，别让它活在对话历史里 —— ' +
               '历史会被压缩，卡不会。',
           )
         }
@@ -909,14 +909,14 @@ function buildTools() {
 
     // ---------------------------------------------------------------
     {
-      name: 'fishmem_task_set',
+      name: 'memorycore_task_set',
       description:
         '写任务卡（整张覆盖）：目标 / 当前步 / 下一步 / 阻塞 / 已知坑。' +
         '**多步任务每推进一步就更新一次，尤其是 next** —— 这张卡是跨轮次、跨压缩唯一活着的东西；' +
         '对话历史会被压缩，卡不会。三步以上的活、或者中间会被打断的活，都必须靠它。' +
         'next 不能为空：卡的全部价值就在那一行 —— 没有"下一步"的卡等于没写。' +
         'block 填当前卡住的事（没有就留空，会自动写"无"）；pitfall 填已经踩过的坑（下一个接手的人靠它少走弯路）。' +
-        FISHMEM_USAGE_HINT,
+        MEMORYCORE_USAGE_HINT,
       parameters: {
         goal: { type: 'string', description: '这件事要办成什么样，一句话。缺省会被写成「（未填）」。' },
         step: { type: 'string', description: '当前走到哪一步了 / 正在做什么。' },
@@ -935,7 +935,7 @@ function buildTools() {
         rawInput: args?.next,
       }),
       execute(args) {
-        const tool = 'fishmem_task_set'
+        const tool = 'memorycore_task_set'
         const root = memoryRoot()
         const { cfg } = readConfig(root)
 
@@ -958,7 +958,7 @@ function buildTools() {
           mkdirSync(join(root, 'work'), { recursive: true })
           writeFileSync(join(root, 'work', 'current-task.md'), md, 'utf8')
         } catch (e) {
-          return failure(tool, `任务卡写不进去：${e?.message ?? e}`, '检查记忆库目录的写权限，或把 FISHMEM_DIR 指到可写的位置。')
+          return failure(tool, `任务卡写不进去：${e?.message ?? e}`, '检查记忆库目录的写权限，或把 MEMORYCORE_DIR 指到可写的位置。')
         }
 
         // 顺手报一下注入段有多长：超了 400 字上限时注入会被砍，
@@ -971,19 +971,19 @@ function buildTools() {
 
     // ---------------------------------------------------------------
     {
-      name: 'fishmem_status',
+      name: 'memorycore_status',
       description:
         '看一眼记忆库的体检结果：条数（活/死）、各类别分布、体积、索引是否自洽、注入日志量、任务卡状态、库路径。' +
-        '**fishmem_recall 说"没找到"、或者任何工具报错之后先调它** —— ' +
+        '**memorycore_recall 说"没找到"、或者任何工具报错之后先调它** —— ' +
         '它能分清"库里真的没有"和"库/索引坏了所以搜不出来"，这两种情况下一步该做的事完全相反。' +
         '也是唯一会明确告诉你配置错在哪儿的工具（其余工具为了不挡住聊天，配置坏了会静默用默认值）。' +
-        FISHMEM_USAGE_HINT,
+        MEMORYCORE_USAGE_HINT,
       parameters: {},
       presentCall: () => ({ card: 'generic', kind: 'read', title: '记忆库状态' }),
       execute() {
-        const tool = 'fishmem_status'
+        const tool = 'memorycore_status'
         const root = memoryRoot()
-        const lines = [`库：${root}`, `插件：dsh-fishmem ${version}`, `注入：${injectionEnabled() ? '开' : '关（FISHMEM_INJECT）'}`]
+        const lines = [`库：${root}`, `插件：dsh-memorycore ${version}`, `注入：${injectionEnabled() ? '开' : '关（MEMORYCORE_INJECT）'}`]
 
         if (!existsSync(root)) {
           lines.push('状态：库目录不存在（还没建库）')
@@ -1067,7 +1067,7 @@ function buildTools() {
 
         const card = readTaskCard(root)
         if (!card) {
-          lines.push('任务卡：没有（多步任务会失忆，用 fishmem_task_set 建一张）')
+          lines.push('任务卡：没有（多步任务会失忆，用 memorycore_task_set 建一张）')
         } else {
           const stale = taskStale(card.mtimeMs, Date.now(), cfg.task.staleHours)
           lines.push(`任务卡：${ago(card.mtimeMs)}更新${stale ? '　⚠ 可能过期' : ''}`)
@@ -1271,7 +1271,7 @@ const INJECT_BLOCK_NAMES = [
   '回复检查',
   '插话',
   '会话令牌',
-  '首轮·fishmem',
+  '首轮·memorycore',
 ]
 
 /** `【永久档】` / `【想起·工作】` / `【插话·测试】` —— 认块名，不认"任何【…】"。 */
@@ -1430,7 +1430,7 @@ function dropPinnedDocLines(lines) {
  *
  * 路径从哪来：跟桥接的 `pinnedMemoryBlock()` 读的是同一份文件。这里不 import 桥接
  * （两个包互不依赖，插件要能单独装），而是按桥接那套约定找：
- *   ① `FISHMEM_PINNED_FILE` 环境变量（显式指定，换壳时用）
+ *   ① `MEMORYCORE_PINNED_FILE` 环境变量（显式指定，换壳时用）
  *   ② `<库根>/../../qq-bridge/state/agents/memory/00-永久.md`（本机的实际布局）
  *   ③ 库根下的 `00-永久.md`（把库和分册放一起的人）
  *
@@ -1450,7 +1450,7 @@ function pinnedDocLines() {
     pinnedDocCache = { mtimeMs: 0, path: '', lines: new Set() }
     return new Set()
   }
-  // 缓存键要**带上路径**：只看 mtime 的话，换了 FISHMEM_PINNED_FILE 指到另一份文件、
+  // 缓存键要**带上路径**：只看 mtime 的话，换了 MEMORYCORE_PINNED_FILE 指到另一份文件、
   // 而两份恰好同 mtime 时会命中旧缓存（测试里就是这个坑 —— 前者写作「缓存键必须含路径」）。
   if (pinnedDocCache.path === hit.path && pinnedDocCache.mtimeMs === hit.mtimeMs) return pinnedDocCache.lines
   try {
@@ -1484,7 +1484,7 @@ function pinnedDocLines() {
  *   ① 文件锁（谁先写标记，另一个跳过）有跨进程竞态：读-判-写之间有 IO 间隔，
  *      两侧同时进来就都能读到旧值，锁等于没锁；还多一份会过期、会残留的状态。
  *
- *   ② 桥接加 `FISHMEM_INJECT` 让路 —— **在这台机器上根本传不到插件**：
+ *   ② 桥接加 `MEMORYCORE_INJECT` 让路 —— **在这台机器上根本传不到插件**：
  *      桥接不 spawn DSH（本会话实测：DSH 由桌面快捷方式启动，profile `tobs-merged`），
  *      两者环境变量互不相干。那个开关只能逼人去手动改一处配置，
  *      而"配错了没有任何报错"正是这次双挂的成因，不能再加一处。
@@ -1550,7 +1550,7 @@ function bridgeBlockPresent(session) {
  *     （过期时它前面还会多一行 [可能过期，最后更新 MM-DD]，不影响行首判定）
  *   桥接的两种拼法**都在行首**：
  *     ① 接在【永久档】之后（bridge.js:987 的块尾是空行）
- *     ② 包在首轮的【首轮·fishmem】块里（opening.mjs:528 用的是同一个 taskForInject）
+ *     ② 包在首轮的【首轮·memorycore】块里（opening.mjs:528 用的是同一个 taskForInject）
  *
  * ── 必须排除"插件自己注过的那一份"（不写这条就会永久关掉自己）──
  *
@@ -1596,7 +1596,7 @@ function bridgeTaskCardPresent(session) {
  * ── 为什么 'plugin' 下还要看证据 ──
  *
  *   'plugin' 是"我该注"的承诺，而两侧读的是**两个不同的配置文件**
- *   （qq-bridge/config.json 与 fishmem/memory/config.json），迁移期必然一先一后改。
+ *   （qq-bridge/config.json 与 memorycore/memory/config.json），迁移期必然一先一后改。
  *   那个窗口里证据是唯一能拦住双注的东西；代价最多是少注一轮。
  *
  * ── 为什么默认是 'auto' 而不是 99m 建议的 'bridge' ──
@@ -1609,8 +1609,8 @@ function bridgeTaskCardPresent(session) {
 function injectionAllowed(session) {
   // ── T2（会话级「注入」开关）——**这是第一道闸，排在最前面** ──
   //
-  // 主人 12-01 的原话：那个开关管的是「fishmem 能不能在**这个**会话里自动注入回忆」。
-  // 所以它必须比后面所有闸都先判：cleanGate（FISHMEM_INJECT）→ ownerGate（injectOwner）
+  // 主人 12-01 的原话：那个开关管的是「memorycore 能不能在**这个**会话里自动注入回忆」。
+  // 所以它必须比后面所有闸都先判：cleanGate（MEMORYCORE_INJECT）→ ownerGate（injectOwner）
   // → evidenceGate（bridgeBlockPresent）。理由不是"哪个更正确"，而是**语义归属**：
   //   后面那三闸回答的是"这一轮该不该注、谁该注"，
   //   这一闸回答的是"这个会话根本参不参与" —— 前者的答案对一个明确关掉的会话没有意义，
@@ -1624,7 +1624,7 @@ function injectionAllowed(session) {
   const t2 = sessionInjectAllowed(session)
   if (!t2.ok) return t2
 
-  if (!injectionEnabled()) return { ok: false, why: 'FISHMEM_INJECT' }
+  if (!injectionEnabled()) return { ok: false, why: 'MEMORYCORE_INJECT' }
 
   // 配置闸：读得到就按它办；读不到（库还没建 / 配置坏了）→ 走证据判定。
   let owner = ''
@@ -1779,7 +1779,7 @@ function taskCardAllowed(session, owner = '') {
 /**
  * 这一轮的检索线索。
  *
- * 会做四件事，每一件都是为了让 `fishmem` 的 gate（src/gate.mjs）做得对：
+ * 会做四件事，每一件都是为了让 `memorycore` 的 gate（src/gate.mjs）做得对：
  *   ① 只从**真人**发的消息里取（`source.kind` 已在 userTexts 挡掉宿主直投）
  *   ② 剥掉桥接拼进来的注入块（见 stripHostContext）
  *   ③ 剥完太短就**往前找一条真话**（「推」「在吗」单独去搜什么都搜不到）
@@ -2191,10 +2191,10 @@ function localMonthNow(d = new Date()) {
  */
 export function apply(ctx) {
   // ---------- ⓪ 启动记录（2026-11-30）----------
-  // 固定格式、机器可读，写给 DSH **外面**的守卫（fishmem/guard/check-fishmem.mjs）：
+  // 固定格式、机器可读，写给 DSH **外面**的守卫（memorycore/guard/check-memorycore.mjs）：
   //
-  //   [fishmem-boot] <ISO8601> pid=<pid> apply=start ctx.tools=<t> register=<r> systemPrompt=<s>
-  //   [fishmem-boot] <ISO8601> pid=<pid> apply=<ok|partial|fail> tools=<N>/<M>[ reason=<...>]
+  //   [memorycore-boot] <ISO8601> pid=<pid> apply=start ctx.tools=<t> register=<r> systemPrompt=<s>
+  //   [memorycore-boot] <ISO8601> pid=<pid> apply=<ok|partial|fail> tools=<N>/<M>[ reason=<...>]
   //
   // 为什么定死格式：守卫要靠正则算「这一次 DSH 启动到底把插件装起来没有」。
   //   人话日志一改措辞判据就断 —— 而这套系统最典型的失败就是**安静地不工作**
@@ -2214,12 +2214,12 @@ export function apply(ctx) {
   //   ① 人话行 —— 旧格式（`apply 被调用` / `工具注册：成功 N/M`）。给人看的，而且
   //      守卫的兜底分支认它（2026-11-30 教训：插件换格式后，已经在跑的 DSH 进程写的是
   //      这一种，守卫只认新格式就每小时误报一次 no-apply-ok）。
-  //   ② 结构化行 —— `[fishmem-boot] <ISO> pid=<pid> apply=...`。给守卫算判据用的，
+  //   ② 结构化行 —— `[memorycore-boot] <ISO> pid=<pid> apply=...`。给守卫算判据用的，
   //      带 pid，能多做一层核对。两种一起写，谁先上线都不会把对方饿死。
   // 一行一个 appendFileSync 会中途失败两截不一致，所以拼成一串一次写。
   const bootLines = (human, status) => {
     const iso = new Date().toISOString()
-    return `${iso} ${human}\n[fishmem-boot] ${iso} pid=${bootPid} ${status}\n`
+    return `${iso} ${human}\n[memorycore-boot] ${iso} pid=${bootPid} ${status}\n`
   }
   try {
     mkdirSync(join(memoryRoot(), 'logs'), { recursive: true })
@@ -2266,7 +2266,7 @@ export function apply(ctx) {
   }
   if (registerErrors.length) {
     try {
-      ctx.logger?.warn?.(`[dsh-fishmem] ${registerErrors.length} 个工具没挂上：${registerErrors.join('；')}`)
+      ctx.logger?.warn?.(`[dsh-memorycore] ${registerErrors.length} 个工具没挂上：${registerErrors.join('；')}`)
     } catch {
       /* 日志都没有就算了 */
     }
@@ -2294,7 +2294,7 @@ export function apply(ctx) {
   // ---------- ② 注入 ----------
   if (!injectionEnabled()) {
     try {
-      ctx.logger?.info?.('[dsh-fishmem] 注入已按 FISHMEM_INJECT 关闭；工具照常可用')
+      ctx.logger?.info?.('[dsh-memorycore] 注入已按 MEMORYCORE_INJECT 关闭；工具照常可用')
     } catch {
       /* ignore */
     }
@@ -2303,7 +2303,7 @@ export function apply(ctx) {
 
   try {
     ctx.systemPrompt.context({
-      name: 'fishmem',
+      name: 'memorycore',
       // 排在宿主自己的运行环境那几条（100~210）**后面**：
       // 记忆是"补充说明"，不该插在"你在哪个目录"前面把基本信息挤下去。
       order: 900,
@@ -2398,7 +2398,7 @@ export function apply(ctx) {
     })
   } catch (e) {
     try {
-      ctx.logger?.warn?.(`[dsh-fishmem] 注入挂不上：${e?.message ?? e}（工具仍可用）`)
+      ctx.logger?.warn?.(`[dsh-memorycore] 注入挂不上：${e?.message ?? e}（工具仍可用）`)
     } catch {
       /* ignore */
     }
@@ -2461,7 +2461,7 @@ export function apply(ctx) {
       log: (_msg, entry) => {
         try {
           // 只打摘要，不打正文（抽取内容属于对话原文，日志里不需要它）
-          ctx.logger?.info?.(`[dsh-fishmem] 采集：${JSON.stringify({
+          ctx.logger?.info?.(`[dsh-memorycore] 采集：${JSON.stringify({
             sid: entry?.sid,
             written: entry?.written?.length ?? 0,
             error: entry?.error ?? null,
@@ -2486,11 +2486,11 @@ export function apply(ctx) {
         /* 日志写不进去不能挡 */
       }
     } else {
-      ctx.logger?.warn?.('[dsh-fishmem] ctx.on 不可用，采集没挂上（记忆库将只读）')
+      ctx.logger?.warn?.('[dsh-memorycore] ctx.on 不可用，采集没挂上（记忆库将只读）')
     }
   } catch (e) {
     try {
-      ctx.logger?.warn?.(`[dsh-fishmem] 采集没挂上：${e?.message ?? e}（记忆库仍可读、可手动记）`)
+      ctx.logger?.warn?.(`[dsh-memorycore] 采集没挂上：${e?.message ?? e}（记忆库仍可读、可手动记）`)
     } catch {
       /* ignore */
     }
@@ -2498,7 +2498,7 @@ export function apply(ctx) {
 
   // ---------- ④ 会话开关的界面通道（可选服务，没有就算了）----------
   //
-  // 会话窗口上那两个开关读写的是 /fishmem/session-flags 这一个端点，端点背后就是
+  // 会话窗口上那两个开关读写的是 /memorycore/session-flags 这一个端点，端点背后就是
   // memory/session-flags.json —— 也就是工具和注入闸读的同一份文件。
   // 三条通道（界面 / 工具 / 文件）指向一个状态，所以不可能出现"界面显示开、实际是关"。
   //
@@ -2513,16 +2513,16 @@ export function apply(ctx) {
         host.effect(
           () => registerSessionFlagsRoutes(host.webServer, root, {
             log: (m) => {
-              try { ctx.logger?.info?.(`[dsh-fishmem] ${m}`) } catch { /* ignore */ }
+              try { ctx.logger?.info?.(`[dsh-memorycore] ${m}`) } catch { /* ignore */ }
             },
           }),
-          'dsh-fishmem: session-flags http',
+          'dsh-memorycore: session-flags http',
         )
       })
     }
   } catch (e) {
     try {
-      ctx.logger?.warn?.(`[dsh-fishmem] 会话开关端点没挂上：${e?.message ?? e}`)
+      ctx.logger?.warn?.(`[dsh-memorycore] 会话开关端点没挂上：${e?.message ?? e}`)
     } catch {
       /* ignore */
     }
@@ -2530,7 +2530,7 @@ export function apply(ctx) {
 
   // 挂载信息只记一行，不每轮打 —— 同行的心跳日志占到全部日志的 97%，没什么诊断价值。
   try {
-    ctx.logger?.info?.(`[dsh-fishmem] ${version} 已挂上：库 ${root}，工具 ${registered} 个`)
+    ctx.logger?.info?.(`[dsh-memorycore] ${version} 已挂上：库 ${root}，工具 ${registered} 个`)
   } catch {
     /* ignore */
   }

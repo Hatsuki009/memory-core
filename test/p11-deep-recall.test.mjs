@@ -19,7 +19,7 @@ test('P11-1: 日常 chat 态走一级快直觉（跳过桥接/原文/LLM），�
   assert.equal(detectTurnMode('复盘一下上次方案的结论').mode, 'work');
   assert.equal(detectTurnMode('今天累死了，你是不是 AI 呀').mode, 'chat');
 
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p11-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p11-'));
   try {
     writeNode(root, { text: '小蓝搬回「青溪镇」开了一家手冲咖啡馆，计划下月试营业', kind: 'life', tags: ['青溪镇', '咖啡馆'] }, { force: true });
     writeNode(root, { text: '「青溪镇」位于杭州市临安区西部，物流快递走中通最快', kind: 'work', tags: ['青溪镇', '杭州', '物流'] }, { force: true });
@@ -57,7 +57,7 @@ test('P11-1: 日常 chat 态走一级快直觉（跳过桥接/原文/LLM），�
 });
 
 test('P11-2: 档 B 满血 LLM 二次迭代补缺追问（成功拉回无共享词第 2 跳 + 超时无感降级档 A）', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p11-llmfq-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p11-llmfq-'));
   try {
     // 故意制造「零共享词、连 1-hop 实体都不重合」的隐式两跳：
     //   记忆 A 写「去师傅老家买窑」，记忆 B 写「山本健太住在金泽市」——靠 LLM 读完 A 后发起二次追问捞出 B！

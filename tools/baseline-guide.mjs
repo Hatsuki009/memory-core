@@ -25,7 +25,7 @@
 
 import fs from 'node:fs';
 
-const P = '/path/to/fishmem/tools';
+const P = '/path/to/memorycore/tools';
 const files = {
   L1_manual: `${P}/baseline-live.mjs`,
   L2_selfrecall: `${P}/baseline-derived.json`,

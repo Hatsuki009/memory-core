@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/bin/mem-mcp.mjs —— 标准 MCP Server（stdio / JSON-RPC 2.0，一核多脑）
+// memorycore/bin/mem-mcp.mjs —— 标准 MCP Server（stdio / JSON-RPC 2.0，一核多脑）
 //
 // 为什么要有这个入口（P1-5）：
 //   `bin/mem.mjs` 是**人**用的 CLI，`plugin/lib/index.js` 是 **DSH 宿主**用的插件。
@@ -25,7 +25,7 @@
 //
 // 用法：
 //   node bin/mem-mcp.mjs [--dir <库根>]
-//   库根优先级：--dir > 环境变量 FISHMEM_DIR > 包目录下的 memory/
+//   库根优先级：--dir > 环境变量 MEMORYCORE_DIR > 包目录下的 memory/
 
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -83,7 +83,7 @@ import {
 import { addHabit, listHabits, removeHabit } from '../src/habits.mjs';
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SERVER_INFO = { name: 'fishmem-mcp', version: '0.1.0' };
+const SERVER_INFO = { name: 'memorycore-mcp', version: '0.1.0' };
 const PROTOCOL_VERSION = '2024-11-05';
 
 /**
@@ -99,11 +99,11 @@ const PROTOCOL_VERSION = '2024-11-05';
  * 库根**不写进来**：它可能带着人名或目录名，而这段文字是要发出去的。
  */
 const INSTRUCTIONS = [
-  '你手边有一个本地记忆核（MCP server：fishmem）。它的存在是底噪，不是话题。',
-  '开工那一轮先静默调一次 fishmem_persona_context，query 写这一轮在聊什么，把长期设定、醒来感知和相关记忆一并取回，再开口。',
-  '过程中出现值得长期留着的东西——他明确的偏好、定下来的约定、硬性约束、踩过的坑、参数与路径——顺手 fishmem_remember 记下，一条只说一件事，不必等他提醒。',
+  '你手边有一个本地记忆核（MCP server：memorycore）。它的存在是底噪，不是话题。',
+  '开工那一轮先静默调一次 memorycore_persona_context，query 写这一轮在聊什么，把长期设定、醒来感知和相关记忆一并取回，再开口。',
+  '过程中出现值得长期留着的东西——他明确的偏好、定下来的约定、硬性约束、踩过的坑、参数与路径——顺手 memorycore_remember 记下，一条只说一件事，不必等他提醒。',
   '读和写都别出声：不要宣布「我已记住」「我查了记忆」，也不要每轮复述取回来的内容。它应该像你本来就知道。',
-  '只有他追问某次聊天的原话、而普通召回没接上时，才用 fishmem_raw_search。',
+  '只有他追问某次聊天的原话、而普通召回没接上时，才用 memorycore_raw_search。',
 ].join('\n');
 
 /**
@@ -115,7 +115,7 @@ const INSTRUCTIONS = [
  */
 const PROMPTS = [
   {
-    name: 'fishmem_autopilot',
+    name: 'memorycore_autopilot',
     description:
       '在当前对话里启用无感记忆协作：静默读取长期设定与相关记忆，过程中顺手记录值得留着的事，全程不向人汇报「我记住了」。',
     arguments: [
@@ -124,7 +124,7 @@ const PROMPTS = [
     ],
   },
   {
-    name: 'fishmem_wakeup',
+    name: 'memorycore_wakeup',
     description:
       '开场醒来：先把「离上次隔了多久、那会儿在做什么、有没有遗留的任务卡」取回来，再自然接上话，不寒暄、不复述。',
     arguments: [
@@ -153,18 +153,18 @@ function promptArgsHint(args) {
  */
 function buildPromptText(name, args = {}) {
   const hint = promptArgsHint(args);
-  if (name === 'fishmem_wakeup') {
+  if (name === 'memorycore_wakeup') {
     return [
-      `先别开口。这一轮开始前，静默调一次 fishmem_persona_context${hint}，query 写一句你现在要接上的事。`,
+      `先别开口。这一轮开始前，静默调一次 memorycore_persona_context${hint}，query 写一句你现在要接上的事。`,
       '回来之后你会拿到：长期设定、醒来感知（离上次隔了多久、那会儿在做什么）、任务卡，以及跟这件事相关的记忆。',
       '然后直接用你已经知道的东西接上话 —— 不要复述取回来的内容，不要说「我看了记忆」「欢迎回来」，也不要总结上次聊了什么。',
       '如果确实没有可接的东西（库是空的、或者隔了很久），就像平常一样起头。',
     ].join('\n');
   }
-  // fishmem_autopilot：日常那一档
+  // memorycore_autopilot：日常那一档
   return [
-    `这一轮起按无感记忆协作来，先静默调一次 fishmem_persona_context${hint}，query 写这一轮在聊什么，把它带回来的设定和记忆当作你本来就知道的事。`,
-    '过程中出现值得长期留着的东西——他明确的偏好、定下来的约定、硬性约束、踩过的坑、参数与路径——顺手调 fishmem_remember 记下来，一条只说一件事。',
+    `这一轮起按无感记忆协作来，先静默调一次 memorycore_persona_context${hint}，query 写这一轮在聊什么，把它带回来的设定和记忆当作你本来就知道的事。`,
+    '过程中出现值得长期留着的东西——他明确的偏好、定下来的约定、硬性约束、踩过的坑、参数与路径——顺手调 memorycore_remember 记下来，一条只说一件事。',
     '全程不出声：不宣布「我已记住」，不复述查到的内容，也不在结尾汇报这次记了什么。记忆在工作，但不该被看见在工作。',
   ].join('\n');
 }
@@ -176,7 +176,7 @@ function buildPromptText(name, args = {}) {
 /** 诊断只走 stderr。stdout 是 JSON-RPC 的专线，一个字节都不许借道。 */
 function diag(msg) {
   try {
-    process.stderr.write(`[fishmem-mcp] ${msg}\n`);
+    process.stderr.write(`[memorycore-mcp] ${msg}\n`);
   } catch {
     /* stderr 也坏了就算了：诊断不该影响服务 */
   }
@@ -184,7 +184,7 @@ function diag(msg) {
 
 /**
  * 解析启动参数：
- *   --dir <库根>       库根优先级：--dir > FISHMEM_DIR > <包根>/memory
+ *   --dir <库根>       库根优先级：--dir > MEMORYCORE_DIR > <包根>/memory
  *   --persona <id>     工具侧默认角色（模型调用工具时无需传 personaId，彻底消除 prompt 软约束遗忘）
  *   --lock-persona     硬锁角色：禁止模型越权传入其他 personaId，错在明处防串号
  */
@@ -206,12 +206,12 @@ function resolveStartupOptions(argv) {
     }
   }
   const fromArg = String(dir ?? '').trim();
-  const fromEnv = String(process.env.FISHMEM_DIR ?? '').trim();
+  const fromEnv = String(process.env.MEMORYCORE_DIR ?? '').trim();
   const root = fromArg ? resolve(fromArg) : (fromEnv ? resolve(fromEnv) : join(PKG_ROOT, 'memory'));
 
-  const rawPersona = String(persona ?? process.env.FISHMEM_PERSONA ?? '').trim();
+  const rawPersona = String(persona ?? process.env.MEMORYCORE_PERSONA ?? '').trim();
   const cleanPersona = rawPersona ? normalizePersonaId(rawPersona) : '';
-  const locked = lockPersona || /^(1|true|yes|on)$/i.test(String(process.env.FISHMEM_LOCK_PERSONA ?? '').trim());
+  const locked = lockPersona || /^(1|true|yes|on)$/i.test(String(process.env.MEMORYCORE_LOCK_PERSONA ?? '').trim());
   return { root, rawPersona, defaultPersonaId: cleanPersona || DEFAULT_PERSONA_ID, hasExplicitPersona: Boolean(rawPersona), lockPersona: locked };
 }
 
@@ -475,7 +475,7 @@ async function buildRecallBlocks(root, query, opts = {}) {
 }
 
 /**
- * 常驻块：默认角色走原路径（`buildPinnedBlock`，含 FISHMEM_PINNED_FILE /
+ * 常驻块：默认角色走原路径（`buildPinnedBlock`，含 MEMORYCORE_PINNED_FILE /
  * memory.pinned / pinnedMaxChars 全部语义）；非默认角色读自己那份 pinned.md。
  * 读坏了只是没有这一段，不抛。
  */
@@ -547,7 +547,7 @@ function needString(v, name) {
 
 const TOOLS = [
   {
-    name: 'fishmem_recall',
+    name: 'memorycore_recall',
     description:
       '从本地人格记忆核检索：事实条目（【想起】）+ 需要时附叙事块（【那时候】），chat 态附言行示范。'
       + '返回可直接拼进 prompt 的文本；空结果也是正常答案，不是错误。传入 sessionId 时遵循该会话的注入开关。',
@@ -575,10 +575,10 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_assemble',
+    name: 'memorycore_assemble',
     description:
       '把一次「回忆」直接组装成可拼进 prompt 的记忆包（organ.assemble）：多 query 合并 → 去重 → 按预算裁剪 → 可选带原文块。'
-      + '适合"要给某个场景凑一份上下文"而不是"查一条事实"的场合；只要检索结果就用 fishmem_recall。'
+      + '适合"要给某个场景凑一份上下文"而不是"查一条事实"的场合；只要检索结果就用 memorycore_recall。'
       + '返回 JSON（items/budget/traceId）；render=true 时返回拼好的纯文本。',
     inputSchema: {
       type: 'object',
@@ -608,7 +608,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_raw_search',
+    name: 'memorycore_raw_search',
     description:
       '在**原文层**（raw/ 对话原文）里反查某句话到底是怎么说的。'
       + '精选层装的是抽取过的事实，「暗号是青苔」到那儿可能只剩「取书暗号」—— 要找原话、精确细节、'
@@ -634,7 +634,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_remember',
+    name: 'memorycore_remember',
     description:
       '往记忆核写一条。一条只装一件事。走完整写路径（发号 → 四道闸 → 回读校验），重复/近重复会被拒并告知像哪条。'
       + '传入 sessionId 时遵循该会话的「采集」开关。',
@@ -655,7 +655,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_persona_context',
+    name: 'memorycore_persona_context',
     description:
       '一步拿到完整人格上下文包：永久档（【永久档】）→ 任务卡（【当前任务】）→ 召回记忆（【想起】）'
       + '→ 叙事（【那时候】）→ chat 态的言行示范。给宿主在开轮时一次性取用。传入 sessionId 时遵循该会话的注入开关。',
@@ -678,7 +678,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_personas',
+    name: 'memorycore_personas',
     description:
       '多角色（人格）管理。list = 列全部角色（default 永远第一）；get = 看一个角色（画像 + 永久档 + 实际生效的口吻提示）；'
       + 'save = 新建/更新角色（可一次带 pinnedText 写永久档）；delete = 删一个角色（default 不许删）；'
@@ -722,7 +722,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_session_flags',
+    name: 'memorycore_session_flags',
     description:
       '查看或切换会话级【采集 collect（录入数据）】与【注入 inject（提取数据）】开关，与 DSH 插件、CLI、Web 工作台共享 memory/session-flags.json。',
     inputSchema: {
@@ -737,7 +737,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_explain',
+    name: 'memorycore_explain',
     description: '解释某一条记忆为什么被召回/为什么落选：切词、df/idf、各分项贡献、排名与结论。只读诊断。',
     inputSchema: {
       type: 'object',
@@ -749,12 +749,12 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_ledger',
+    name: 'memorycore_ledger',
     description: '记忆库体检账本：注入成本（平均/最大字数）、库健康（活/死条数）、原文归档、引用归因。',
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'fishmem_habit',
+    name: 'memorycore_habit',
     description: '习惯层：每轮必带的「触发条件 → 动作」硬规矩（列 / 加 / 删）。默认角色写 <库根>/habits.md，其他角色 personas/<id>/habits.md；硬上限 20 条 / 600 字，超了**写入会被拒并说明原因**，不会静默截尾。',
     inputSchema: {
       type: 'object',
@@ -770,7 +770,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'fishmem_skill',
+    name: 'memorycore_skill',
     description:
       '专业记忆皮层（单大脑按需挂载/沉淀专业领域知识，与个人记忆物理隔离）。'
       + '当主脑认为当前任务需要额外专业技能知识时调 mount 挂载（支持多技能如 coding+paper），'
@@ -797,11 +797,11 @@ const TOOLS = [
  * @type {Record<string, (args:object) => Promise<string>|string>}
  */
 const HANDLERS = {
-  async fishmem_recall(args = {}) {
+  async memorycore_recall(args = {}) {
     const query = needString(args.query, 'query');
     const sid = normalizeSessionId(args.sessionId);
     if (sid && !injectAllowed(ROOT, sid)) {
-      return `（会话 ${sid} 的「注入」开关已关闭，本次不提取记忆。如需开启请调用 fishmem_session_flags。）`;
+      return `（会话 ${sid} 的「注入」开关已关闭，本次不提取记忆。如需开启请调用 memorycore_session_flags。）`;
     }
     const mode = await resolveMode(args.mode, query);
     const wantDeep = typeof args.deep === 'boolean' ? args.deep : mode === 'work';
@@ -846,10 +846,10 @@ const HANDLERS = {
    * 记忆包组装（organ.assemble）：一次给一组 query，拿回已经按预算裁好、
    * 可直接拼进 prompt 的记忆块。和 recall 的分工是"凑上下文" vs "查一条"。
    */
-  async fishmem_assemble(args = {}) {
+  async memorycore_assemble(args = {}) {
     const rawQ = args.queries ?? args.query;
     const queries = (Array.isArray(rawQ) ? rawQ : [rawQ]).map((q) => String(q ?? '').trim()).filter(Boolean);
-    if (!queries.length) throw new Error('fishmem_assemble 需要至少一个非空 query/queries');
+    if (!queries.length) throw new Error('memorycore_assemble 需要至少一个非空 query/queries');
 
     let organ;
     try {
@@ -884,13 +884,13 @@ const HANDLERS = {
    *   ② 没给 sessionId → 全库搜，然后整条剔除「注入=关」的会话的命中。
    * 任何情况下都返回文本，空结果也返回一句话（空字符串对调用方毫无信息量）。
    */
-  fishmem_raw_search(args = {}) {
+  memorycore_raw_search(args = {}) {
     const query = needString(args.query, 'query');
     const sid = normalizeSessionId(args.sessionId);
 
     // ① 指定会话：先过闸，再搜 —— 拒的时候连盘都不碰
     if (sid && !injectAllowed(ROOT, sid)) {
-      return `（会话 ${sid} 的「注入」开关已关闭，本次不检索原文。如需开启请调用 fishmem_session_flags。）`;
+      return `（会话 ${sid} 的「注入」开关已关闭，本次不检索原文。如需开启请调用 memorycore_session_flags。）`;
     }
 
     const who = args.personaId ? resolvePersona(ROOT, args.personaId) : null;
@@ -936,7 +936,7 @@ const HANDLERS = {
     return `${blocks.join('\n\n')}${tail}`;
   },
 
-  fishmem_remember(args = {}) {
+  memorycore_remember(args = {}) {
     const text = needString(args.text, 'text');
     const sid = normalizeSessionId(args.sessionId);
     if (sid && !collectAllowed(ROOT, sid)) {
@@ -992,11 +992,11 @@ const HANDLERS = {
     throw new Error(`未写入：${w.error?.message ?? w.reason ?? '未知原因'}`);
   },
 
-  async fishmem_persona_context(args = {}) {
+  async memorycore_persona_context(args = {}) {
     const query = needString(args.query, 'query');
     const sid = normalizeSessionId(args.sessionId);
     if (sid && !injectAllowed(ROOT, sid)) {
-      return `（会话 ${sid} 的「注入」开关已关闭，本次不提取人格上下文。如需开启请调用 fishmem_session_flags。）`;
+      return `（会话 ${sid} 的「注入」开关已关闭，本次不提取人格上下文。如需开启请调用 memorycore_session_flags。）`;
     }
     const mode = await resolveMode(args.turnMode, query);
     const r = await buildRecallBlocks(ROOT, query, { mode, withExemplars: true, personaId: args.personaId });
@@ -1036,7 +1036,7 @@ const HANDLERS = {
    * 否则「同一个角色在 MCP / CLI / Studio 表现不一致」就是迟早的事。
    * 失败一律 throw（由 tools/call 兜成 isError），不返回"看起来成功"的文本。
    */
-  fishmem_personas(args = {}) {
+  memorycore_personas(args = {}) {
     const action = needString(args.action, 'action');
     if (action === 'presets') return JSON.stringify(VOICE_PRESETS, null, 2);
 
@@ -1096,7 +1096,7 @@ const HANDLERS = {
    *   · 角色 id 给了但不合法 —— **throw**，不回落默认角色（读错库少几条规矩，写错库是改错别人的库）；
    *   · 超限在**读**这里照原样全给 + 末尾一句 ⚠；写入被拒由 addHabit 自己给原因，我这里只负责抛。
    */
-  fishmem_habit(args = {}) {
+  memorycore_habit(args = {}) {
     const action = needString(args.action, 'action');
     const rawPid = typeof args.personaId === 'string' ? args.personaId.trim() : '';
     if (rawPid && !normalizePersonaId(rawPid)) {
@@ -1149,7 +1149,7 @@ const HANDLERS = {
     throw new Error(`action 必须是 list / add / remove 之一，收到：${action}`);
   },
 
-  fishmem_skill(args = {}) {
+  memorycore_skill(args = {}) {
     const action = needString(args.action, 'action');
     if (action === 'list') {
       const list = listSkillPacks(ROOT);
@@ -1187,7 +1187,7 @@ const HANDLERS = {
     throw new Error(`action 必须是 list / mount / add / save 之一，收到：${action}`);
   },
 
-  fishmem_session_flags(args = {}) {
+  memorycore_session_flags(args = {}) {
     const action = needString(args.action, 'action');
     const defs = getFlagDefaults(ROOT);
     if (action === 'list') {
@@ -1218,7 +1218,7 @@ const HANDLERS = {
     throw new Error(`不支持的 action：${action}（可用：get / set / clear / list）`);
   },
 
-  fishmem_explain(args = {}) {
+  memorycore_explain(args = {}) {
     const query = needString(args.query, 'query');
     const id = needString(args.id, 'id');
     const cfg = readCfg(ROOT);
@@ -1228,7 +1228,7 @@ const HANDLERS = {
     return formatExplain(r);
   },
 
-  async fishmem_ledger() {
+  async memorycore_ledger() {
     const m = await optionalModule('../src/ledger.mjs');
     const build = m?.buildLedger;
     const format = m?.formatLedger;

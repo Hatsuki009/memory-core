@@ -1,4 +1,4 @@
-// fishmem/src/vectors.mjs —— 纯文件增量向量缓存层（P8 B 路，零向量数据库）
+// memorycore/src/vectors.mjs —— 纯文件增量向量缓存层（P8 B 路，零向量数据库）
 //
 // 落盘布局（都在 <库根>/index/ 下，整目录拷贝搬家不死档）：
 //   index/vectors.f32        紧凑 Float32Array 二进制，每条向量已做 L2 归一化

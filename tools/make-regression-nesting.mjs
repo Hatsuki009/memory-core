@@ -10,7 +10,7 @@ import { retrieve } from '../src/retrieve.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 const OUT = path.join(import.meta.dirname, 'regression-nesting.json');
 const cfg = mergeConfig(JSON.parse(fs.readFileSync(`${LIB}/config.json`, 'utf8')));
 const { items } = loadLibrary(LIB);

@@ -1,15 +1,15 @@
-// fishmem/src/tobs-sync.mjs —— tobs (botharness) Bot 自动扫描、角色同步与 ModelHub 零侵入接管
+// memorycore/src/tobs-sync.mjs —— tobs (botharness) Bot 自动扫描、角色同步与 ModelHub 零侵入接管
 //
 // 设计原则（零侵入 / 尽量无感 / 兼容插件升级）：
 //   1. 只读扫描本机 botharness 目录（~/.dsh/botharness/bots/*/memory/），绝不修改 tobs 插件源码、
 //      绝不写入 botharness.db、绝不修改 bot 原 SOUL.md（避免破坏 tobs 的 git 记忆校验与后续升级）。
-//   2. 同步时将原 SOUL.md 备份到 <fishmemRoot>/backups/，再用 importCard 拆入独立隔离角色（shareFacts: false），
-//      映射关系保存在 <fishmemRoot>/tobs-sync.json，重复扫描/同步幂等且不覆盖已有 habits.md。
+//   2. 同步时将原 SOUL.md 备份到 <memorycoreRoot>/backups/，再用 importCard 拆入独立隔离角色（shareFacts: false），
+//      映射关系保存在 <memorycoreRoot>/tobs-sync.json，重复扫描/同步幂等且不覆盖已有 habits.md。
 //   3. ModelHub 接管完全走 ModelHub 官方 HTTP API：
-//        · 为每个 bot 注册专属内部供应商 fishmem-<personaId> -> <proxyUrl>/p/<personaId>/s/<personaId>/v1
-//        · 注册逻辑别名（主链走 fishmem 反代，备链自动复刻 ModelHub 现有云端线路实现反代宕机毫秒级降级）
+//        · 为每个 bot 注册专属内部供应商 memorycore-<personaId> -> <proxyUrl>/p/<personaId>/s/<personaId>/v1
+//        · 注册逻辑别名（主链走 memorycore 反代，备链自动复刻 ModelHub 现有云端线路实现反代宕机毫秒级降级）
 //        · 调用 ModelHub 自带的 /api/dsh/sync/register-provider 刷新 DSH 的 modelhub 模型目录
-//      取消接管时仅禁用别名里的 fishmem 主链，别名自动平滑直连云端，正在使用该别名的 bot 零报错。
+//      取消接管时仅禁用别名里的 memorycore 主链，别名自动平滑直连云端，正在使用该别名的 bot 零报错。
 
 import { createHash } from 'node:crypto';
 import {
@@ -97,7 +97,7 @@ function writeTobsSyncState(root, state) {
 }
 
 /**
- * 为 tobs bot 推导稳定的 fishmem personaId。
+ * 为 tobs bot 推导稳定的 memorycore personaId。
  * 规则：优先保留已绑定 id；其次匹配同名已有隔离角色；否则用 `tobs-<slug尾8位>`（纯 ASCII 合法且全局唯一）。
  */
 function suggestPersonaId(slug, displayName, savedEntry, existingPersonas) {
@@ -125,7 +125,7 @@ function suggestPersonaId(slug, displayName, savedEntry, existingPersonas) {
 function suggestAliasId(personaId, savedEntry, mhAliases = []) {
   if (savedEntry?.aliasId) return String(savedEntry.aliasId).trim();
   // 如果 ModelHub 里已有指向该 persona 路径的别名，直接复用它（避免建重复别名）
-  const expectedProvider = `fishmem-${personaId}`;
+  const expectedProvider = `memorycore-${personaId}`;
   const found = (Array.isArray(mhAliases) ? mhAliases : []).find(
     (a) => Array.isArray(a?.targets) && a.targets.some((t) => t?.providerId === expectedProvider),
   );
@@ -213,7 +213,7 @@ function inferFallbackChain(mhState) {
   const aliases = Array.isArray(mhState?.aliases) ? mhState.aliases : [];
   const enabledNonFish = new Map(
     providers
-      .filter((p) => p && p.enabled !== false && p.baseUrl && !String(p.id || '').startsWith('fishmem-'))
+      .filter((p) => p && p.enabled !== false && p.baseUrl && !String(p.id || '').startsWith('memorycore-'))
       .map((p) => [p.id, p]),
   );
 
@@ -246,7 +246,7 @@ function inferFallbackChain(mhState) {
     if (fallbackTargets.length >= 2) break;
   }
 
-  // 2. 如果没有已启用别名，退回到任意已启用非 fishmem 供应商的第一个模型
+  // 2. 如果没有已启用别名，退回到任意已启用非 memorycore 供应商的第一个模型
   if (!fallbackTargets.length) {
     for (const p of enabledNonFish.values()) {
       const m = Array.isArray(p.models) && p.models.length ? String(p.models[0]) : '';
@@ -313,7 +313,7 @@ function readSingleDiskBot(botsDir, slug, dbMeta) {
 }
 
 /**
- * 自动扫描本机 tobs (botharness) 里的全部 Bot，并结合 fishmem 与 ModelHub 状态给出同步/接管建议。
+ * 自动扫描本机 tobs (botharness) 里的全部 Bot，并结合 memorycore 与 ModelHub 状态给出同步/接管建议。
  */
 export async function scanTobsBots(root, opts = {}) {
   const tobsDir = String(opts.tobsDir || defaultTobsDir());
@@ -367,9 +367,9 @@ export async function scanTobsBots(root, opts = {}) {
     const personaId = suggestPersonaId(slug, disk.displayName, saved, existingPersonas);
     const personaExists = personaMap.has(personaId);
     const aliasId = suggestAliasId(personaId, saved, mh.aliases);
-    const providerId = `fishmem-${personaId}`;
+    const providerId = `memorycore-${personaId}`;
 
-    // 判断 ModelHub 实际接管状态：优先认实时 ModelHub 路由（供应商存在且启用，或别名里主链指向该 fishmem 路径）
+    // 判断 ModelHub 实际接管状态：优先认实时 ModelHub 路由（供应商存在且启用，或别名里主链指向该 memorycore 路径）
     const expectedBase = `${proxyUrl}/p/${personaId}/s/${personaId}/v1`;
     const mhProvider = mh.providers.find(
       (p) => p.id === providerId || String(p.baseUrl || '').replace(/\/+$/, '') === expectedBase,
@@ -453,7 +453,7 @@ export async function scanTobsBots(root, opts = {}) {
 }
 
 /**
- * 同步单个 tobs bot 到 fishmem 独立隔离角色（零改动原 bot 文件）。
+ * 同步单个 tobs bot 到 memorycore 独立隔离角色（零改动原 bot 文件）。
  * 当 opts.takeover === true 时，自动连带开启 ModelHub 接管。
  */
 export async function syncTobsBot(root, slug, opts = {}) {
@@ -474,7 +474,7 @@ export async function syncTobsBot(root, slug, opts = {}) {
     return { ok: false, error: '目标角色 id 不可为空或 default' };
   }
 
-  // 备份原 SOUL.md 到 fishmem 自己的 backups/ 目录（绝不写原 bot 目录）
+  // 备份原 SOUL.md 到 memorycore 自己的 backups/ 目录（绝不写原 bot 目录）
   const backupDir = join(String(root), 'backups');
   mkdirSync(backupDir, { recursive: true });
   const backupPath = join(backupDir, `${targetPersonaId}-SOUL.md.bak`);
@@ -498,7 +498,7 @@ export async function syncTobsBot(root, slug, opts = {}) {
     displayName: bot.displayName,
     personaId: targetPersonaId,
     aliasId: opts.aliasId || prev.aliasId || bot.takeover.aliasId,
-    providerId: `fishmem-${targetPersonaId}`,
+    providerId: `memorycore-${targetPersonaId}`,
     soulHash: bot.soulHash,
     soulChars: bot.soulChars,
     backupPath,
@@ -562,13 +562,13 @@ export async function enableModelHubTakeover(root, slug, opts = {}) {
 
   const personaId = normalizePersonaId(opts.personaId) || bot.personaId;
   const aliasId = String(opts.aliasId || bot.takeover.aliasId || personaId).trim();
-  const providerId = `fishmem-${personaId}`;
+  const providerId = `memorycore-${personaId}`;
   const proxyBaseUrl = `${proxyUrl}/p/${personaId}/s/${personaId}/v1`;
 
   const mh = await probeModelHub(modelhubUrl, fetchFn);
   const { baseModel, fallbackTargets } = inferFallbackChain(mh);
 
-  // 1. 注册/启用 fishmem 专属本地供应商
+  // 1. 注册/启用 memorycore 专属本地供应商
   const pRes = await fetchJsonSafe(
     fetchFn,
     `${modelhubUrl}/api/providers`,
@@ -577,7 +577,7 @@ export async function enableModelHubTakeover(root, slug, opts = {}) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         id: providerId,
-        name: `fishmem 记忆反代 · ${bot.displayName}`,
+        name: `memorycore 记忆反代 · ${bot.displayName}`,
         baseUrl: proxyBaseUrl,
         apiKey: 'mh-dsh',
         models: [baseModel],
@@ -590,7 +590,7 @@ export async function enableModelHubTakeover(root, slug, opts = {}) {
     return { ok: false, error: `ModelHub 注册供应商失败：${pRes.data?.error || pRes.error || pRes.status}` };
   }
 
-  // 2. 注册/更新主备逻辑别名（主链走 fishmem 反代，备链自动降级直连云端）
+  // 2. 注册/更新主备逻辑别名（主链走 memorycore 反代，备链自动降级直连云端）
   const targets = [
     { providerId, model: baseModel, enabled: true },
     ...fallbackTargets,
@@ -603,7 +603,7 @@ export async function enableModelHubTakeover(root, slug, opts = {}) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         id: aliasId,
-        name: `${bot.displayName}（fishmem 记忆+习惯 · 故障自动直连降级）`,
+        name: `${bot.displayName}（memorycore 记忆+习惯 · 故障自动直连降级）`,
         description: `tobs Bot「${bot.displayName}」专属 ModelHub 接管别名，反代故障自动 Failover 直连云端，零侵入插件`,
         enabled: true,
         targets,
@@ -665,7 +665,7 @@ export async function enableModelHubTakeover(root, slug, opts = {}) {
 
 /**
  * 平滑关闭指定 tobs bot 的 ModelHub 接管：
- * 只停用别名中的 fishmem 主链，保留云端备链，确保正在使用该别名的 bot 零报错直接回落云端。
+ * 只停用别名中的 memorycore 主链，保留云端备链，确保正在使用该别名的 bot 零报错直接回落云端。
  */
 export async function disableModelHubTakeover(root, slug, opts = {}) {
   const cleanSlug = String(slug ?? '').trim();
@@ -728,7 +728,7 @@ export async function disableModelHubTakeover(root, slug, opts = {}) {
     slug: cleanSlug,
     displayName: bot.displayName,
     aliasId,
-    tip: `已关闭「${bot.displayName}」的 fishmem 接管（ModelHub 别名 ${aliasId} 已平滑回退直连云端）`,
+    tip: `已关闭「${bot.displayName}」的 memorycore 接管（ModelHub 别名 ${aliasId} 已平滑回退直连云端）`,
   };
 }
 

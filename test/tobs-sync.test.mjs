@@ -125,8 +125,8 @@ async function startMockModelHub() {
 }
 
 test('tobs 自动扫描、零侵入同步、ModelHub 接管/关闭与 Studio API 全链路', async () => {
-  const root = makeTempDir('fishmem-tobs-lib-');
-  const tobsDir = makeTempDir('fishmem-tobs-fake-');
+  const root = makeTempDir('memorycore-tobs-lib-');
+  const tobsDir = makeTempDir('memorycore-tobs-fake-');
   const mh = await startMockModelHub();
   let studio = null;
 
@@ -154,7 +154,7 @@ test('tobs 自动扫描、零侵入同步、ModelHub 接管/关闭与 Studio API
     assert.equal(readFileSync(soul0Path, 'utf8'), soul0Before, '同步绝不修改原 bot SOUL.md');
     assert.equal(statSync(soul0Path).mtimeMs, soul0MtimeBefore, '原 SOUL.md mtime 不变');
 
-    // 3. 开启 ModelHub 接管：自动注册 fishmem-* 供应商 + 自动抄云端备链 + 调 dsh-sync
+    // 3. 开启 ModelHub 接管：自动注册 memorycore-* 供应商 + 自动抄云端备链 + 调 dsh-sync
     const tk1 = await enableModelHubTakeover(root, bots[0].slug, {
       tobsDir,
       modelhubUrl: mh.url,
@@ -171,11 +171,11 @@ test('tobs 自动扫描、零侵入同步、ModelHub 接管/关闭与 Studio API
     assert.equal(addedAlias.targets[1].providerId, 'cloud-a');
     assert.equal(addedAlias.targets[2].providerId, 'cloud-b');
 
-    // 4. 平滑关闭接管：只停用 fishmem 主链，云端备链保持启用
+    // 4. 平滑关闭接管：只停用 memorycore 主链，云端备链保持启用
     const off1 = await disableModelHubTakeover(root, bots[0].slug, { tobsDir, modelhubUrl: mh.url });
     assert.equal(off1.ok, true);
     const aliasAfterOff = mh.aliases.find((a) => a.id === tk1.aliasId);
-    assert.equal(aliasAfterOff.targets[0].enabled, false, 'fishmem 主链已关闭');
+    assert.equal(aliasAfterOff.targets[0].enabled, false, 'memorycore 主链已关闭');
     assert.equal(aliasAfterOff.targets[1].enabled, true, '云端备链保持可用');
 
     // 5. 批量一键同步并开启接管全部 bot（且末尾只刷一次 dsh-sync）

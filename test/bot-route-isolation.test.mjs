@@ -16,7 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const MCP_BIN = resolve(HERE, '..', 'bin', 'mem-mcp.mjs');
 
 function makeFixtureRoot() {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-bot-iso-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-bot-iso-'));
   writeFileSync(join(dir, '00-永久.md'), '默认主角色永久档。', 'utf8');
   savePersona(dir, {
     id: 'bot-alpha',
@@ -90,15 +90,15 @@ test('方案一：mem-proxy 路径前缀 /p/<personaId>/v1 免疫剥头串号，
   try {
     const info = await proxy.start();
 
-    // 1. 不带任何 x-fishmem-persona 头，仅凭 URL 路径 /p/bot-alpha/s/qq-bot-1/v1 精准锁定角色与会话
+    // 1. 不带任何 x-memorycore-persona 头，仅凭 URL 路径 /p/bot-alpha/s/qq-bot-1/v1 精准锁定角色与会话
     const rOk = await fetch(`${info.url}/p/bot-alpha/s/qq-bot-1/v1/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '你好' }] }),
     });
     assert.equal(rOk.status, 200);
-    assert.equal(rOk.headers.get('x-fishmem-persona'), 'bot-alpha');
-    assert.equal(rOk.headers.get('x-fishmem-session'), 'qq-bot-1');
+    assert.equal(rOk.headers.get('x-memorycore-persona'), 'bot-alpha');
+    assert.equal(rOk.headers.get('x-memorycore-session'), 'qq-bot-1');
     const sys = seen[0].body.messages.find((m) => m.role === 'system')?.content || '';
     assert.match(sys, /阿尔法Bot/);
     assert.doesNotMatch(sys, /默认主角色/);
@@ -130,14 +130,14 @@ test('方案二：mem-mcp --persona 与 --lock-persona 工具侧默认生效，�
     assert.match(init.result.instructions, /bot-alpha/);
 
     // 1. 模型调用时不传 personaId，服务端自动注入 bot-alpha，绝不回 default
-    const ctx = await mcp.call('tools/call', { name: 'fishmem_persona_context', arguments: { query: '你好' } });
+    const ctx = await mcp.call('tools/call', { name: 'memorycore_persona_context', arguments: { query: '你好' } });
     const txt = ctx.result.content[0].text;
     assert.equal(Boolean(ctx.result.isError), false);
     assert.match(txt, /阿尔法Bot/);
     assert.doesNotMatch(txt, /默认主角色/);
 
     // 2. 越权传别的 personaId（如 default）：--lock-persona 直接报错拦住
-    const denied = await mcp.call('tools/call', { name: 'fishmem_recall', arguments: { query: '你好', personaId: 'default' } });
+    const denied = await mcp.call('tools/call', { name: 'memorycore_recall', arguments: { query: '你好', personaId: 'default' } });
     assert.equal(denied.result.isError, true);
     assert.match(denied.result.content[0].text, /已锁定角色 "bot-alpha"/);
   } finally {

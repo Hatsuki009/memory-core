@@ -28,7 +28,7 @@
 import fs from 'node:fs';
 import { extractNouns } from '../src/nouns.mjs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 
 /** 共现的最大片段距离：超过这么远就不算"同句" */
 const MAX_DIST = 14;

@@ -11,7 +11,7 @@ import { configureLoraBackend, convertLoraDataset, exportLoraDataset, inspectLor
 import { writeNode } from '../src/store.mjs';
 
 test('P12-1: 从记忆库导出脱敏微调集 + openai / alpaca / sharegpt 三格式无损回环互转', () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p12-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p12-'));
   try {
     writeNode(root, { text: '小蓝在「青溪镇」开了手冲咖啡馆，联系邮箱 test@example.com', kind: 'life', tags: ['青溪镇', '咖啡馆'] }, { force: true });
     writeNode(root, { text: '「青溪镇」位于杭州市西北部，物流统一走中通速运', kind: 'work', tags: ['青溪镇', '杭州', '中通速运'] }, { force: true });
@@ -52,7 +52,7 @@ test('P12-1: 从记忆库导出脱敏微调集 + openai / alpaca / sharegpt 三�
 });
 
 test('P12-2: 云端 Serverless LoRA 与本地 llama-server LoRA 接口一键切换（严禁明文 Key 落盘）+ CLI 闭环', () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p12-cfg-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p12-cfg-'));
   try {
     // 1. 拒收明文 sk- Key
     const bad = configureLoraBackend(root, {

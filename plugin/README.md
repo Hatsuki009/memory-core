@@ -1,8 +1,8 @@
-# dsh-fishmem
+# dsh-memorycore
 
 > **宿主绑定边界声明**：`plugin/` 目录是 **DSH（DeepSeek Harness / Cordis）专属宿主绑定层，不可直接移植到其他客户端或框架**。如需在其他平台（Claude Code / Cursor / Cherry Studio / OpenWebUI / SillyTavern 等）使用 `memory-core`，请直接接入跨平台入口 `mem-mcp`、`mem-proxy` 或 `mem` CLI，它们与本插件读写同一份本地 `memoryRoot` 正本。
 
-把 [fishmem](../README.md) 这个本地记忆核接进 **DSH（DeepSeek Harness）** ——
+把 [memorycore](../README.md) 这个本地记忆核接进 **DSH（DeepSeek Harness）** ——
 七个工具 + 每轮自动注入任务卡与相关记忆 + 会话窗口的「采集 / 注入」两个开关。
 
 依赖只有一个：`segmentit`（纯 JS 中文分词 + 词性标注，无原生编译）。记忆核为词性分级引入它，插件层不再加任何东西；记忆坏了不挡聊天。
@@ -15,16 +15,16 @@
 
 | 工具 | 什么时候用 |
 |---|---|
-| `fishmem_recall(query, k?, kind?)` | **会话开头 / 接手新任务之前**。用一句描述诉求的话当 query，把以前记下的事实、约定、参数、路径捞上来。返回带分数（0–1）的清单。 |
-| `fishmem_remember(text, kind?, tags?)` | 过程中遇到值得长期留着的事 —— 用户的偏好、定下来的决定、硬性约束、踩过的坑。**一条只装一件事**，当场记，不用等用户提醒。 |
-| `fishmem_explain(query, id)` | **只在 recall 结果不符合预期时用** —— 「我知道库里有这条，怎么就搜不出来」。逐项拆开：切词、df/idf、BM25 贡献、时间衰减、硬标识加成、排名、结论。只读诊断。 |
-| `fishmem_task_get()` | **接着做多步任务之前**。读任务卡五行（目标/当前步/下一步/阻塞/已知坑）。它每轮也会自动注入，这个工具用于确认"注入的是不是最新的"。 |
-| `fishmem_task_set(goal, step, next, block?, pitfall?)` | **多步任务每推进一步就更新**，尤其是 `next`。历史会被压缩，任务卡不会。`next` 不能为空。 |
-| `fishmem_status()` | **recall 说"没找到"、或任何工具报错之后先调它**。分清"库里真没有"和"库/索引坏了所以搜不出来"——这两种情况下一步该做的事完全相反。也是唯一会明确指出配置错在哪儿的工具。 |
-| `fishmem_session_flags(action, collect?, inject?, sessionId?)` | **只想在这个会话里闭嘴或闭耳时用**。`collect` 管「本会话内容能不能写进库」，`inject` 管「本会话要不要自动注入回忆」——两个互不牵连（关采集照样注入，关注入照样能手动记）。`action` 取 `get`/`set`/`clear`（`clear` = 删掉本会话记录、恢复两个都开）。跟会话窗口 composer 右边那两个开关读写同一份状态，任一处改另一处即时跟着变，下一轮起生效。 |
+| `memorycore_recall(query, k?, kind?)` | **会话开头 / 接手新任务之前**。用一句描述诉求的话当 query，把以前记下的事实、约定、参数、路径捞上来。返回带分数（0–1）的清单。 |
+| `memorycore_remember(text, kind?, tags?)` | 过程中遇到值得长期留着的事 —— 用户的偏好、定下来的决定、硬性约束、踩过的坑。**一条只装一件事**，当场记，不用等用户提醒。 |
+| `memorycore_explain(query, id)` | **只在 recall 结果不符合预期时用** —— 「我知道库里有这条，怎么就搜不出来」。逐项拆开：切词、df/idf、BM25 贡献、时间衰减、硬标识加成、排名、结论。只读诊断。 |
+| `memorycore_task_get()` | **接着做多步任务之前**。读任务卡五行（目标/当前步/下一步/阻塞/已知坑）。它每轮也会自动注入，这个工具用于确认"注入的是不是最新的"。 |
+| `memorycore_task_set(goal, step, next, block?, pitfall?)` | **多步任务每推进一步就更新**，尤其是 `next`。历史会被压缩，任务卡不会。`next` 不能为空。 |
+| `memorycore_status()` | **recall 说"没找到"、或任何工具报错之后先调它**。分清"库里真没有"和"库/索引坏了所以搜不出来"——这两种情况下一步该做的事完全相反。也是唯一会明确指出配置错在哪儿的工具。 |
+| `memorycore_session_flags(action, collect?, inject?, sessionId?)` | **只想在这个会话里闭嘴或闭耳时用**。`collect` 管「本会话内容能不能写进库」，`inject` 管「本会话要不要自动注入回忆」——两个互不牵连（关采集照样注入，关注入照样能手动记）。`action` 取 `get`/`set`/`clear`（`clear` = 删掉本会话记录、恢复两个都开）。跟会话窗口 composer 右边那两个开关读写同一份状态，任一处改另一处即时跟着变，下一轮起生效。 |
 
 每个工具的职责说明都写清了「什么时候用它、而不是用别的那个」，末尾还挂了一段统一的提示
-（`FISHMEM_USAGE_HINT`）—— 因为模型的默认行为是**不主动想起记忆工具**，只写"检索记忆"
+（`MEMORYCORE_USAGE_HINT`）—— 因为模型的默认行为是**不主动想起记忆工具**，只写"检索记忆"
 是在描述功能，写"重要工作之前先检索"才是在给时机。
 
 这七个名字的唯一出处是 `plugin/lib/index.js` 的 `buildTools()`（`plugin/selftest.mjs`
@@ -58,7 +58,7 @@
 在 DSH 的 profile 里装（用哪个 profile 就写哪个）：
 
 ```bash
-dsh plugin --profile tobs-merged add "link:/path/to/fishmem/plugin"
+dsh plugin --profile tobs-merged add "link:/path/to/memorycore/plugin"
 ```
 
 包还没发布时用 `link:`（本地目录直连，改代码即时生效，适合自己用）。
@@ -73,7 +73,7 @@ dsh plugin --profile tobs-merged add "link:/path/to/fishmem/plugin"
       "@deepseek-ai/dsh-base",
       "@deepseek-ai/dsh-web-app",
       "...",
-      "dsh-fishmem"
+      "dsh-memorycore"
     ]
   }
 }
@@ -88,7 +88,7 @@ dsh plugin --profile tobs-merged add "link:/path/to/fishmem/plugin"
 node plugin/selftest.mjs
 
 # 2. 装了之后在 DSH 里问它一句
-#    "用 fishmem_status 看下记忆库状态"
+#    "用 memorycore_status 看下记忆库状态"
 ```
 
 ---
@@ -101,8 +101,8 @@ node plugin/selftest.mjs
 
 | 环境变量 | 默认 | 干什么 |
 |---|---|---|
-| `FISHMEM_DIR` | `<本包>/../memory` | 记忆库根目录。指向已有库就用已有库。 |
-| `FISHMEM_INJECT` | 开 | 设 `0` / `off` / `false` 关掉自动注入。**工具照常可用** —— 只是想自己控制什么时候翻记忆时用。 |
+| `MEMORYCORE_DIR` | `<本包>/../memory` | 记忆库根目录。指向已有库就用已有库。 |
+| `MEMORYCORE_INJECT` | 开 | 设 `0` / `off` / `false` 关掉自动注入。**工具照常可用** —— 只是想自己控制什么时候翻记忆时用。 |
 
 记忆库本身的行为（检索阈值、注入预算、任务卡上限、写入闸的相似度阈值……）
 全在库根的 `config.json` 里，跟 CLI 共用同一份。改法见
@@ -121,7 +121,7 @@ node bin/mem.mjs config --dir ./memory    # 打印生效配置（默认值 + con
 
 | 想干什么 | 用哪个 |
 |---|---|
-| 会话里自然地问「我们上次那个参数定的多少」 | 插件（自动注入 + `fishmem_recall`） |
+| 会话里自然地问「我们上次那个参数定的多少」 | 插件（自动注入 + `memorycore_recall`） |
 | 从历史会话批量建库 | CLI：`node bin/mem.mjs onboard --src ~/.dsh/sessions` |
 | 跑基线回归、看召回率 | CLI：`node bin/mem.mjs eval` |
 | `git diff` 看记忆库变了什么 | 直接看文件 —— 全是 `.jsonl` 和 `.md` |
@@ -136,7 +136,7 @@ node bin/mem.mjs config --dir ./memory    # 打印生效配置（默认值 + con
 
 - **不做向量检索。** 这个版本只有词法（BM25 + 时间衰减 + 硬标识加成）。语义近义搜不到就是搜不到。
 - **不做自动摘要/自动抽取。** 什么时候记什么由模型判断（所以工具描述里那几句"什么时候用"很关键）。
-- **不按会话分库。** 一份记忆，全机共用。要分库就设不同的 `FISHMEM_DIR` 起不同 profile。
+- **不按会话分库。** 一份记忆，全机共用。要分库就设不同的 `MEMORYCORE_DIR` 起不同 profile。
 - **不改 `src/`。** 插件只 import 已导出的 API，一行核代码都不动 —— 核自己的 355 条测试独立跑，与插件无关。
 
 ---
@@ -171,9 +171,9 @@ npm 不能打包父目录）。**两个办法**：
 
 | 现象 | 先看 |
 |---|---|
-| 工具列表里没有 `fishmem_*` | 包名有没有加进 `dsh.profile.bundles`；重启过没有 |
-| 工具在，但注入块不出现 | 库存在吗（`fishmem_status` 的「库」那行）；`FISHMEM_INJECT` 是不是被设成 0 了 |
-| `fishmem_recall` 老说没找到 | `fishmem_status` 看索引是否自洽；`fishmem_explain` 看某条为什么落选 |
+| 工具列表里没有 `memorycore_*` | 包名有没有加进 `dsh.profile.bundles`；重启过没有 |
+| 工具在，但注入块不出现 | 库存在吗（`memorycore_status` 的「库」那行）；`MEMORYCORE_INJECT` 是不是被设成 0 了 |
+| `memorycore_recall` 老说没找到 | `memorycore_status` 看索引是否自洽；`memorycore_explain` 看某条为什么落选 |
 | 配置改了没生效 | 配置在**库根**的 `config.json`，不是包里的 |
 | 写入老是被拒 | 那是四道闸在拦重复（⓪ 威胁扫描 → ① 指纹重复 → ② 近重复 → ③ 超长警告）。看返回里"跟哪条像、像多少" —— 真新事实就改写法 |
 

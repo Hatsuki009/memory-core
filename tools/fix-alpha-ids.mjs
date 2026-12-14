@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const ROOT = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 const NODES = path.join(ROOT, 'nodes', 'nodes.jsonl');
 const DRY = process.argv.includes('--dry');
 const ID_RE = /^n\d+$/;

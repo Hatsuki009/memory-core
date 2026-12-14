@@ -1,4 +1,4 @@
-// fishmem/src/sessions-sync.mjs —— 多源会话自动发现 + 后台增量同步 + 跨会话近期记忆
+// memorycore/src/sessions-sync.mjs —— 多源会话自动发现 + 后台增量同步 + 跨会话近期记忆
 //
 // 三大能力（全部零外部依赖，严守 collect / inject 会话双开关）：
 //   ① 自动发现与解析：扫描本机 ~/.dsh/sessions（zstd JSONL）及任意自定义 JSONL 目录，
@@ -89,7 +89,7 @@ function toIsoTime(v) {
   return localIso();
 }
 
-/** 把外部会话目录里的 `--D-Workspace-fishmem--` 清洗成可读工作区短名。 */
+/** 把外部会话目录里的 `--D-Workspace-memorycore--` 清洗成可读工作区短名。 */
 function prettyWorkspace(name) {
   const raw = String(name ?? '').replace(/^--|--$/g, '');
   if (!raw) return '默认工作区';
@@ -374,7 +374,7 @@ function inspectCandidate(c) {
 /**
  * 自动发现本机监控目录中的外部会话（默认取最近 40 个活跃会话，按时间倒序）。
  *
- * @param {string} root fishmem 库根（用于合并 session-flags 开关状态）
+ * @param {string} root memorycore 库根（用于合并 session-flags 开关状态）
  * @param {{watchDirs?: string[], limit?: number}} [opts]
  */
 export function discoverExternalSessions(root, opts = {}) {

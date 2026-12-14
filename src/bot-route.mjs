@@ -1,4 +1,4 @@
-// fishmem/src/bot-route.mjs —— Bot / 多客户端接入模式切换开关（默认反代 + 自动降级）
+// memorycore/src/bot-route.mjs —— Bot / 多客户端接入模式切换开关（默认反代 + 自动降级）
 //
 // 两种硬隔离方案一键切换，全部零软约束、错在明处：
 //   - proxy（默认）：走透明反代路径前缀 `http://127.0.0.1:3739/p/<personaId>/v1`（防中间层剥头串号）；
@@ -109,7 +109,7 @@ async function probeProxyHealth(proxyUrl, fetchFn) {
     });
     if (!res || !res.ok) return { ok: false, reason: `http-${res?.status ?? 0}` };
     const json = await res.json();
-    if (json?.service !== 'fishmem-proxy') return { ok: false, reason: 'not-fishmem-proxy' };
+    if (json?.service !== 'memorycore-proxy') return { ok: false, reason: 'not-memorycore-proxy' };
     return { ok: true, info: json };
   } catch (e) {
     const reason = e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : 'unreachable';

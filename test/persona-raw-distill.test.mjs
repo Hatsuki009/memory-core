@@ -19,7 +19,7 @@ import { appendRawTurn, rawBaseDirOf, rawFileOf, searchRaw } from '../src/raw.mj
 import { loadLibrary, writeNode } from '../src/store.mjs';
 
 function makeTmpRoot() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-persona-raw-distill-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-persona-raw-distill-'));
 }
 
 test('rawBaseDirOf / rawFileOf：默认走 raw/，非默认角色走 personas/<id>/raw/，非法 id 防穿越', () => {
@@ -277,7 +277,7 @@ test('proxy 热切指令：兼容行首 QQ 时间戳 + 【管理员】前缀，�
     const post = (content) =>
       fetch(`${url}/v1/chat/completions`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-fishmem-session': 'qq-main' },
+        headers: { 'content-type': 'application/json', 'x-memorycore-session': 'qq-main' },
         body: JSON.stringify({ model: 'mock', messages: [{ role: 'user', content }] }),
       }).then((r) => r.json());
 

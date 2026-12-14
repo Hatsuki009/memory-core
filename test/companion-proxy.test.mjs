@@ -9,8 +9,8 @@ import { test } from 'node:test';
 
 import { startCompanionProxy } from '../src/companion-proxy.mjs';
 
-test('伴随反代：正常启动、复用已有 fishmem-proxy、以及端口被占时自动降级并提示切回上游', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-companion-'));
+test('伴随反代：正常启动、复用已有 memorycore-proxy、以及端口被占时自动降级并提示切回上游', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-companion-'));
   writeFileSync(join(root, '00-永久.md'), '伴随反代测试永久档。', 'utf8');
 
   // 1. 正常随机端口启动
@@ -27,7 +27,7 @@ test('伴随反代：正常启动、复用已有 fishmem-proxy、以及端口被
     const h = await fetch(`http://127.0.0.1:${c1.port}/health`);
     assert.equal(h.status, 200);
 
-    // 2. 同端口再拉起一次：应识别为已有 fishmem-proxy 并优雅复用
+    // 2. 同端口再拉起一次：应识别为已有 memorycore-proxy 并优雅复用
     const cReuse = await startCompanionProxy({
       root,
       port: c1.port,
@@ -40,7 +40,7 @@ test('伴随反代：正常启动、复用已有 fishmem-proxy、以及端口被
     await c1.stop();
   }
 
-  // 3. 端口被非 fishmem 程序占用：绝不抛异常，自动降级并给出切回上游提示
+  // 3. 端口被非 memorycore 程序占用：绝不抛异常，自动降级并给出切回上游提示
   const blocker = createServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('other-app');

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/bin/mem.mjs —— CLI 入口
+// memorycore/bin/mem.mjs —— CLI 入口
 // 规格：记忆核设计 附录 C §7（子命令与退出码）、§8（id 发号）、§9（锁）
 //
 // M1b 第 5 步已收尾：init / write / config / search / inject / read-task / task set / stat / doctor 全部接线。
@@ -264,7 +264,7 @@ const USAGE = `mem ${PKG.version} —— 本地记忆核
   mem connect <客户端> [--dir <库根>] [--write] [--config-path <文件>] [--json]
                                       生成该客户端的 MCP 配置片段（不给 --write 只预览）
                                       客户端：${SUPPORTED_CLIENTS.join(', ')}
-                                      合并时只加 fishmem 这一格，别的 server 与顶层字段原样保留，
+                                      合并时只加 memorycore 这一格，别的 server 与顶层字段原样保留，
                                       覆盖前留 .bak；坏 JSON 绝不改写
   mem connect --check [--dir <库根>] [--json]
                                       真起一次 MCP 服务握手（initialize → tools/list → prompts/list），
@@ -872,12 +872,12 @@ function cmdInject(argv) {
   // **失败必须静默** —— 这份日志是旁路观测，绝不能用它挡住注入主流程。
   // 这条 try/catch 不是防御性编程：markInjected 内部已经吞了异常，
   // 这里再兜一层是因为**连 import 之外的东西坏了，聊天也得继续**（比如 root 是只读盘、
-  // 或者某个未来版本改了返回结构）。诊断信息只在 FISHMEM_USEGATE_DEBUG 时吐给 stderr。
+  // 或者某个未来版本改了返回结构）。诊断信息只在 MEMORYCORE_USEGATE_DEBUG 时吐给 stderr。
   try {
     const ug = markInjected(root, query, entry.ids, { confidence: r.confidence });
-    if (!ug.ok && process.env.FISHMEM_USEGATE_DEBUG) process.stderr.write(`usegate 未写入：${ug.error}\n`);
+    if (!ug.ok && process.env.MEMORYCORE_USEGATE_DEBUG) process.stderr.write(`usegate 未写入：${ug.error}\n`);
   } catch (e) {
-    if (process.env.FISHMEM_USEGATE_DEBUG) process.stderr.write(`usegate 异常：${e?.message ?? e}\n`);
+    if (process.env.MEMORYCORE_USEGATE_DEBUG) process.stderr.write(`usegate 异常：${e?.message ?? e}\n`);
   }
 
   // 回读最后一行校验（与写入路径同一条纪律，§5.3 规则 5）
@@ -2267,7 +2267,7 @@ function parseOnOff(v) {
 
 function cmdFlags(argv) {
   const { flags, rest } = parseArgv(['flags', ...argv]);
-  const root = resolve(flags.dir ?? flags.d ?? process.env.FISHMEM_DIR ?? join(process.cwd(), 'memory'));
+  const root = resolve(flags.dir ?? flags.d ?? process.env.MEMORYCORE_DIR ?? join(process.cwd(), 'memory'));
   const sub = rest[0] || 'list';
   const sid = rest[1] || flags.session || flags.sid || '';
   const defs = getFlagDefaults(root);
@@ -2335,7 +2335,7 @@ function cmdFlags(argv) {
 
 function cmdSync(argv) {
   const { flags } = parseArgv(['sync', ...argv]);
-  const root = resolve(flags.dir ?? flags.d ?? process.env.FISHMEM_DIR ?? join(process.cwd(), 'memory'));
+  const root = resolve(flags.dir ?? flags.d ?? process.env.MEMORYCORE_DIR ?? join(process.cwd(), 'memory'));
   const watchDirs = flags.src ? [resolve(String(flags.src))] : undefined;
   const summary = syncWatchedSessions(root, watchDirs ? { watchDirs } : {});
   if (flags.json) {
@@ -2659,7 +2659,7 @@ async function cmdEnhancer(argv) {
     const fmt = (name, x) =>
       `  ${name.padEnd(10)} ${x.configured ? (x.ok ? `✅ OK (${x.ms}ms)` : `❌ ${x.reason} (${x.ms}ms)`) : '— 未配置'}  [开关=${x.enabled ? '开' : '关'}]`;
     process.stdout.write(
-      `fishmem 检索增强体检（总开关：${r.enabled ? '开' : '关'}）\n`
+      `memorycore 检索增强体检（总开关：${r.enabled ? '开' : '关'}）\n`
       + `${fmt('expand', r.expand)}\n`
       + `${fmt('embedding', r.embedding)}\n`
       + `${fmt('rerank', r.rerank)}\n`,
@@ -2708,7 +2708,7 @@ async function cmdRoute(argv) {
       return EXIT.OK;
     }
     process.stdout.write(
-      `fishmem 接入路由配置（${root}）\n`
+      `memorycore 接入路由配置（${root}）\n`
       + `  主模式：${cfg.mode}（默认 proxy；可切 proxy / mcp / direct）\n`
       + `  降级兜底：${cfg.fallbackMode}（反代不可用时自动切回）\n`
       + `  反代基址：${cfg.proxyUrl}\n`

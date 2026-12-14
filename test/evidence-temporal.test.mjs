@@ -13,7 +13,7 @@ import { detectTemporalIntent, recencyScore } from '../src/score.mjs';
 import { loadLibrary, writeNode } from '../src/store.mjs';
 
 function makeTmpRoot() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-evidence-temporal-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-evidence-temporal-'));
 }
 
 test('writeNode：持久化 evidence 证据胶囊、stability 波动性与 rawRef/supersedes 谱系锚点', () => {
@@ -68,7 +68,7 @@ test('validateCandidates + prompt：抽取链路支持 evidence 与 stability �
 
   const { accepted } = validateCandidates([
     {
-      text: 'fishmem 反代默认绑定 127.0.0.1:3739 端口',
+      text: 'memorycore 反代默认绑定 127.0.0.1:3739 端口',
       kind: 'work',
       tags: ['3739'],
       evidence: '用户说：3739 端口钉死在回环口，别绑 0.0.0.0',
@@ -102,7 +102,7 @@ test('波动性感知时序打分：stable 远慢于 volatile 衰减，且查询
   assert.equal(detectTemporalIntent('现在模型代理用哪个端口'), 'recent');
   assert.equal(detectTemporalIntent('2024年当时我们用什么方案'), 'historical');
   assert.equal(detectTemporalIntent('以前最早的端口号是多少'), 'historical');
-  assert.equal(detectTemporalIntent('fishmem 的四道写入闸是什么'), 'neutral');
+  assert.equal(detectTemporalIntent('memorycore 的四道写入闸是什么'), 'neutral');
 
   // 端到端 retrieve：历史查询不让旧年份真相被时间衰减压过近期条目
   const items = [

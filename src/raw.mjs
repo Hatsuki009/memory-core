@@ -1,4 +1,4 @@
-// fishmem / src/raw.mjs —— 原文层（T3）：对话原文落盘 + 「上次到底怎么说的」按需反查
+// memorycore / src/raw.mjs —— 原文层（T3）：对话原文落盘 + 「上次到底怎么说的」按需反查
 //
 // ── 它是什么，不是什么 ──
 //
@@ -11,7 +11,7 @@
 //     · 这一层坏了/长得大，也只是磁盘的事 —— 检索、注入、打分一条都不读它。
 //
 //   所以这个文件的读入口**只有搜索这一个**（`searchRaw`），而且是「按需 + 过闸」的：
-//     · 只在有人明确追问「上次到底怎么说的」时才被调（MCP 的 `fishmem_raw_search`、
+//     · 只在有人明确追问「上次到底怎么说的」时才被调（MCP 的 `memorycore_raw_search`、
 //       CLI 的 `mem raw-search`），**不进常规检索链路** —— retrieve / inject / 打分一条都不读它；
 //     · 命中要过隐私闸：会话的注入开关关了就不给（闸在 bin/mem-mcp.mjs，不在这里）；
 //     · 它返回的是**证据**，不是记忆：不写回 nodes.jsonl、不参与打分、不被自动注入。
@@ -347,7 +347,7 @@ const EMPTY_RESULT = () => ({ hits: [], totalScanned: 0, truncated: false })
  *
  * 这条路径的用途只有一个：回答「上次到底怎么说的」。精选层（nodes.jsonl）装的是
  * 抽取+过闸之后的事实，「暗号是青苔」到那儿可能只剩「取书暗号」；原始措辞只有
- * 这一层有。所以它是**按需**的（MCP 的 fishmem_raw_search / CLI 的 mem raw-search），
+ * 这一层有。所以它是**按需**的（MCP 的 memorycore_raw_search / CLI 的 mem raw-search），
  * **不进** retrieve / inject / 自动注入任何一条链路（契约 P5-1 第 3 条反向卡的就是这个）。
  *
  * @param {string} root 库根

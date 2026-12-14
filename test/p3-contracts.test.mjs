@@ -35,7 +35,7 @@ const MEM_CLI = join(REPO, 'bin', 'mem.mjs');
 const MEM_MCP = join(REPO, 'bin', 'mem-mcp.mjs');
 
 function makeTempRoot() {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-p3-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-p3-'));
   mkdirSync(join(dir, 'nodes'), { recursive: true });
   return dir;
 }
@@ -43,8 +43,8 @@ function makeTempRoot() {
 describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作台', () => {
   it('P3-1：永久档候选优先级以 <库根>/00-永久.md 优先于 qq-bridge', () => {
     const root = makeTempRoot();
-    const prevEnv = process.env.FISHMEM_PINNED_FILE;
-    delete process.env.FISHMEM_PINNED_FILE;
+    const prevEnv = process.env.MEMORYCORE_PINNED_FILE;
+    delete process.env.MEMORYCORE_PINNED_FILE;
     try {
       resetPinnedCache();
       const cands = pinnedCandidates(root);
@@ -56,7 +56,7 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
       assert.ok(hit);
       assert.equal(resolve(hit.path), resolve(join(root, '00-永久.md')));
     } finally {
-      if (prevEnv !== undefined) process.env.FISHMEM_PINNED_FILE = prevEnv;
+      if (prevEnv !== undefined) process.env.MEMORYCORE_PINNED_FILE = prevEnv;
       resetPinnedCache();
       rmSync(root, { recursive: true, force: true });
     }
@@ -97,7 +97,7 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
     }
   });
 
-  it('P3-3：bin/mem-mcp.mjs 接通 fishmem_session_flags 并真实闸住读写', async () => {
+  it('P3-3：bin/mem-mcp.mjs 接通 memorycore_session_flags 并真实闸住读写', async () => {
     const root = makeTempRoot();
     try {
       writeFileSync(join(root, '00-永久.md'), '# 永久档\n- 我是独立测试鱼\n', 'utf8');
@@ -129,18 +129,18 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
 
       await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
       const listed = await rpc('tools/list', {});
-      assert.ok(listed.result.tools.some((t) => t.name === 'fishmem_session_flags'));
+      assert.ok(listed.result.tools.some((t) => t.name === 'memorycore_session_flags'));
 
       // 关掉 mcp-s1 的采集与注入
       const setRes = await rpc('tools/call', {
-        name: 'fishmem_session_flags',
+        name: 'memorycore_session_flags',
         arguments: { action: 'set', sessionId: 'mcp-s1', collect: false, inject: false },
       });
       assert.ok(!setRes.result.isError);
 
       // 注入已关 → persona_context 与 recall 都返回已关闭提示且不含记忆正文
       const ctxOff = await rpc('tools/call', {
-        name: 'fishmem_persona_context',
+        name: 'memorycore_persona_context',
         arguments: { query: '部署端口是多少', sessionId: 'mcp-s1' },
       });
       assert.match(ctxOff.result.content[0].text, /注入.*已关闭/);
@@ -148,7 +148,7 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
 
       // 采集已关 → remember 拒写
       const remOff = await rpc('tools/call', {
-        name: 'fishmem_remember',
+        name: 'memorycore_remember',
         arguments: { text: '这一条不该被写入', sessionId: 'mcp-s1' },
       });
       assert.equal(remOff.result.isError, true);
@@ -156,17 +156,17 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
 
       // 打开采集与注入后恢复正常
       await rpc('tools/call', {
-        name: 'fishmem_session_flags',
+        name: 'memorycore_session_flags',
         arguments: { action: 'set', sessionId: 'mcp-s1', collect: true, inject: true },
       });
       const ctxOn = await rpc('tools/call', {
-        name: 'fishmem_persona_context',
+        name: 'memorycore_persona_context',
         arguments: { query: '部署端口是多少', sessionId: 'mcp-s1' },
       });
       assert.match(ctxOn.result.content[0].text, /9091/);
 
       const remOn = await rpc('tools/call', {
-        name: 'fishmem_remember',
+        name: 'memorycore_remember',
         arguments: { text: '这条应该成功写入记忆核 8848', sessionId: 'mcp-s1' },
       });
       assert.ok(!remOn.result.isError);
@@ -245,7 +245,7 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
       const htmlRes = await fetch(`${base}/`);
       assert.equal(htmlRes.status, 200);
       const html = await htmlRes.text();
-      assert.match(html, /MemoryCore Studio|fishmem Studio/);
+      assert.match(html, /MemoryCore Studio|memorycore Studio/);
 
       // 保存带密钥的模型档案并验证脱敏（P3-7）
       const pRes = await fetch(`${base}/api/providers`, {
@@ -367,7 +367,7 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
 
   it('P3-8：自动发现 DSH(.zstd) / JSONL 会话、增量同步守采集开关、跨会话近期记忆联动与外部抽取', async () => {
     const root = makeTempRoot();
-    const watchDir = mkdtempSync(join(tmpdir(), 'fishmem-watch-'));
+    const watchDir = mkdtempSync(join(tmpdir(), 'memorycore-watch-'));
     const mockFetch = async (_url, init) => {
       const body = JSON.parse(init.body);
       return {
@@ -399,10 +399,10 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
     try {
       const nowMs = Date.now();
       // 1) 造一个真实格式的 DSH .zstd 会话（采集=开）
-      const dshDir = join(watchDir, '--D-WorkSpace-demo-fishmem--', 'session-dsh-open');
+      const dshDir = join(watchDir, '--D-WorkSpace-demo-memorycore--', 'session-dsh-open');
       mkdirSync(dshDir, { recursive: true });
       const dshLines = [
-        JSON.stringify({ type: 'session', id: 'session-dsh-open', cwd: 'D:/WorkSpace/demo/fishmem' }),
+        JSON.stringify({ type: 'session', id: 'session-dsh-open', cwd: 'D:/WorkSpace/demo/memorycore' }),
         JSON.stringify({ type: 'user/message', time: nowMs - 60_000, data: { source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'Current runtime context: should be ignored' }] } }),
         JSON.stringify({ type: 'user/message', time: nowMs - 50_000, data: { content: [{ type: 'text', text: '我们定一下下周上线本地模型网关的方案吧' }] } }),
         JSON.stringify({ type: 'assistant/message', time: nowMs - 40_000, data: { message: { content: [{ type: 'text', text: '好呀，先定 3738 端口统一转发 OpenAI 接口。' }] } } }),
@@ -484,7 +484,7 @@ describe('P3 契约：脱离 qq-bridge + 四端统一会话开关 + 独立工作
     const { createServer } = await import('node:http');
     const { appendRawTurn } = await import('../src/raw.mjs');
     const root = makeTempRoot();
-    const watchDir = mkdtempSync(join(tmpdir(), 'fishmem-p39-watch-'));
+    const watchDir = mkdtempSync(join(tmpdir(), 'memorycore-p39-watch-'));
 
     // 启动一个真实的本地 HTTP Mock ModelHub（验证 Studio 默认 globalThis.fetch 路径）
     const mockHub = createServer((req, res) => {

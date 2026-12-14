@@ -1,4 +1,4 @@
-// fishmem/src/import-card.mjs —— 超长角色卡一键无损拆三层导入器
+// memorycore/src/import-card.mjs —— 超长角色卡一键无损拆三层导入器
 //
 // 为什么要有这一层：
 //   动辄 5,000~20,000+ 字的超长角色卡直接塞进永久档会被 PINNED_MAX_CHARS(1000) 截断，

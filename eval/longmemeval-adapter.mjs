@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/eval/longmemeval-adapter.mjs —— ICLR 2025 LongMemEval 原生同口径评测适配器
+// memorycore/eval/longmemeval-adapter.mjs —— ICLR 2025 LongMemEval 原生同口径评测适配器
 //
 // 严格对齐原论文 Table 9 的检索层口径（零 LLM、零 Embedding、100% 原生 retrieve()）：
 //   · Session 级（Value = Session）：每个历史会话作为 1 条记忆节点，命中 answer_session_ids 计成功

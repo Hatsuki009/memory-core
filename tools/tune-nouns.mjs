@@ -38,7 +38,7 @@ const flag = (name, dflt = null) => {
   return v && !v.startsWith('-') ? v : true;
 };
 
-const ROOT = String(flag('root', process.env.FISHMEM_ROOT || '/path/to/fishmem/memory'));
+const ROOT = String(flag('root', process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory'));
 const SAMPLE = Number(flag('sample', 20)) || 20;
 const AS_JSON = argv.includes('--json');
 const WHY = flag('why', null);
@@ -53,7 +53,7 @@ const TIERS = thresholds.length ? thresholds : DEFAULT_THRESHOLDS;
 function readDocs() {
   const p = `${ROOT}/nodes/nodes.jsonl`;
   if (!fs.existsSync(p)) {
-    process.stderr.write(`找不到 ${p}\n用 --root 指定库根，或设 FISHMEM_ROOT。\n`);
+    process.stderr.write(`找不到 ${p}\n用 --root 指定库根，或设 MEMORYCORE_ROOT。\n`);
     process.exit(2);
   }
   const rows = fs.readFileSync(p, 'utf8')

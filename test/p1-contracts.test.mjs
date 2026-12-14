@@ -1,6 +1,6 @@
 // P1 端到端契约验收测试（总工验收红灯）
 //
-// 目标：将 fishmem 从「本地 BM25 知识库」升级为「跨模型人格记忆器官 + 可验证账本 + 标准 MCP 海马体」
+// 目标：将 memorycore 从「本地 BM25 知识库」升级为「跨模型人格记忆器官 + 可验证账本 + 标准 MCP 海马体」
 // 依据：《20261202-1105-T7跨模型性格评测v0与双注入盘点.md》与《20261202-1157-同类项目对比汇总.md》
 // 纪律：
 //   · 全程只在系统临时目录（mkdtempSync）运行，绝不触碰真实 memory/
@@ -38,7 +38,7 @@ const runNode = (script, args = [], opts = {}) => {
 };
 
 const makeTmpLib = (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-p1-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-p1-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const r = runNode(BIN, ['init', '--dir', dir]);
   assert.equal(r.code, 0, `init 失败：${r.stderr}`);
@@ -151,15 +151,15 @@ test('P1-2 [常驻层拆离] chat 态自动剥离永久档运维条款与系统�
   assert.match(workPinned, /D:\\WorkSpace\\demo-app/, 'work 态应保留工程路径纪律');
   assert.match(workPinned, /子代理/, 'work 态应保留子代理派活纪律');
 
-  // 2) 插件端到端联动（通过临时库 00-永久.md + FISHMEM_PINNED_FILE）
+  // 2) 插件端到端联动（通过临时库 00-永久.md + MEMORYCORE_PINNED_FILE）
   const pinFile = join(dir, '00-永久.md');
   writeFileSync(pinFile, samplePinned, 'utf8');
-  const prevEnv = process.env.FISHMEM_PINNED_FILE;
-  process.env.FISHMEM_PINNED_FILE = pinFile;
+  const prevEnv = process.env.MEMORYCORE_PINNED_FILE;
+  process.env.MEMORYCORE_PINNED_FILE = pinFile;
   pluginTest.pinned.resetPinnedCache();
   t.after(() => {
-    if (prevEnv === undefined) delete process.env.FISHMEM_PINNED_FILE;
-    else process.env.FISHMEM_PINNED_FILE = prevEnv;
+    if (prevEnv === undefined) delete process.env.MEMORYCORE_PINNED_FILE;
+    else process.env.MEMORYCORE_PINNED_FILE = prevEnv;
     pluginTest.pinned.resetPinnedCache();
   });
 
@@ -301,17 +301,17 @@ test('P1-5 [MCP 海马体接口] bin/mem-mcp.mjs 支持标准 stdio JSON-RPC 2.0
     {
       jsonrpc: '2.0', id: 3, method: 'tools/call',
       params: {
-        name: 'fishmem_remember',
+        name: 'memorycore_remember',
         arguments: { text: '反重力跨平台联调端口定为 38910，通过 MCP 协议读取记忆核', kind: 'work', tags: ['MCP', '38910'] },
       },
     },
     {
       jsonrpc: '2.0', id: 4, method: 'tools/call',
-      params: { name: 'fishmem_recall', arguments: { query: 'MCP 跨平台联调端口 38910 是多少' } },
+      params: { name: 'memorycore_recall', arguments: { query: 'MCP 跨平台联调端口 38910 是多少' } },
     },
     {
       jsonrpc: '2.0', id: 5, method: 'tools/call',
-      params: { name: 'fishmem_persona_context', arguments: { query: '帮我查一下 MCP 端口 38910 配置' } },
+      params: { name: 'memorycore_persona_context', arguments: { query: '帮我查一下 MCP 端口 38910 配置' } },
     },
   ];
 
@@ -330,20 +330,20 @@ test('P1-5 [MCP 海马体接口] bin/mem-mcp.mjs 支持标准 stdio JSON-RPC 2.0
   const byId = new Map(resps.map((x) => [x.id, x]));
 
   // id=1 initialize
-  assert.equal(byId.get(1)?.result?.serverInfo?.name, 'fishmem-mcp');
+  assert.equal(byId.get(1)?.result?.serverInfo?.name, 'memorycore-mcp');
   // id=2 tools/list
   const toolNames = (byId.get(2)?.result?.tools ?? []).map((x) => x.name);
-  for (const need of ['fishmem_recall', 'fishmem_remember', 'fishmem_persona_context', 'fishmem_explain', 'fishmem_ledger']) {
+  for (const need of ['memorycore_recall', 'memorycore_remember', 'memorycore_persona_context', 'memorycore_explain', 'memorycore_ledger']) {
     assert.ok(toolNames.includes(need), `MCP tools/list 缺少工具 ${need}，实际：${toolNames.join(', ')}`);
   }
   // id=3 remember
-  assert.ok(!byId.get(3)?.result?.isError, `fishmem_remember 失败：${JSON.stringify(byId.get(3))}`);
+  assert.ok(!byId.get(3)?.result?.isError, `memorycore_remember 失败：${JSON.stringify(byId.get(3))}`);
   // id=4 recall
   const recallText = byId.get(4)?.result?.content?.[0]?.text ?? '';
-  assert.match(recallText, /38910/, `fishmem_recall 未找回刚写入的记忆：${recallText}`);
+  assert.match(recallText, /38910/, `memorycore_recall 未找回刚写入的记忆：${recallText}`);
   // id=5 persona_context
   const ctxText = byId.get(5)?.result?.content?.[0]?.text ?? '';
-  assert.match(ctxText, /38910/, `fishmem_persona_context 未包含召回记忆：${ctxText}`);
+  assert.match(ctxText, /38910/, `memorycore_persona_context 未包含召回记忆：${ctxText}`);
 });
 
 // ────────────────────────── P1-6：收尾项（emoji 安全裁切 + 元数据对齐 + 孤岛守卫） ──────────────────────────

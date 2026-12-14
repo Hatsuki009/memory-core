@@ -38,7 +38,7 @@ const SAMPLE_CARD = `角色卡：星海猫猫测试版
 `;
 
 test('importCardToPersona：本地启发式三层拆卡 + 独立隔离 + 禁止覆盖 default', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-import-card-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-import-card-'));
   writeFileSync(join(root, '00-永久.md'), '这是默认角色主永久档，绝不允许被覆盖。', 'utf8');
 
   try {
@@ -92,7 +92,7 @@ test('importCardToPersona：本地启发式三层拆卡 + 独立隔离 + 禁止�
 });
 
 test('importCardToPersona：LLM 精拆路径（mock fetch）与 CLI 端到端', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-import-llm-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-import-llm-'));
   const cardFile = join(root, 'my-card.md');
   writeFileSync(cardFile, SAMPLE_CARD, 'utf8');
 

@@ -1,4 +1,4 @@
-// dsh-fishmem / policy.js —— 自动写入的**策略闸**（从 qq-bridge 搬来的，不是重写）
+// dsh-memorycore / policy.js —— 自动写入的**策略闸**（从 qq-bridge 搬来的，不是重写）
 //
 // ── 来历（2026-12-01）──
 //

@@ -1,4 +1,4 @@
-// fishmem/src/threats.mjs —— 轻量威胁扫描（写入侧拒绝 + 注入前占位符处理）
+// memorycore/src/threats.mjs —— 轻量威胁扫描（写入侧拒绝 + 注入前占位符处理）
 //
 // 对标 dsh-long-term-memory 的 lib/threats.js（它的 README 就一句话：
 // 「轻量威胁模式扫描（写入拒绝 + 注入占位符）」），这里把两件事分开做：

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/tools/seed-exemplars.mjs —— 言行示范种子提取工具（P2-2，2026-12-02）
+// memorycore/tools/seed-exemplars.mjs —— 言行示范种子提取工具（P2-2，2026-12-02）
 //
 // ── 它是干什么的 ──
 //
@@ -37,7 +37,7 @@
 //   node tools/seed-exemplars.mjs --preset-draft       # 导出草案到 <库根>/review/
 //   node tools/seed-exemplars.mjs --apply --dir <库根> # 真写入 persona/exemplars.jsonl
 //
-// 库根解析：`--dir` > 环境变量 `FISHMEM_DIR` > `<仓库根>/memory`
+// 库根解析：`--dir` > 环境变量 `MEMORYCORE_DIR` > `<仓库根>/memory`
 // （与 bin/mem-mcp.mjs 的 memoryRoot() 同一优先级；bin/mem.mjs 用 cwd/memory，
 //   那个口径依赖"在哪个目录敲命令"，对工具不友好，这里跟 MCP 那一路对齐）。
 
@@ -175,7 +175,7 @@ const USAGE = `seed-exemplars ${VERSION} —— 言行示范种子提取工具
 
 选项：
   --dir <库根>      库根（其下有 persona/、raw/、review/）
-                    优先级：--dir > 环境变量 FISHMEM_DIR > <仓库根>/memory
+                    优先级：--dir > 环境变量 MEMORYCORE_DIR > <仓库根>/memory
   --from-raw <记忆根>
                     原始对话根；它的下一层要是 raw/YYYYMM/*.jsonl
                     相对路径按**当前目录**解析
@@ -291,7 +291,7 @@ function parseArgs(argv) {
 }
 
 /**
- * 库根解析：`--dir` > `FISHMEM_DIR` > `<仓库根>/memory`。
+ * 库根解析：`--dir` > `MEMORYCORE_DIR` > `<仓库根>/memory`。
  *
  * 与 bin/mem-mcp.mjs 的 memoryRoot() 同一优先级。相对路径一律按**当前目录**解析，
  * 这样 `--dir ./tmp-lib` 在哪儿敲都指向"我现在站的地方"，符合命令行直觉。
@@ -299,7 +299,7 @@ function parseArgs(argv) {
 function resolveRoot(dirFlag) {
   const fromFlag = String(dirFlag ?? '').trim();
   if (fromFlag) return resolve(process.cwd(), fromFlag);
-  const fromEnv = String(process.env.FISHMEM_DIR ?? '').trim();
+  const fromEnv = String(process.env.MEMORYCORE_DIR ?? '').trim();
   if (fromEnv) return resolve(process.cwd(), fromEnv);
   return join(REPO_ROOT, 'memory');
 }

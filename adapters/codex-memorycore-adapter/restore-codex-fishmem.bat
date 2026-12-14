@@ -2,7 +2,7 @@
 setlocal
 chcp 65001 >nul
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0restore-codex-fishmem.ps1" %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0restore-codex-memorycore.ps1" %*
 set "RESTORE_EXIT=%ERRORLEVEL%"
 
 echo.

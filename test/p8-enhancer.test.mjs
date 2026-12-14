@@ -105,7 +105,7 @@ test('P8-1. 配置校验：enhancer 与 embedding 新字段强校验且默认全
 });
 
 test('P8-2. 纯文件增量向量层：首次全算 → 二次零调用复用 → 新增增量算 1 条 → 换模型全重算', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p8-vec-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p8-vec-'));
   const mock = await startMockEnhancerServer();
   try {
     writeNode(root, { text: 'ComfyUI 出图把 denoise 从 0.8 降到 0.6 更清晰', kind: 'work', tags: ['ComfyUI', 'denoise'] });
@@ -130,7 +130,7 @@ test('P8-2. 纯文件增量向量层：首次全算 → 二次零调用复用 �
     assert.equal(mock.stats.embedCalls, callsBefore);
 
     // 3. 新增 1 条，只增量计算 1 条
-    writeNode(root, { text: 'fishmem 反代默认监听 3739 端口', kind: 'work', tags: ['proxy', '3739'] });
+    writeNode(root, { text: 'memorycore 反代默认监听 3739 端口', kind: 'work', tags: ['proxy', '3739'] });
     const lib2 = loadLibrary(root);
     const s3 = await syncVectors(root, lib2.items, (t) => embedTexts(t, embCfg), { model: 'bge-m3-v1' });
     assert.equal(s3.ok, true);
@@ -150,13 +150,13 @@ test('P8-2. 纯文件增量向量层：首次全算 → 二次零调用复用 �
 });
 
 test('P8-3 & P8-4. A+B 全开穿透 BM25 零字面重合死穴，精排置顶，并可体检', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p8-ab-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p8-ab-'));
   const mock = await startMockEnhancerServer();
   try {
     writeNode(root, { text: 'ComfyUI 参数调整：denoise 改成 0.6 后画面清晰很多', kind: 'work', tags: ['ComfyUI', 'denoise'] });
     writeNode(root, { text: '星露谷夏天种蓝莓收获噼里啪啦超解压', kind: 'life', tags: ['星露谷'] });
     writeNode(root, { text: '今天中午做了番茄炒蛋配米饭', kind: 'life', tags: ['做饭'] });
-    writeNode(root, { text: 'fishmem 透明反代绑定 127.0.0.1:3739 端口', kind: 'work', tags: ['proxy'] });
+    writeNode(root, { text: 'memorycore 透明反代绑定 127.0.0.1:3739 端口', kind: 'work', tags: ['proxy'] });
 
     const lib = loadLibrary(root);
     const query = '上次画图太糊了怎么调'; // 与库内 "ComfyUI / denoise" 几乎零字面重合！
@@ -196,10 +196,10 @@ test('P8-3 & P8-4. A+B 全开穿透 BM25 零字面重合死穴，精排置顶，
 });
 
 test('P8-5. 超时与 503 故障自动无感降级回原生 BM25，绝不报错卡死', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p8-fallback-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p8-fallback-'));
   const slowMock = await startMockEnhancerServer({ delayMs: 220 });
   try {
-    writeNode(root, { text: 'fishmem 反代默认端口是 3739 仅绑本机回环', kind: 'work', tags: ['fishmem', '3739'] });
+    writeNode(root, { text: 'memorycore 反代默认端口是 3739 仅绑本机回环', kind: 'work', tags: ['memorycore', '3739'] });
     const lib = loadLibrary(root);
     const cfg = mergeConfig({
       embedding: { endpoint: slowMock.url, model: 'm', timeoutMs: 60 },
@@ -210,7 +210,7 @@ test('P8-5. 超时与 503 故障自动无感降级回原生 BM25，绝不报错�
       },
     });
 
-    const r = await retrieveEnhanced(root, lib.items, 'fishmem 端口 3739', cfg);
+    const r = await retrieveEnhanced(root, lib.items, 'memorycore 端口 3739', cfg);
     assert.equal(r.trace.expand.status, 'timeout');
     assert.equal(r.trace.rerank.status, 'timeout');
     assert.ok(r.items.length >= 1, '全部外部增强超时后应自动退回 BM25 命中');
@@ -222,7 +222,7 @@ test('P8-5. 超时与 503 故障自动无感降级回原生 BM25，绝不报错�
 });
 
 test('P8-6. CLI mem enhancer check/sync-vectors 与 mem-proxy 增强透传端到端', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-p8-e2e-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-p8-e2e-'));
   const mock = await startMockEnhancerServer();
   try {
     writeNode(root, { text: 'ComfyUI 出图糊时把 denoise 调到 0.6', kind: 'work', tags: ['ComfyUI', 'denoise'] });

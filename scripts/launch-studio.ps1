@@ -1,4 +1,4 @@
-﻿# fishmem Studio 一键静默启动脚本（无黑框后台常驻、防重复启动，已运行则直接打开浏览器）
+﻿# memorycore Studio 一键静默启动脚本（无黑框后台常驻、防重复启动，已运行则直接打开浏览器）
 param(
   [int]$Port = 3737,
   [string]$BindHost = "127.0.0.1",
@@ -28,8 +28,8 @@ if (Test-StudioReady) {
 
 Set-Location $RepoRoot
 $nodeCmd = $null
-if ($env:FISHMEM_NODE_PATH -and (Test-Path $env:FISHMEM_NODE_PATH)) {
-  $nodeCmd = $env:FISHMEM_NODE_PATH
+if ($env:MEMORYCORE_NODE_PATH -and (Test-Path $env:MEMORYCORE_NODE_PATH)) {
+  $nodeCmd = $env:MEMORYCORE_NODE_PATH
 }
 if (-not $nodeCmd) {
   $nodeCmd = (Get-Command node -ErrorAction SilentlyContinue).Source
@@ -41,9 +41,9 @@ if (-not $nodeCmd) {
 }
 
 # 彻底静默无窗口后台拉起服务（不占任务栏窗口，关掉浏览器网页也绝不断开服务）
-$env:FISHMEM_HOST = $BindHost
-$env:FISHMEM_PORT = "$Port"
-$env:FISHMEM_NODE_PATH = $nodeCmd
+$env:MEMORYCORE_HOST = $BindHost
+$env:MEMORYCORE_PORT = "$Port"
+$env:MEMORYCORE_NODE_PATH = $nodeCmd
 $silentVbs = Join-Path $PSScriptRoot "launch-studio-silent.vbs"
 
 if (Test-Path $silentVbs) {

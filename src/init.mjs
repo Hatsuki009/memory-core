@@ -171,7 +171,7 @@ export function renderClientSnippets(dir, clients = CLIENT_ORDER) {
       location: meta.location,
       config: {
         mcpServers: {
-          fishmem: {
+          memorycore: {
             command: entry.command,
             args: [...entry.args],
           },

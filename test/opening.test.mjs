@@ -30,7 +30,7 @@ import {
 } from '../src/opening.mjs';
 import { mergeConfig } from '../src/config.mjs';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'fishmem-opening-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'memorycore-opening-'));
 
 /** 造一个「有内容」的库：任务卡 + 3 条叙事。owner 默认给 plugin（要测的就是它做的情况） */
 function makeLib(root, opts = {}) {

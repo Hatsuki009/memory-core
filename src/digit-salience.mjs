@@ -1,4 +1,4 @@
-// fishmem/src/digit-salience.mjs —— 数字类 token 的「被提起频率」动态调节
+// memorycore/src/digit-salience.mjs —— 数字类 token 的「被提起频率」动态调节
 //
 // 动机（2026-11-28 主人定）：
 //   纯数字当硬标识是一刀切的 —— `BV1k7nm6ze12` 该给加成，`2000`（每月免费额度）不该。

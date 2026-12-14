@@ -1,4 +1,4 @@
-// dsh-fishmem / extract.js —— 自动抽取的**提示词 + 解析 + 质量闸**（从 qq-bridge 搬来的）
+// dsh-memorycore / extract.js —— 自动抽取的**提示词 + 解析 + 质量闸**（从 qq-bridge 搬来的）
 //
 // ── 来历（2026-12-01）──
 //

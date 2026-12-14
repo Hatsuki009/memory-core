@@ -1,4 +1,4 @@
-// fishmem/src/attribution.mjs —— 引用归因（P1-4，2026-12-02）
+// memorycore/src/attribution.mjs —— 引用归因（P1-4，2026-12-02）
 //
 // 要回答的问题：这一轮**注入过**的几条记忆里，模型实际用上了哪几条？
 //

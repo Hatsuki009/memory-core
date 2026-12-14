@@ -1,4 +1,4 @@
-// fishmem/src/opening.mjs —— 首轮整块注入（2026-11-29）
+// memorycore/src/opening.mjs —— 首轮整块注入（2026-11-29）
 //
 // ══════════════════════════════════════════════════════════════
 // ✅ 接线状态（2026-11-30 更新）：**桥接侧已接上。**
@@ -69,7 +69,7 @@ import { taskForInject } from './task.mjs';
 import { localIso, localMonth, parseIso } from './time.mjs';
 
 /** 首轮块首行的固定标记。防重复注入的第二层保险就靠这 8 个字。 */
-export const OPENING_MARK = '【首轮·fishmem】';
+export const OPENING_MARK = '【首轮·memorycore】';
 
 /** 桥接开工包的标记。**只读比对，我们永不产出它**（产出了就成了"我们是桥接"）。 */
 export const BRIDGE_MARK = '【开工包】';
@@ -159,7 +159,7 @@ const openingCfgOf = (cfg) => cfg?.opening ?? mergeConfig({}).opening;
  * （`--dir` 随便指），所以必须补上，否则拿 A 库的标记去挡 B 库的首轮。
  *
  * 组成（三段都要，缺一段就会在某种场景下错判）：
- *   · 库根绝对路径 —— 换了库根（切 FISHMEM_ROOT、init 了新库）→ 翻页。
+ *   · 库根绝对路径 —— 换了库根（切 MEMORYCORE_ROOT、init 了新库）→ 翻页。
  *     用 resolve() 而不是原样字符串：`./memory` 和 `memory/` 指向同一处，
  *     不该被当成两个库。
  *   · 事实库第一条 id —— 库被**整体换掉**（拿别的库覆盖、onboard 重跑）时，
@@ -687,10 +687,10 @@ export function logOpening(root, entry) {
     const dir = join(String(root ?? ''), 'logs');
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, `opening-${localMonth()}.jsonl`), `${JSON.stringify(entry)}\n`, 'utf8');
-    if (process.env.FISHMEM_OPENING_DEBUG) process.stderr.write(`[opening] ${JSON.stringify(entry)}\n`);
+    if (process.env.MEMORYCORE_OPENING_DEBUG) process.stderr.write(`[opening] ${JSON.stringify(entry)}\n`);
     return { ok: true };
   } catch (e) {
-    if (process.env.FISHMEM_OPENING_DEBUG) process.stderr.write(`[opening] 日志写不进去：${e?.message ?? e}\n`);
+    if (process.env.MEMORYCORE_OPENING_DEBUG) process.stderr.write(`[opening] 日志写不进去：${e?.message ?? e}\n`);
     return { ok: false, error: e?.message ?? String(e) };
   }
 }

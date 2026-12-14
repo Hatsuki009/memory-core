@@ -2,7 +2,7 @@
 //
 // 涵盖：
 //   P5-1：src/raw.mjs 原话按需反查（searchRaw：BM25 命中 + 上下文邻轮 + 旁路不抛 + 不污染常规 retrieve）
-//   P5-2：MCP fishmem_raw_search（第 8 个工具）+ CLI mem raw-search 端到端闭环
+//   P5-2：MCP memorycore_raw_search（第 8 个工具）+ CLI mem raw-search 端到端闭环
 //   P5-3：src/wakeup.mjs 零成本「醒来感知」开场块 + Studio / MCP 接线（短间隔静默、长间隔产出）
 //   P5-4：Studio 记忆体检与一键快照/回滚 API（/api/health、/api/snapshots、/api/snapshots/restore）+ UI 入口
 //   P5-5：外部权威评测集适配器 eval/locomo-adapter.mjs（标准 LoCoMo schema：记忆检索 + raw 反查 + 对抗拒答率）
@@ -32,7 +32,7 @@ const MEM_CLI = join(REPO, 'bin', 'mem.mjs');
 const MEM_MCP = join(REPO, 'bin', 'mem-mcp.mjs');
 const toUrl = (p) => `file:///${p.replace(/\\/g, '/')}`;
 
-function makeTempRoot(prefix = 'fishmem-p5-') {
+function makeTempRoot(prefix = 'memorycore-p5-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   mkdirSync(join(dir, 'nodes'), { recursive: true });
   return dir;
@@ -84,7 +84,7 @@ describe('P5 契约：原话反查 + 醒来感知 + Studio 体检快照 + 外部
     }
   });
 
-  it('P5-2：MCP fishmem_raw_search（第 8 个工具）与 CLI mem raw-search 端到端闭环', async () => {
+  it('P5-2：MCP memorycore_raw_search（第 8 个工具）与 CLI mem raw-search 端到端闭环', async () => {
     const root = makeTempRoot();
     try {
       const ts = '2026-12-01T14:20:00+08:00';
@@ -131,10 +131,10 @@ describe('P5 契约：原话反查 + 醒来感知 + Studio 体检快照 + 外部
 
       await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'p5', version: '1' } });
       const listed = await rpc('tools/list', {});
-      assert.ok(listed.result.tools.some((t) => t.name === 'fishmem_raw_search'), 'MCP 必须注册 fishmem_raw_search 工具');
+      assert.ok(listed.result.tools.some((t) => t.name === 'memorycore_raw_search'), 'MCP 必须注册 memorycore_raw_search 工具');
 
       const found = await rpc('tools/call', {
-        name: 'fishmem_raw_search',
+        name: 'memorycore_raw_search',
         arguments: { query: '防风煤气炉', contextTurns: 1 },
       });
       assert.ok(!found.result.isError);
@@ -142,7 +142,7 @@ describe('P5 契约：原话反查 + 醒来感知 + Studio 体检快照 + 外部
 
       // 关闭注入的会话传 sessionId 时必须被闸住，不泄露私密原话
       const blocked = await rpc('tools/call', {
-        name: 'fishmem_raw_search',
+        name: 'memorycore_raw_search',
         arguments: { query: '889911', sessionId: 'sess-closed' },
       });
       assert.doesNotMatch(blocked.result.content[0].text, /889911/);

@@ -19,7 +19,7 @@ const run = (args, opts = {}) => {
   return { code: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 };
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'fishmem-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'memorycore-'));
 
 test('K1. mem init 建出四层目录与骨架文件', (t) => {
   const dir = tmp();

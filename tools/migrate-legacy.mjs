@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// fishmem/tools/migrate-legacy.mjs —— 把 M0 的「邻域索引」搬进 fishmem 的节点格式
+// memorycore/tools/migrate-legacy.mjs —— 把 M0 的「邻域索引」搬进 memorycore 的节点格式
 //
 // 为什么需要它：桥上那套 20e 邻域索引（state/agents/memory/nodes/NN.jsonl，807 条）
-// 字段是 {id,text,tags,refs,src}，fishmem 的节点契约是
+// 字段是 {id,text,tags,refs,src}，memorycore 的节点契约是
 // {v,id,text,kind,tags,source,created,weight,dead,supersededBy}。
 // 少了 kind/created/v/source，检索侧的配额（work floor）、时间衰减全都不成立；
 // 也不该让检索跑在一份「格式不对但碰巧能读」的数据上。
@@ -10,10 +10,10 @@
 // 铁律（99d §12）：
 //   1. **迁移不允许改原文一个字** —— text 原样抄，一个字都不动。
 //   2. 保留原 id（只做大小写归一：N7019 → n7019，好让 store 的 n<digits> 快筛认得出）。
-//   3. 源目录只读，一个字节都不写；产物写进目标根（默认 fishmem/memory）。
+//   3. 源目录只读，一个字节都不写；产物写进目标根（默认 memorycore/memory）。
 //
 // 用法：
-//   node tools/migrate-legacy.mjs                       # 默认从 qq-bridge 的库搬进 fishmem/memory
+//   node tools/migrate-legacy.mjs                       # 默认从 qq-bridge 的库搬进 memorycore/memory
 //   node tools/migrate-legacy.mjs --from <dir> --to <root> --dry
 //
 // 产物：<root>/nodes/nodes.jsonl（全量重写）+ <root>/logs/migrate-legacy-<日期>.json（对账）
@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const HERE = fileURLToPath(new URL('../', import.meta.url)); // fishmem/
+const HERE = fileURLToPath(new URL('../', import.meta.url)); // memorycore/
 
 // 册号 → kind。99d §12 点名的三条（95→work、45→life、40→style）照抄，
 // 其余按「这册讲的是什么」判：桥接/机器/计费/史实/待办都是工作事实；

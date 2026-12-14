@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/scripts/ensure-studio.mjs —— 跨平台防重复静默后台确保运行器（无黑框、不占任务栏窗口）
+// memorycore/scripts/ensure-studio.mjs —— 跨平台防重复静默后台确保运行器（无黑框、不占任务栏窗口）
 //
 // 职责：
 //   1. 先探活 http://127.0.0.1:3737/api/health（兼容回退 /api/state），已运行则直接退出 (code 0)
@@ -15,9 +15,9 @@ const REPO_ROOT = resolve(HERE, '..');
 const BIN_ENTRY = resolve(REPO_ROOT, 'bin', 'mem-ui.mjs');
 const SILENT_VBS = resolve(HERE, 'launch-studio-silent.vbs');
 
-const host = process.env.FISHMEM_HOST || '127.0.0.1';
-const port = Number(process.env.FISHMEM_PORT || 3737);
-const memDir = process.env.FISHMEM_DIR ? resolve(process.env.FISHMEM_DIR) : resolve(REPO_ROOT, 'memory');
+const host = process.env.MEMORYCORE_HOST || '127.0.0.1';
+const port = Number(process.env.MEMORYCORE_PORT || 3737);
+const memDir = process.env.MEMORYCORE_DIR ? resolve(process.env.MEMORYCORE_DIR) : resolve(REPO_ROOT, 'memory');
 const baseUrl = `http://${host}:${port}`;
 const quiet = process.argv.includes('--quiet') || process.argv.includes('-q');
 
@@ -35,12 +35,12 @@ async function isReady(timeoutMs = 1200) {
 
 async function main() {
   if (await isReady(1000)) {
-    if (!quiet) console.log(`[fishmem] Studio 已在后台静默运行: ${baseUrl}`);
+    if (!quiet) console.log(`[memorycore] Studio 已在后台静默运行: ${baseUrl}`);
     return;
   }
 
   const childArgs = [BIN_ENTRY, '--host', host, '--port', String(port)];
-  if (process.env.FISHMEM_DIR) {
+  if (process.env.MEMORYCORE_DIR) {
     childArgs.push('--dir', memDir);
   }
 
@@ -53,10 +53,10 @@ async function main() {
       stdio: 'ignore',
       env: {
         ...process.env,
-        FISHMEM_HOST: host,
-        FISHMEM_PORT: String(port),
-        FISHMEM_DIR: memDir,
-        FISHMEM_NODE_PATH: process.execPath,
+        MEMORYCORE_HOST: host,
+        MEMORYCORE_PORT: String(port),
+        MEMORYCORE_DIR: memDir,
+        MEMORYCORE_NODE_PATH: process.execPath,
       },
     });
     child.unref();
@@ -83,13 +83,13 @@ async function main() {
   for (let i = 0; i < 24; i += 1) {
     await new Promise((r) => setTimeout(r, 250));
     if (await isReady(1000)) {
-      if (!quiet) console.log(`[fishmem] Studio 后台静默启动成功: ${baseUrl}`);
+      if (!quiet) console.log(`[memorycore] Studio 后台静默启动成功: ${baseUrl}`);
       return;
     }
   }
 
   if (!quiet) {
-    console.error(`[fishmem] Studio 后台拉起超时，请检查端口 ${port} 是否被占用`);
+    console.error(`[memorycore] Studio 后台拉起超时，请检查端口 ${port} 是否被占用`);
   }
   process.exitCode = 1;
 }

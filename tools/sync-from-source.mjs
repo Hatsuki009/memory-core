@@ -1,5 +1,5 @@
 // 增量同步：把源库（qq-bridge/state/agents/memory/nodes/*.jsonl）里
-// 核（fishmem/memory）还没有的条目补进来。
+// 核（memorycore/memory）还没有的条目补进来。
 //
 // 为什么不用 tools/migrate-legacy.mjs：那个是整体覆盖（writeFileSync 重写 nodes.jsonl），
 // 只能在空库上用一次。补录必须走 writeNode() —— 发号、三道闸、回读校验都在里面，
@@ -14,8 +14,8 @@ import path from 'node:path';
 import { writeNode, loadLibrary } from '../src/store.mjs';
 import { mergeConfig } from '../src/config.mjs';
 
-const ROOT = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
-const SRC = process.env.FISHMEM_SRC
+const ROOT = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
+const SRC = process.env.MEMORYCORE_SRC
   || '/path/to/qq-bridge/state/agents/memory/nodes';
 
 const DRY = process.argv.includes('--dry');

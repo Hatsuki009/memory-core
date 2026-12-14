@@ -4,7 +4,7 @@ import { retrieve } from '../src/retrieve.mjs';
 import { mergeConfig } from '../src/config.mjs';
 import fs from 'node:fs';
 
-const LIB = '/path/to/fishmem/memory';
+const LIB = '/path/to/memorycore/memory';
 const raw = JSON.parse(fs.readFileSync(`${LIB}/config.json`, 'utf8'));
 const { items } = loadLibrary(LIB);
 const QS = [

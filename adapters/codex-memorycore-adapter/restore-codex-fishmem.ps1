@@ -8,7 +8,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $source = Join-Path $root "backup\config.toml.before-integration"
 $codexHome = Join-Path $env:USERPROFILE ".codex"
 $config = Join-Path $codexHome "config.toml"
-$startup = Join-Path ([Environment]::GetFolderPath("Startup")) "codex-fishmem-adapter.vbs"
+$startup = Join-Path ([Environment]::GetFolderPath("Startup")) "codex-memorycore-adapter.vbs"
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 
 if (-not (Test-Path -LiteralPath $source)) {
@@ -19,7 +19,7 @@ if (-not (Test-Path -LiteralPath $config)) {
 }
 
 $adapterProcesses = Get-CimInstance Win32_Process | Where-Object {
-  $_.Name -eq "node.exe" -and $_.CommandLine -like "*codex-fishmem-adapter*server.mjs*"
+  $_.Name -eq "node.exe" -and $_.CommandLine -like "*codex-memorycore-adapter*server.mjs*"
 }
 
 if ($DryRun) {
@@ -35,7 +35,7 @@ foreach ($process in $adapterProcesses) {
   Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
 }
 
-Copy-Item -LiteralPath $config -Destination (Join-Path $codexHome "config.toml.bak-before-fishmem-restore-$stamp") -Force
+Copy-Item -LiteralPath $config -Destination (Join-Path $codexHome "config.toml.bak-before-memorycore-restore-$stamp") -Force
 
 if (Test-Path -LiteralPath $startup) {
   Remove-Item -LiteralPath $startup -Force
@@ -51,10 +51,10 @@ if ($restored -notmatch '(?m)^model_provider = "magpie"\s*$') {
 }
 
 Write-Host ""
-Write-Host "Codex fishmem adapter rollback complete." -ForegroundColor Green
+Write-Host "Codex memorycore adapter rollback complete." -ForegroundColor Green
 Write-Host "Adapter processes stopped: $(@($adapterProcesses).Count)"
 Write-Host "Startup entry removed: $startup"
 Write-Host "Config restored from: $source"
-Write-Host "Current config backup: config.toml.bak-before-fishmem-restore-$stamp"
+Write-Host "Current config backup: config.toml.bak-before-memorycore-restore-$stamp"
 Write-Host "Fully exit and reopen Codex so the restored config takes effect."
 exit 0

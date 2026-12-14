@@ -10,7 +10,7 @@ import { savePersona } from '../src/personas.mjs';
 import { createMemoryProxy } from '../src/proxy.mjs';
 
 function makeTempRoot() {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-proxy-persona-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-proxy-persona-'));
   writeFileSync(join(dir, '00-永久.md'), '你是默认角色鱼予，说话直爽简短。', 'utf8');
   mkdirSync(join(dir, 'work'), { recursive: true });
   writeFileSync(
@@ -62,7 +62,7 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
     const headers = {
       'content-type': 'application/json',
       authorization: 'Bearer sk-test-only',
-      'x-fishmem-session': 'sess-hot-switch',
+      'x-memorycore-session': 'sess-hot-switch',
     };
 
     // 1. /persona 列表（非流式，0 上游）
@@ -72,8 +72,8 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '/persona' }] }),
     });
     assert.equal(rList.status, 200);
-    assert.equal(rList.headers.get('x-fishmem-command'), 'persona');
-    assert.equal(rList.headers.get('x-fishmem-persona'), 'default');
+    assert.equal(rList.headers.get('x-memorycore-command'), 'persona');
+    assert.equal(rList.headers.get('x-memorycore-persona'), 'default');
     const jList = await rList.json();
     assert.equal(jList.usage.total_tokens, 0);
     assert.match(jList.choices[0].message.content, /cat-ops/);
@@ -86,7 +86,7 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '/persona cat-ops' }] }),
     });
     assert.equal(rSet.status, 200);
-    assert.equal(rSet.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.equal(rSet.headers.get('x-memorycore-persona'), 'cat-ops');
     const jSet = await rSet.json();
     assert.match(jSet.choices[0].message.content, /已切换本会话/);
     assert.equal(upstreamCalls.length, 0);
@@ -101,7 +101,7 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '帮我看下这行报错' }] }),
     });
     assert.equal(rChat.status, 200);
-    assert.equal(rChat.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.equal(rChat.headers.get('x-memorycore-persona'), 'cat-ops');
     assert.equal(upstreamCalls.length, 1);
     const sysMsg = upstreamCalls[0].body.messages.find((m) => m.role === 'system')?.content || '';
     assert.match(sysMsg, /猫猫总工/);
@@ -116,7 +116,7 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '/persona ghost-404' }] }),
     });
     assert.equal(rBad.status, 200);
-    assert.equal(rBad.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.equal(rBad.headers.get('x-memorycore-persona'), 'cat-ops');
     const jBad = await rBad.json();
     assert.match(jBad.choices[0].message.content, /找不到角色/);
     assert.equal(upstreamCalls.length, 1);
@@ -129,7 +129,7 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
     });
     assert.equal(rSse.status, 200);
     assert.match(rSse.headers.get('content-type') || '', /text\/event-stream/);
-    assert.equal(rSse.headers.get('x-fishmem-persona'), 'default');
+    assert.equal(rSse.headers.get('x-memorycore-persona'), 'default');
     const sseText = await rSse.text();
     assert.match(sseText, /已恢复缺省角色/);
     assert.match(sseText, /data: \[DONE\]/);
@@ -160,12 +160,12 @@ test('mem-proxy /persona 聊天热切：非流式与 SSE 流式均 0 上游拦�
       headers: {
         'content-type': 'application/json',
         authorization: 'Bearer sk-test-only',
-        'x-fishmem-session': 'sess-hot-switch',
+        'x-memorycore-session': 'sess-hot-switch',
       },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '重启后还在吗' }] }),
     });
     assert.equal(rAfterRestart.status, 200);
-    assert.equal(rAfterRestart.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.equal(rAfterRestart.headers.get('x-memorycore-persona'), 'cat-ops');
     const sys2 = upstreamCalls[1].body.messages.find((m) => m.role === 'system')?.content || '';
     assert.match(sys2, /猫猫总工/);
   } finally {
@@ -231,7 +231,7 @@ test('mem-proxy /persona：桥接元数据垫在前后时照样命中（0 上游
         headers: {
           'content-type': 'application/json',
           authorization: 'Bearer sk-test-only',
-          'x-fishmem-session': 'sess-bridge-meta',
+          'x-memorycore-session': 'sess-bridge-meta',
         },
         body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content }], ...extra }),
       });
@@ -239,7 +239,7 @@ test('mem-proxy /persona：桥接元数据垫在前后时照样命中（0 上游
     // 1. 元数据 + 【管理员】/persona list + 【想起】尾巴 → 命中，0 上游
     const rList = await post(bridgeWrapped('/persona list'));
     assert.equal(rList.status, 200);
-    assert.equal(rList.headers.get('x-fishmem-command'), 'persona');
+    assert.equal(rList.headers.get('x-memorycore-command'), 'persona');
     const jList = await rList.json();
     assert.equal(jList.usage.total_tokens, 0);
     assert.match(jList.choices[0].message.content, /cat-ops/);
@@ -248,7 +248,7 @@ test('mem-proxy /persona：桥接元数据垫在前后时照样命中（0 上游
     // 2. 元数据 + 【管理员】/persona cat-ops（后面没有【想起】）→ 切成功
     const rSet = await post(bridgeWrapped('/persona cat-ops', ''));
     assert.equal(rSet.status, 200);
-    assert.equal(rSet.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.equal(rSet.headers.get('x-memorycore-persona'), 'cat-ops');
     assert.match((await rSet.json()).choices[0].message.content, /已切换本会话/);
     assert.equal(upstreamCalls.length, 0);
 
@@ -258,7 +258,7 @@ test('mem-proxy /persona：桥接元数据垫在前后时照样命中（0 上游
     // 3. 正文随口提到 /persona（单行，无桥接标记）→ 不许命中，必须发上游
     const rMention = await post('我在看 /persona 的实现，这块正则怎么写的？');
     assert.equal(rMention.status, 200);
-    assert.equal(rMention.headers.get('x-fishmem-command'), null);
+    assert.equal(rMention.headers.get('x-memorycore-command'), null);
     assert.equal(upstreamCalls.length, 1);
 
     // 4. 桥接元数据里【想起】块恰好提到 `/persona list`，但用户正文是普通问题 → 不许命中
@@ -270,17 +270,17 @@ test('mem-proxy /persona：桥接元数据垫在前后时照样命中（0 上游
         '（细节在 memory/ 分册，要展开就去翻）',
     );
     assert.equal(rRecallHit.status, 200);
-    assert.equal(rRecallHit.headers.get('x-fishmem-command'), null);
+    assert.equal(rRecallHit.headers.get('x-memorycore-command'), null);
     assert.equal(upstreamCalls.length, 2);
 
     // 5. 命令藏在【管理员】那一行里、但不是整行独占 → 不命中
     const rInline = await post(bridgeWrapped('先 /persona list 看看再说'));
-    assert.equal(rInline.headers.get('x-fishmem-command'), null);
+    assert.equal(rInline.headers.get('x-memorycore-command'), null);
     assert.equal(upstreamCalls.length, 3);
 
     // 6. 无元数据的纯命令（CLI / 直连）照旧命中，不影响老用法
     const rBare = await post('/persona ?');
-    assert.equal(rBare.headers.get('x-fishmem-command'), 'persona');
+    assert.equal(rBare.headers.get('x-memorycore-command'), 'persona');
     assert.equal(upstreamCalls.length, 3);
   } finally {
     await proxy.stop();
@@ -337,7 +337,7 @@ test('mem-proxy /persona：harness 元数据以 user 角色垫在命令后面时
         headers: {
           'content-type': 'application/json',
           authorization: 'Bearer sk-test-only',
-          'x-fishmem-session': 'sess-harness-meta',
+          'x-memorycore-session': 'sess-harness-meta',
         },
         body: JSON.stringify({ model: 'dsh', messages }),
       });
@@ -348,8 +348,8 @@ test('mem-proxy /persona：harness 元数据以 user 角色垫在命令后面时
       { role: 'user', content: HARNESS_REMINDER },
     ]);
     assert.equal(rSet.status, 200);
-    assert.equal(rSet.headers.get('x-fishmem-command'), 'persona');
-    assert.equal(rSet.headers.get('x-fishmem-persona'), 'cat-ops');
+    assert.equal(rSet.headers.get('x-memorycore-command'), 'persona');
+    assert.equal(rSet.headers.get('x-memorycore-persona'), 'cat-ops');
     assert.match((await rSet.json()).choices[0].message.content, /已切换本会话/);
     assert.equal(upstreamCalls.length, 0, '命令必须 0 上游');
 
@@ -359,7 +359,7 @@ test('mem-proxy /persona：harness 元数据以 user 角色垫在命令后面时
       { role: 'user', content: HARNESS_REMINDER },
       { role: 'user', content: HARNESS_TIME_SAMPLED },
     ]);
-    assert.equal(rList.headers.get('x-fishmem-command'), 'persona');
+    assert.equal(rList.headers.get('x-memorycore-command'), 'persona');
     assert.match((await rList.json()).choices[0].message.content, /cat-ops/);
     assert.equal(upstreamCalls.length, 0);
 
@@ -368,7 +368,7 @@ test('mem-proxy /persona：harness 元数据以 user 角色垫在命令后面时
       { role: 'user', content: [{ type: 'text', text: '[12-06 21:56] 【管理员】/persona list' }] },
       { role: 'user', content: [{ type: 'text', text: HARNESS_REMINDER }] },
     ]);
-    assert.equal(rArray.headers.get('x-fishmem-command'), 'persona');
+    assert.equal(rArray.headers.get('x-memorycore-command'), 'persona');
     assert.equal(upstreamCalls.length, 0);
 
     // 4. **不误吞历史命令**：旧的 /persona 命令留在历史里，本轮用户只是说了句「继续」
@@ -379,7 +379,7 @@ test('mem-proxy /persona：harness 元数据以 user 角色垫在命令后面时
       { role: 'user', content: '[12-06 21:57] 【管理员】继续' },
       { role: 'user', content: HARNESS_REMINDER },
     ]);
-    assert.equal(rHistory.headers.get('x-fishmem-command'), null, '历史命令绝不能被重新触发');
+    assert.equal(rHistory.headers.get('x-memorycore-command'), null, '历史命令绝不能被重新触发');
     assert.equal(upstreamCalls.length, 1);
 
     // 5. 本轮正文随口提到 /persona，后面还垫着元数据 → 不许命中
@@ -387,12 +387,12 @@ test('mem-proxy /persona：harness 元数据以 user 角色垫在命令后面时
       { role: 'user', content: '[12-06 21:58] 【管理员】我在看 /persona 的实现，这块正则怎么写的？' },
       { role: 'user', content: HARNESS_REMINDER },
     ]);
-    assert.equal(rMention.headers.get('x-fishmem-command'), null);
+    assert.equal(rMention.headers.get('x-memorycore-command'), null);
     assert.equal(upstreamCalls.length, 2);
 
     // 6. 只有垫料、没有任何真正的用户消息 → 空串，不命中，不崩
     const rOnlyMeta = await postRaw([{ role: 'user', content: HARNESS_REMINDER }]);
-    assert.equal(rOnlyMeta.headers.get('x-fishmem-command'), null);
+    assert.equal(rOnlyMeta.headers.get('x-memorycore-command'), null);
     assert.equal(upstreamCalls.length, 3);
   } finally {
     await proxy.stop();

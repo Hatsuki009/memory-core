@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url';
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 3741;
 const DEFAULT_MAGPIE_URL = 'http://127.0.0.1:3425';
-const DEFAULT_FISHMEM_URL = 'http://127.0.0.1:3739';
-const DEFAULT_FISHMEM_SESSION = 'proxy-default';
+const DEFAULT_MEMORYCORE_URL = 'http://127.0.0.1:3739';
+const DEFAULT_MEMORYCORE_SESSION = 'proxy-default';
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 
 const HOP_BY_HOP = new Set([
@@ -127,8 +127,8 @@ function outputItem(id, text, status = 'completed') {
 function sendPersonaResponse(res, body, text) {
   const model = typeof body.model === 'string' && body.model.trim() ? body.model : 'dsh';
   const createdAt = Math.floor(Date.now() / 1000);
-  const responseId = `resp_fishmem_${Date.now()}`;
-  const messageId = `msg_fishmem_${Date.now()}`;
+  const responseId = `resp_memorycore_${Date.now()}`;
+  const messageId = `msg_memorycore_${Date.now()}`;
 
   if (body.stream !== true) {
     const item = outputItem(messageId, text);
@@ -235,14 +235,14 @@ function responseHeaders(headers) {
 }
 
 async function handlePersonaCommand(ctx, body, command) {
-  const { res, fishmemUrl, fishmemSession } = ctx;
+  const { res, memorycoreUrl, memorycoreSession } = ctx;
   let upstream;
   try {
-    upstream = await fetch(`${fishmemUrl}/v1/chat/completions`, {
+    upstream = await fetch(`${memorycoreUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-fishmem-session': fishmemSession,
+        'x-memorycore-session': memorycoreSession,
       },
       body: JSON.stringify({
         model: 'dsh',
@@ -251,14 +251,14 @@ async function handlePersonaCommand(ctx, body, command) {
       }),
     });
   } catch (error) {
-    sendJson(res, 502, { error: { message: `fishmem unavailable: ${error.message}`, type: 'adapter_error' } });
+    sendJson(res, 502, { error: { message: `memorycore unavailable: ${error.message}`, type: 'adapter_error' } });
     return;
   }
 
   const raw = await upstream.text();
   if (!upstream.ok) {
     sendJson(res, upstream.status, {
-      error: { message: raw || `fishmem returned HTTP ${upstream.status}`, type: 'fishmem_error' },
+      error: { message: raw || `memorycore returned HTTP ${upstream.status}`, type: 'memorycore_error' },
     });
     return;
   }
@@ -272,7 +272,7 @@ async function handlePersonaCommand(ctx, body, command) {
   }
   const text = json?.choices?.[0]?.message?.content;
   if (typeof text !== 'string') {
-    sendJson(res, 502, { error: { message: 'fishmem returned an unexpected response shape', type: 'adapter_error' } });
+    sendJson(res, 502, { error: { message: 'memorycore returned an unexpected response shape', type: 'adapter_error' } });
     return;
   }
   sendPersonaResponse(res, body, text);
@@ -301,14 +301,14 @@ async function proxyToMagpie(req, res, rawBody, magpieUrl) {
 
 export function createAdapterServer(options = {}) {
   const magpieUrl = trimSlash(options.magpieUrl || process.env.ADAPTER_MAGPIE_URL || DEFAULT_MAGPIE_URL);
-  const fishmemUrl = trimSlash(options.fishmemUrl || process.env.ADAPTER_FISHMEM_URL || DEFAULT_FISHMEM_URL);
-  const fishmemSession = String(options.fishmemSession || process.env.ADAPTER_FISHMEM_SESSION || DEFAULT_FISHMEM_SESSION);
+  const memorycoreUrl = trimSlash(options.memorycoreUrl || process.env.ADAPTER_MEMORYCORE_URL || DEFAULT_MEMORYCORE_URL);
+  const memorycoreSession = String(options.memorycoreSession || process.env.ADAPTER_MEMORYCORE_SESSION || DEFAULT_MEMORYCORE_SESSION);
 
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || `${DEFAULT_HOST}:${DEFAULT_PORT}`}`);
       if (url.pathname === '/health' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, magpieUrl, fishmemUrl, fishmemSession });
+        sendJson(res, 200, { ok: true, magpieUrl, memorycoreUrl, memorycoreSession });
         return;
       }
       if (!url.pathname.startsWith('/v1/')) {
@@ -328,7 +328,7 @@ export function createAdapterServer(options = {}) {
         }
         const command = parsePersonaCommand(extractLastUserText(body.input));
         if (command) {
-          await handlePersonaCommand({ res, fishmemUrl, fishmemSession }, body, command);
+          await handlePersonaCommand({ res, memorycoreUrl, memorycoreSession }, body, command);
           return;
         }
       }
@@ -349,7 +349,7 @@ export function startAdapter(options = {}) {
   const port = Number(options.port || process.env.ADAPTER_PORT || DEFAULT_PORT);
   const server = createAdapterServer(options);
   server.listen(port, host, () => {
-    console.log(`[codex-fishmem-adapter] http://${host}:${port}`);
+    console.log(`[codex-memorycore-adapter] http://${host}:${port}`);
   });
   return server;
 }

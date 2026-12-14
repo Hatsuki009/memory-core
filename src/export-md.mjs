@@ -1,4 +1,4 @@
-// fishmem/src/export-md.mjs —— 只读导出成 Obsidian 能直接打开的 Markdown 视图（P7-4）
+// memorycore/src/export-md.mjs —— 只读导出成 Obsidian 能直接打开的 Markdown 视图（P7-4）
 //
 // 为什么要有这一层：
 //   记忆库的正本是 `nodes/nodes.jsonl`（追加式、带墓碑），它对人不好读：要 jq，
@@ -165,7 +165,7 @@ export function exportMarkdownView(root, outDir, opts = {}) {
     if (!items.length) continue;
     const label = KIND_LABELS[kind] ?? { title: kind, desc: '' };
     const body = [
-      frontmatter({ fishmem: 'markdown-view', kind, activeNodes: items.length, generated: stamp }),
+      frontmatter({ memorycore: 'markdown-view', kind, activeNodes: items.length, generated: stamp }),
       '',
       `# ${label.title}（${items.length} 条）`,
       '',
@@ -184,11 +184,11 @@ export function exportMarkdownView(root, outDir, opts = {}) {
   // ── 永久档快照：只有真有内容才落，且明确标成"副本" ──────────
   if (pinned.trim()) {
     const body = [
-      frontmatter({ fishmem: 'markdown-view', kind: 'pinned', character: pid, generated: stamp }),
+      frontmatter({ memorycore: 'markdown-view', kind: 'pinned', character: pid, generated: stamp }),
       '',
       '# 永久档（视图副本）',
       '',
-      '> 这是只读副本。要改请回 fishmem 主入口改正本，下次导出会覆盖这里。',
+      '> 这是只读副本。要改请回 memorycore 主入口改正本，下次导出会覆盖这里。',
       '',
       pinned.trim(),
       '',
@@ -210,12 +210,12 @@ export function exportMarkdownView(root, outDir, opts = {}) {
   });
   const pinnedLine = pinned.trim() ? `- [[pinned]] 永久档（视图副本）` : '';
   const readme = [
-    frontmatter({ fishmem: 'markdown-view', activeNodes: live.length, generated: stamp }),
+    frontmatter({ memorycore: 'markdown-view', activeNodes: live.length, generated: stamp }),
     '',
-    '# fishmem 记忆视图',
+    '# memorycore 记忆视图',
     '',
     '> 这是**导出视图**，不是正本。正本在 `nodes/nodes.jsonl`，本目录只读不写回。',
-    '> 在这里改的字下次导出会被覆盖；要改记忆请回 fishmem 主入口。',
+    '> 在这里改的字下次导出会被覆盖；要改记忆请回 memorycore 主入口。',
     '',
     `导出时间：${stamp}`,
     `活节点：${live.length} 条（死节点与墓碑不会出现在这份视图里）`,

@@ -20,7 +20,7 @@ import {
   summarizeUsegate,
 } from '../src/usegate.mjs';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'fishmem-usegate-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'memorycore-usegate-'));
 
 test('U1. 注入 → 引用 → 汇总，三段能对上', (t) => {
   const root = tmp();
@@ -135,7 +135,7 @@ test('U6. neverReferenced 按注入次数降序 —— 清单要能行动', (t) 
 });
 
 test('U7. 空库摘要说人话，不吐一堆 0', () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-usegate-empty-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-usegate-empty-'));
   try {
     const s = summarizeUsegate(root);
     assert.equal(s.injects, 0);

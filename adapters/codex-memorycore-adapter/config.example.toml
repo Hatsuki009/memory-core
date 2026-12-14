@@ -2,10 +2,10 @@
 # 注意：不要在顶层保留 openai_base_url（例如指向 http://127.0.0.1:3425/v1），
 # 否则可能覆盖 model_provider 路由，导致请求绕过 3741 适配器。
 
-model = "fishmem-proxy/dsh"
-model_provider = "magpie-fishmem"
+model = "memorycore-proxy/dsh"
+model_provider = "magpie-memorycore"
 
-[model_providers.magpie-fishmem]
+[model_providers.magpie-memorycore]
 base_url = "http://127.0.0.1:3741/v1"
-name = "magpie-fishmem"
+name = "magpie-memorycore"
 wire_api = "responses"

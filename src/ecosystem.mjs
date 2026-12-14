@@ -41,7 +41,7 @@ export const COMPONENTS = Object.freeze([
     id: 'memory-core',
     name: 'memory-core',
     role: '基础记忆核心（海马体）',
-    dirs: ['memory-core', 'fishmem'],
+    dirs: ['memory-core', 'memorycore'],
     ports: [3737, 3739],
     repo: 'https://github.com/Hatsuki009/memory-core',
     repoState: 'published',

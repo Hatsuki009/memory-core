@@ -1,7 +1,7 @@
 param(
   [string]$AdapterUrl = "http://127.0.0.1:3741",
   [string]$ConfigPath = (Join-Path (Join-Path $env:USERPROFILE ".codex") "config.toml"),
-  [string]$Model = "fishmem-proxy/dsh",
+  [string]$Model = "memorycore-proxy/dsh",
   [switch]$SkipForwardCheck
 )
 
@@ -37,10 +37,10 @@ if (Test-Path -LiteralPath $ConfigPath) {
   if ($topOpenAi.Count -gt 0) {
     Write-CheckResult -Status "FAIL" -Name "config.toml" -Detail ("Found top-level openai_base_url ({0}), which can override model_provider routing." -f ($topOpenAi[0].Trim()))
     $failures += 1
-  } elseif ($rawConfig -match '(?m)^\s*model_provider\s*=\s*"magpie-fishmem"\s*$' -and $rawConfig -match [regex]::Escape($trimmedUrl)) {
-    Write-CheckResult -Status "PASS" -Name "config.toml" -Detail "model_provider = magpie-fishmem and adapter base_url detected, no top-level openai_base_url."
+  } elseif ($rawConfig -match '(?m)^\s*model_provider\s*=\s*"magpie-memorycore"\s*$' -and $rawConfig -match [regex]::Escape($trimmedUrl)) {
+    Write-CheckResult -Status "PASS" -Name "config.toml" -Detail "model_provider = magpie-memorycore and adapter base_url detected, no top-level openai_base_url."
   } else {
-    Write-CheckResult -Status "WARN" -Name "config.toml" -Detail "Config exists but does not appear to point to magpie-fishmem / $trimmedUrl."
+    Write-CheckResult -Status "WARN" -Name "config.toml" -Detail "Config exists but does not appear to point to magpie-memorycore / $trimmedUrl."
   }
 } else {
   Write-CheckResult -Status "WARN" -Name "config.toml" -Detail "Not found at $ConfigPath (run setup-codex-config.ps1 to configure)."
@@ -59,7 +59,7 @@ if ($listen) {
 try {
   $health = Invoke-RestMethod -Uri "$trimmedUrl/health" -Method Get -TimeoutSec 3
   if ($health.ok -eq $true) {
-    Write-CheckResult -Status "PASS" -Name "/health" -Detail ("ok=true, magpieUrl={0}, fishmemUrl={1}" -f $health.magpieUrl, $health.fishmemUrl)
+    Write-CheckResult -Status "PASS" -Name "/health" -Detail ("ok=true, magpieUrl={0}, memorycoreUrl={1}" -f $health.magpieUrl, $health.memorycoreUrl)
   } else {
     Write-CheckResult -Status "FAIL" -Name "/health" -Detail "Unexpected /health payload."
     $failures += 1

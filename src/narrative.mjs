@@ -1,4 +1,4 @@
-// fishmem/src/narrative.mjs —— 叙事层检索（T4，2026-12-02 从桥接抽进核）
+// memorycore/src/narrative.mjs —— 叙事层检索（T4，2026-12-02 从桥接抽进核）
 //
 // 为什么要有这一层（桥接 memory-recall.mjs:150-204 踩出来的结论，照抄原因）：
 //   事实库（nodes.jsonl）存的是"参数是多少"这类知识，但用户常问「我们之前做到哪了」

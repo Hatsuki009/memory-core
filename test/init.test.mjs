@@ -60,7 +60,7 @@ test('I1：幂等建库、环境检查与五客户端 MCP 片段完整', (t) => 
   assert.deepEqual(Object.keys(first.clients).sort(), expectedClients.sort());
   for (const client of expectedClients) {
     const config = first.clients[client].config;
-    const entry = config.mcpServers.fishmem;
+    const entry = config.mcpServers.memorycore;
     assert.equal(entry.command, process.execPath);
     assert.ok(entry.args.some((arg) => arg.endsWith('mem-mcp.mjs')));
     assert.ok(entry.args.includes(dir));
@@ -87,7 +87,7 @@ test('I2：CLI --json 只输出可直接解析的一份 JSON', (t) => {
   assert.equal(parsed.ok, true);
   assert.equal(parsed.dir, dir);
   assert.deepEqual(Object.keys(parsed.clients), ['codex']);
-  assert.ok(parsed.clients.codex.config.mcpServers.fishmem);
+  assert.ok(parsed.clients.codex.config.mcpServers.memorycore);
 });
 
 test('I3：非法客户端先失败，不产生目标目录', (t) => {
@@ -120,5 +120,5 @@ test('I4：目标路径是文件时明确报告不可写', (t) => {
 test('I5：公开片段渲染函数只返回选中的客户端', () => {
   const rendered = renderClientSnippets(process.cwd(), ['opencode']);
   assert.deepEqual(Object.keys(rendered), ['opencode']);
-  assert.ok(rendered.opencode.config.mcpServers.fishmem);
+  assert.ok(rendered.opencode.config.mcpServers.memorycore);
 });

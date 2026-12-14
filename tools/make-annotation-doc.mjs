@@ -6,9 +6,9 @@
 
 import fs from 'node:fs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
-const SRC = '/path/to/fishmem/tools/annotation-candidates-20261128.json';
-const OUT = '/path/to/fishmem/tools/待标注-20261128.md';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
+const SRC = '/path/to/memorycore/tools/annotation-candidates-20261128.json';
+const OUT = '/path/to/memorycore/tools/待标注-20261128.md';
 
 const cand = JSON.parse(fs.readFileSync(SRC, 'utf8'));
 

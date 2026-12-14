@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 const HERE = import.meta.dirname;
 const CAND = path.join(HERE, 'annotation-candidates.json');
 const SET = path.join(HERE, 'annotation-set.json');

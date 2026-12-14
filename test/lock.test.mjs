@@ -20,7 +20,7 @@ import {
 const HOST = hostname().toLowerCase();
 
 function tmpNodes() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-lock-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-lock-'));
 }
 
 /** 造一个「别人留下的锁」 */

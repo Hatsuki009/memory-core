@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/bin/mem-proxy.mjs —— 透明记忆反代的命令行入口
+// memorycore/bin/mem-proxy.mjs —— 透明记忆反代的命令行入口
 //
 // 用户只需要改一处：把客户端的 Base URL 指向这个服务。
 // 其余（Key、模型名、参数、流式开关）一概不动。
@@ -18,7 +18,7 @@ import { createMemoryProxy } from '../src/proxy.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, '..');
 
-const HELP = `fishmem 透明记忆反代 —— 客户端只改 Base URL，别的一个字不用动
+const HELP = `memorycore 透明记忆反代 —— 客户端只改 Base URL，别的一个字不用动
 
 用法：
   mem-proxy --upstream <上游基址> [选项]
@@ -32,9 +32,9 @@ const HELP = `fishmem 透明记忆反代 —— 客户端只改 Base URL，别�
   --port <号>         本地监听端口，缺省 3739。填 0 走随机端口
   --host <地址>       绑定地址，缺省 127.0.0.1。**默认只给本机用**；
                       填 0.0.0.0 等于把明文 Key 和本地记忆一起放到局域网上，别随手改
-  --dir <库根>        记忆库根目录。缺省读环境变量 FISHMEM_DIR，再缺省 <包根>/memory
+  --dir <库根>        记忆库根目录。缺省读环境变量 MEMORYCORE_DIR，再缺省 <包根>/memory
   --persona <id>      记忆归属角色，缺省 default
-  --session <id>      缺省归属会话，缺省 proxy-default（客户端可用 x-fishmem-session 头覆盖）
+  --session <id>      缺省归属会话，缺省 proxy-default（客户端可用 x-memorycore-session 头覆盖）
 
 自动蒸馏（满 N 轮静默抽一次记忆，全程旁路，不挡回复）：
   --no-auto-extract   关掉自动蒸馏。只做注入，不写新记忆
@@ -45,9 +45,9 @@ const HELP = `fishmem 透明记忆反代 —— 客户端只改 Base URL，别�
   -h, --help          显示这段帮助
 
 环境变量（不想写参数就用它）：
-  FISHMEM_UPSTREAM    等同 --upstream
-  FISHMEM_DIR         等同 --dir
-  FISHMEM_PROXY_PORT  等同 --port
+  MEMORYCORE_UPSTREAM    等同 --upstream
+  MEMORYCORE_DIR         等同 --dir
+  MEMORYCORE_PROXY_PORT  等同 --port
 
 启动后：
   把客户端的 Base URL 改成 http://127.0.0.1:3739/v1 ，Key 和模型名照旧填。
@@ -111,7 +111,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 
 // 上游：参数 > 环境变量。都没有就报人话，不要闷着头启动一个转发到空气的代理。
-const upstream = args.upstream || String(process.env.FISHMEM_UPSTREAM ?? '').trim();
+const upstream = args.upstream || String(process.env.MEMORYCORE_UPSTREAM ?? '').trim();
 if (!upstream) {
   die(
     '缺少 --upstream。\n'
@@ -124,7 +124,7 @@ if (!/^https?:\/\//i.test(upstream)) {
 }
 
 // 端口：参数 > 环境变量 > 缺省 3739
-const portRaw = args.port !== null && args.port !== '' ? args.port : String(process.env.FISHMEM_PROXY_PORT ?? '').trim();
+const portRaw = args.port !== null && args.port !== '' ? args.port : String(process.env.MEMORYCORE_PROXY_PORT ?? '').trim();
 let port = 3739;
 if (portRaw !== '') {
   const n = Number(portRaw);
@@ -143,8 +143,8 @@ if (args.extractEvery !== null && args.extractEvery !== '') {
 // 库根：参数 > 环境变量 > <包根>/memory
 const root = args.dir
   ? resolve(args.dir)
-  : String(process.env.FISHMEM_DIR ?? '').trim()
-    ? resolve(String(process.env.FISHMEM_DIR).trim())
+  : String(process.env.MEMORYCORE_DIR ?? '').trim()
+    ? resolve(String(process.env.MEMORYCORE_DIR).trim())
     : join(PKG_ROOT, 'memory');
 
 const host = args.host || '127.0.0.1';
@@ -177,7 +177,7 @@ try {
 }
 
 process.stdout.write(
-  `fishmem 记忆反代已启动：${info.url}\n`
+  `memorycore 记忆反代已启动：${info.url}\n`
   + `上游：${upstream}\n`
   + `记忆库根：${proxy.root}\n`
   + (args.autoExtract

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// fishmem/eval/clongeval-adapter.mjs —— CLongEval 中文长对话记忆（LCvMem）原生检索评测适配器
+// memorycore/eval/clongeval-adapter.mjs —— CLongEval 中文长对话记忆（LCvMem）原生检索评测适配器
 //
-// 专门评测 fishmem 中文 2-gram + 停用短语 + 硬标识在真实中文长对话上的表现（零 LLM、零 Embedding）。
+// 专门评测 memorycore 中文 2-gram + 停用短语 + 硬标识在真实中文长对话上的表现（零 LLM、零 Embedding）。
 // 将每条多日中文对话记录切分为带日期标签的对话轮次节点，原生调用 retrieve() 测答案覆盖 Recall@K / MRR / 压缩比。
 //
 // 用法：

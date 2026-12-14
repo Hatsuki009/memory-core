@@ -1,4 +1,4 @@
-// fishmem/src/lexicon.mjs —— 索引落盘与尾部重放（M1c）
+// memorycore/src/lexicon.mjs —— 索引落盘与尾部重放（M1c）
 // 规格：记忆核设计 v3.3 §4.3.3 ②③⑥ +「M1c 开工前的定论：压缩长在读路径上」
 //
 // 形状由三条性质决定：

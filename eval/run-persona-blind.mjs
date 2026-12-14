@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// fishmem/eval/run-persona-blind.mjs —— 人设「盲评」运行器
+// memorycore/eval/run-persona-blind.mjs —— 人设「盲评」运行器
 //
 // 为什么有这个文件
 // ----------------
@@ -40,7 +40,7 @@ const USAGE = `用法：
   --dry-run      只组装上下文，不调模型（离线、不需要 key；契约跑的是这一档）
   --suite <p>    换一份套件（缺省 eval/persona-blind-16.json）
   --base-url     OpenAI 兼容网关地址，例如 https://api.example.com/v1
-  --api-key      key（也可以用环境变量 FISHMEM_EVAL_API_KEY）
+  --api-key      key（也可以用环境变量 MEMORYCORE_EVAL_API_KEY）
   --model-a      A 模型名（带记忆的对照里会一起用到）
   --model-b      B 模型名
   --out <file>   盲评表写到这个文件（缺省 stdout）
@@ -151,7 +151,7 @@ function seedLibrary(root, suite) {
  * 而不是「模型答得好不好」。后者要 key，前者不该要 key。
  */
 export function dryRun(suite, opts = {}) {
-  const root = opts.root ?? mkdtempSync(join(tmpdir(), 'fishmem-blind4-'));
+  const root = opts.root ?? mkdtempSync(join(tmpdir(), 'memorycore-blind4-'));
   const ownRoot = !opts.root;
   try {
     const seeded = seedLibrary(root, suite);
@@ -253,10 +253,10 @@ export async function liveRun(suite, opts = {}) {
   const apiKey = opts.apiKey;
   const models = [opts.modelA, opts.modelB].filter((m) => typeof m === 'string' && m.trim());
   if (!baseUrl) throw new EvalError('实跑缺 --base-url（OpenAI 兼容网关地址，例如 https://api.example.com/v1）');
-  if (!apiKey) throw new EvalError('实跑缺 --api-key（也可以放环境变量 FISHMEM_EVAL_API_KEY）');
+  if (!apiKey) throw new EvalError('实跑缺 --api-key（也可以放环境变量 MEMORYCORE_EVAL_API_KEY）');
   if (models.length < 2) throw new EvalError('实跑要 --model-a 和 --model-b 两个模型名 —— 比的是「换了模型，记忆还在不在」');
 
-  const root = opts.root ?? mkdtempSync(join(tmpdir(), 'fishmem-blind4-'));
+  const root = opts.root ?? mkdtempSync(join(tmpdir(), 'memorycore-blind4-'));
   const ownRoot = !opts.root;
   const rows = [];
   try {
@@ -382,7 +382,7 @@ function parseArgs(argv) {
       i = r.i;
     } else bad.push(`认不得的参数：${a}`);
   }
-  if (!out.apiKey && process.env.FISHMEM_EVAL_API_KEY) out.apiKey = process.env.FISHMEM_EVAL_API_KEY;
+  if (!out.apiKey && process.env.MEMORYCORE_EVAL_API_KEY) out.apiKey = process.env.MEMORYCORE_EVAL_API_KEY;
   return { args: out, bad };
 }
 

@@ -1,4 +1,4 @@
-// dsh-fishmem / pinned.js —— 常驻层（永久档），**不过 recall gate**
+// dsh-memorycore / pinned.js —— 常驻层（永久档），**不过 recall gate**
 //
 // ── 它补的是哪个缺口（2026-12-01）──
 //
@@ -49,8 +49,8 @@ export const PINNED_MAX_CHARS = 1000
 /**
  * 永久档候选路径，**按优先级**（P3 脱钩：库根正本优先于历史 qq-bridge 路径）。
  *
- * ① `FISHMEM_PINNED_FILE` —— 显式指定；换壳或测试时用
- * ② `<库根>/00-永久.md` —— fishmem 独立记忆核正本（彻底脱离 qq-bridge）
+ * ① `MEMORYCORE_PINNED_FILE` —— 显式指定；换壳或测试时用
+ * ② `<库根>/00-永久.md` —— memorycore 独立记忆核正本（彻底脱离 qq-bridge）
  * ③ `<库根>/../../qq-bridge/state/agents/memory/00-永久.md` —— 历史迁移兜底
  *
  * @param {string} root 库根（memoryRoot()）
@@ -58,7 +58,7 @@ export const PINNED_MAX_CHARS = 1000
  */
 export function pinnedCandidates(root) {
   return [
-    String(process.env.FISHMEM_PINNED_FILE ?? '').trim(),
+    String(process.env.MEMORYCORE_PINNED_FILE ?? '').trim(),
     join(root, '00-永久.md'),
     join(root, '..', '..', 'qq-bridge', 'state', 'agents', 'memory', '00-永久.md'),
   ].filter(Boolean)
@@ -81,7 +81,7 @@ export function findPinnedFile(root) {
   return null
 }
 
-// 缓存键必须**带上路径**：只看 mtime 的话，换了 FISHMEM_PINNED_FILE 指到另一份文件、
+// 缓存键必须**带上路径**：只看 mtime 的话，换了 MEMORYCORE_PINNED_FILE 指到另一份文件、
 // 而两份恰好同 mtime 时会命中旧缓存（selftest 里踩过这个坑）。
 let cache = { path: '', mtimeMs: 0, raw: '' }
 
@@ -384,7 +384,7 @@ export function pinnedInfo(root) {
  * 清掉读取缓存（**只给自测用**）。
  *
  * 生产路径上不需要它：缓存键是「路径 + mtime」，换文件、改内容都自动失效。
- * 但自测里要在同一个进程内来回换 FISHMEM_PINNED_FILE、还要验"日志只写一次"，
+ * 但自测里要在同一个进程内来回换 MEMORYCORE_PINNED_FILE、还要验"日志只写一次"，
  * 没有它就只能 sleep 等 mtime 变。
  */
 export function resetPinnedCache() {

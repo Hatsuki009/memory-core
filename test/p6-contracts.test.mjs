@@ -29,7 +29,7 @@ const MEM_MCP = join(REPO, 'bin', 'mem-mcp.mjs');
 const MEM_PROXY = join(REPO, 'bin', 'mem-proxy.mjs');
 const toUrl = (p) => `file:///${p.replace(/\\/g, '/')}`;
 
-function makeTempRoot(prefix = 'fishmem-p6-') {
+function makeTempRoot(prefix = 'memorycore-p6-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   mkdirSync(join(dir, 'nodes'), { recursive: true });
   return dir;
@@ -56,7 +56,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
       assert.ok(Array.isArray(rendered.entry.args));
       assert.ok(rendered.entry.args.some((a) => a.endsWith('mem-mcp.mjs')));
       assert.ok(rendered.entry.args.includes(root));
-      assert.ok(rendered.config?.mcpServers?.fishmem);
+      assert.ok(rendered.config?.mcpServers?.memorycore);
 
       // 非破坏性合并：保留已有其他 server 与顶层字段，并留下 .bak 备份
       const cfgPath = join(root, 'claude_desktop_config.json');
@@ -71,7 +71,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
       const after = JSON.parse(readFileSync(cfgPath, 'utf8'));
       assert.equal(after.theme, 'dark', '原有顶层字段必须保留');
       assert.ok(after.mcpServers.existingTool, '原有其他 MCP server 必须保留');
-      assert.ok(after.mcpServers.fishmem, '应写入 fishmem MCP server');
+      assert.ok(after.mcpServers.memorycore, '应写入 memorycore MCP server');
 
       // 坏 JSON 保护：绝不破坏原文件
       const badPath = join(root, 'broken.json');
@@ -105,14 +105,14 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
       assert.equal(out.written, true);
       const saved = JSON.parse(readFileSync(cfgFile, 'utf8'));
       assert.ok(saved.mcpServers.other);
-      assert.ok(saved.mcpServers.fishmem);
+      assert.ok(saved.mcpServers.memorycore);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
   it('P6-3：MCP 无感协议升级（initialize.instructions + prompts/list & get + 未初始化空目录自愈写入）', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'fishmem-p6-mcp-'));
+    const parent = mkdtempSync(join(tmpdir(), 'memorycore-p6-mcp-'));
     // 刻意传一个尚未存在的子目录，验收新用户未跑 mem init 也能零报错写入！
     const freshRoot = join(parent, 'brand-new-memory');
     const child = spawn(process.execPath, [MEM_MCP, '--dir', freshRoot], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -147,22 +147,22 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
 
       const prompts = await rpc('prompts/list', {});
       const names = (prompts.result?.prompts || []).map((p) => p.name);
-      assert.ok(names.includes('fishmem_autopilot'), 'prompts/list 应包含 fishmem_autopilot');
-      assert.ok(names.includes('fishmem_wakeup'), 'prompts/list 应包含 fishmem_wakeup');
+      assert.ok(names.includes('memorycore_autopilot'), 'prompts/list 应包含 memorycore_autopilot');
+      assert.ok(names.includes('memorycore_wakeup'), 'prompts/list 应包含 memorycore_wakeup');
 
-      const got = await rpc('prompts/get', { name: 'fishmem_autopilot', arguments: { personaId: 'default' } });
+      const got = await rpc('prompts/get', { name: 'memorycore_autopilot', arguments: { personaId: 'default' } });
       assert.ok(Array.isArray(got.result?.messages) && got.result.messages.length >= 1);
-      assert.match(got.result.messages[0].content.text, /fishmem_persona_context|fishmem_remember/);
+      assert.match(got.result.messages[0].content.text, /memorycore_persona_context|memorycore_remember/);
 
       // 未跑 mem init 的全新目录直接写记忆 → 自动建骨架成功，并可立刻召回
       const rem = await rpc('tools/call', {
-        name: 'fishmem_remember',
+        name: 'memorycore_remember',
         arguments: { text: '用户习惯把本地记忆代理端口定在 3739', kind: 'work', tags: ['proxy', '3739'] },
       });
       assert.ok(!rem.result.isError, `空目录自动初始化写入失败：${rem.result?.content?.[0]?.text}`);
 
       const rec = await rpc('tools/call', {
-        name: 'fishmem_recall',
+        name: 'memorycore_recall',
         arguments: { query: '本地记忆代理端口是多少' },
       });
       assert.ok(!rec.result.isError);
@@ -223,7 +223,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${secretKey}`,
-          'x-fishmem-session': 's-proxy-open',
+          'x-memorycore-session': 's-proxy-open',
         },
         body: JSON.stringify({
           model: 'deepseek-chat',
@@ -231,7 +231,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
         }),
       });
       assert.equal(r1.status, 200);
-      assert.equal(r1.headers.get('x-fishmem-injected'), '1');
+      assert.equal(r1.headers.get('x-memorycore-injected'), '1');
       const j1 = await r1.json();
       assert.match(j1.choices[0].message.content, /8443/);
 
@@ -252,7 +252,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${secretKey}`,
-          'x-fishmem-session': 's-proxy-closed',
+          'x-memorycore-session': 's-proxy-closed',
         },
         body: JSON.stringify({
           model: 'deepseek-chat',
@@ -260,7 +260,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
         }),
       });
       assert.equal(r2.status, 200);
-      assert.equal(r2.headers.get('x-fishmem-injected'), '0');
+      assert.equal(r2.headers.get('x-memorycore-injected'), '0');
       assert.equal(captured[1].body.messages.length, 1, '关闭注入的会话不得插入 system 记忆块');
       const closedRaw = searchRaw(root, '776655', { sessionId: 's-proxy-closed' });
       assert.equal(closedRaw.hits.length, 0, '关闭采集的会话不得落盘 raw/');
@@ -322,7 +322,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
       // GET /health
       const h = await fetch(`${info.url}/health`).then((r) => r.json());
       assert.equal(h.ok, true);
-      assert.equal(h.service, 'fishmem-proxy');
+      assert.equal(h.service, 'memorycore-proxy');
 
       // GET /v1/models 透明转发
       const m = await fetch(`${info.url}/v1/models`).then((r) => r.json());
@@ -333,7 +333,7 @@ describe('P6 契约：任意平台 1 分钟无感接入（mem connect + MCP 无�
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-fishmem-session': 's-proxy-sse',
+          'x-memorycore-session': 's-proxy-sse',
         },
         body: JSON.stringify({
           model: 'mock-m1',

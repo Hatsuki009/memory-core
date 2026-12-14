@@ -1,4 +1,4 @@
-// fishmem/src/text.mjs —— 分词、硬标识、归一化
+// memorycore/src/text.mjs —— 分词、硬标识、归一化
 // 规格：memory/sub/99b-检索与注入.md §4.2
 //
 // 三条写死的规矩，改之前先读规格：

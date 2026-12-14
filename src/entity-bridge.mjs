@@ -1,4 +1,4 @@
-// fishmem/src/entity-bridge.mjs —— 纯文件 1-hop 实体共现桥接（P10，专治多跳检索）
+// memorycore/src/entity-bridge.mjs —— 纯文件 1-hop 实体共现桥接（P10，专治多跳检索）
 //
 // 为什么需要这一层：
 //   单跳检索（BM25 / Embedding）能找到「与问题直接相关」的第 1 条证据（种子节点），

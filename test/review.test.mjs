@@ -33,7 +33,7 @@ const run = (args) => {
 };
 
 const freshLib = () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-review-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-review-'));
   mkdirSync(join(root, 'nodes'), { recursive: true });
   mkdirSync(join(root, 'index'), { recursive: true });
   return root;
@@ -222,7 +222,7 @@ test('R10. 空候选 / 非法 kind：投递就拒（空候选没有复核的意�
 // ─────────────────────── CLI 端到端 ───────────────────────
 
 test('R11. CLI：review add → list → accept → search 能搜到（且默认 write 不排队）', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-review-cli-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-review-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.equal(run(['init', '--dir', dir]).code, 0);
 
@@ -262,7 +262,7 @@ test('R11. CLI：review add → list → accept → search 能搜到（且默认
 });
 
 test('R12. CLI：review 参数不齐时不静默成功（退出码 1 + 用法）', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-review-cli2-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-review-cli2-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.equal(run(['init', '--dir', dir]).code, 0);
 

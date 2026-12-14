@@ -18,8 +18,8 @@
 
 import fs from 'node:fs';
 
-const SRC = '/path/to/fishmem/tools/baseline-derived.json';
-const OUT = '/path/to/fishmem/tools/baseline-expanded.json';
+const SRC = '/path/to/memorycore/tools/baseline-derived.json';
+const OUT = '/path/to/memorycore/tools/baseline-expanded.json';
 
 const base = JSON.parse(fs.readFileSync(SRC, 'utf8'));
 const items = base.cases;

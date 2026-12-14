@@ -325,14 +325,14 @@ export async function executeMarkCommand(root, cmd, { personaId = 'default', las
  */
 export function sendSyntheticCompletion(res, { model, content, stream, sessionId, personaId, command }) {
   if (res.writableEnded) return;
-  const id = `chatcmpl-fishmem-${Date.now()}`;
+  const id = `chatcmpl-memorycore-${Date.now()}`;
   const created = Math.floor(Date.now() / 1000);
-  const modelName = String(model || 'fishmem-proxy');
+  const modelName = String(model || 'memorycore-proxy');
   const commonHeaders = {
-    'x-fishmem-injected': '0',
-    'x-fishmem-session': sessionId,
-    'x-fishmem-persona': personaId,
-    ...(command ? { 'x-fishmem-command': command } : {}),
+    'x-memorycore-injected': '0',
+    'x-memorycore-session': sessionId,
+    'x-memorycore-persona': personaId,
+    ...(command ? { 'x-memorycore-command': command } : {}),
   };
 
   if (stream) {

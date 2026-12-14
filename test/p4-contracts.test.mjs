@@ -4,7 +4,7 @@
 //   P4-2：言行示范锚点按角色隔离 + 动态活人感块头（src/exemplars.mjs）
 //   P4-3：记忆隔离双模式（shareFacts=true 共享客观事实但隔离性格/style；shareFacts=false 完全独立隔离）
 //   P4-4：去个人化称呼（extract.js 默认不再硬编码「主人」，支持按角色 userTitle/assistantTitle 定制）
-//   P4-5：MCP Server（fishmem_personas + personaId）与 CLI（mem persona）端到端闭环
+//   P4-5：MCP Server（memorycore_personas + personaId）与 CLI（mem persona）端到端闭环
 //   P4-6：Studio 多角色 API（会话绑定 personaId、角色隔离注入、UI 去个人化检查）
 //   P4-7：开源发布前隐私与模板守卫（.gitignore 覆盖 state/、memory.example/00-永久.md 存在、seed-exemplars 幂等去重）
 //
@@ -30,7 +30,7 @@ const MEM_MCP = join(REPO, 'bin', 'mem-mcp.mjs');
 const SEED_TOOL = join(REPO, 'tools', 'seed-exemplars.mjs');
 
 function makeTempRoot() {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-p4-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-p4-'));
   mkdirSync(join(dir, 'nodes'), { recursive: true });
   return dir;
 }
@@ -235,7 +235,7 @@ describe('P4 契约：多角色人格分区 + 可定义活人感 + 开源去个�
     assert.match(customPrompt, /船长/);
   });
 
-  it('P4-5：MCP（fishmem_personas + personaId）与 CLI（mem persona）端到端闭环', async () => {
+  it('P4-5：MCP（memorycore_personas + personaId）与 CLI（mem persona）端到端闭环', async () => {
     const root = makeTempRoot();
     try {
       // 1) CLI mem persona presets / create / list / get
@@ -282,10 +282,10 @@ describe('P4 契约：多角色人格分区 + 可定义活人感 + 开源去个�
 
       await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'p4', version: '1' } });
       const listed = await rpc('tools/list', {});
-      assert.ok(listed.result.tools.some((t) => t.name === 'fishmem_personas'));
+      assert.ok(listed.result.tools.some((t) => t.name === 'memorycore_personas'));
 
       const saveP = await rpc('tools/call', {
-        name: 'fishmem_personas',
+        name: 'memorycore_personas',
         arguments: {
           action: 'save',
           id: 'mentor',
@@ -299,21 +299,21 @@ describe('P4 契约：多角色人格分区 + 可定义活人感 + 开源去个�
 
       // 给 mentor 记一条独立记忆
       const remM = await rpc('tools/call', {
-        name: 'fishmem_remember',
+        name: 'memorycore_remember',
         arguments: { text: '架构导师约定了微服务端口从 7100 起分配', kind: 'work', personaId: 'mentor' },
       });
       assert.ok(!remM.result.isError);
 
       // 用 mentor 查 persona_context 能看到架构导师与 7100；用 default 看不到 7100（mentor 为独立隔离）
       const ctxMentor = await rpc('tools/call', {
-        name: 'fishmem_persona_context',
+        name: 'memorycore_persona_context',
         arguments: { query: '微服务端口从哪起分配', personaId: 'mentor' },
       });
       assert.match(ctxMentor.result.content[0].text, /架构导师/);
       assert.match(ctxMentor.result.content[0].text, /7100/);
 
       const ctxDef = await rpc('tools/call', {
-        name: 'fishmem_persona_context',
+        name: 'memorycore_persona_context',
         arguments: { query: '微服务端口从哪起分配', personaId: 'default' },
       });
       assert.doesNotMatch(ctxDef.result.content[0].text, /7100/);

@@ -20,7 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REAL_AFFECT_MODULE = path.resolve(__dirname, '..', '..', 'affect-organ', 'src', 'affect.mjs');
 
 function makeTempRoot() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'fishmem-organ-host-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'memorycore-organ-host-'));
 }
 
 test('parseMarkCommand: 快捷操作全部精准解析，日常聊天/路径/多行日志绝不误识别', () => {

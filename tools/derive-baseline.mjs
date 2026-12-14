@@ -20,8 +20,8 @@ import { loadIndex } from '../src/lexicon.mjs';
 import { mergeConfig } from '../src/config.mjs';
 import { retrieve } from '../src/retrieve.mjs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
-const OUT = '/path/to/fishmem/tools/baseline-derived.json';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
+const OUT = '/path/to/memorycore/tools/baseline-derived.json';
 
 const cfg = mergeConfig(JSON.parse(fs.readFileSync(`${LIB}/config.json`, 'utf8')));
 const { items } = loadLibrary(LIB);

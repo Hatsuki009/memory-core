@@ -1,4 +1,4 @@
-// fishmem/src/sleep-consolidate.mjs —— P14 记忆免疫体检 + P15 睡眠整理反刍引擎
+// memorycore/src/sleep-consolidate.mjs —— P14 记忆免疫体检 + P15 睡眠整理反刍引擎
 //
 // 设计原则（机械生命记忆核的「免疫系统 + 夜间反刍」）：
 //   1. 纯文件可审计：所有睡眠建议落盘 `review/sleep-YYYYMMDD.json`，绝不静默篡改主库；

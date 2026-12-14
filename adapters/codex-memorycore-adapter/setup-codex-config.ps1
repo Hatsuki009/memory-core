@@ -1,7 +1,7 @@
 param(
   [string]$ConfigPath = (Join-Path (Join-Path $env:USERPROFILE ".codex") "config.toml"),
-  [string]$Model = "fishmem-proxy/dsh",
-  [string]$ProviderName = "magpie-fishmem",
+  [string]$Model = "memorycore-proxy/dsh",
+  [string]$ProviderName = "magpie-memorycore",
   [string]$BaseUrl = "http://127.0.0.1:3741/v1",
   [string]$WireApi = "responses",
   [switch]$KeepTopLevelOpenAiBaseUrl,
@@ -156,7 +156,7 @@ if (-not (Test-Path -LiteralPath $configDir)) {
 $backupPath = $null
 if ($fileExists) {
   $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-  $backupPath = "$ConfigPath.bak-before-fishmem-setup-$stamp"
+  $backupPath = "$ConfigPath.bak-before-memorycore-setup-$stamp"
   Copy-Item -LiteralPath $ConfigPath -Destination $backupPath -Force
 }
 

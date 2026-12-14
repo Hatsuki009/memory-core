@@ -1,4 +1,4 @@
-// fishmem/src/skill-cortex.mjs —— 单大脑 × 可热插拔专业记忆皮层与专长模型路由（P13）
+// memorycore/src/skill-cortex.mjs —— 单大脑 × 可热插拔专业记忆皮层与专长模型路由（P13）
 //
 // 核心架构哲学（单大脑连续意识 × 模块化专业技能脑叶）：
 //   · 个人记忆库（nodes/nodes.jsonl + 永久档 + 习惯层）永远是唯一主脑：负责连续思路、偏好与性格。

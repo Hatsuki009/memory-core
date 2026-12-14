@@ -18,7 +18,7 @@ import { createStudioServer } from '../src/studio.mjs';
 import { markInjected } from '../src/usegate.mjs';
 
 function makeTempRoot() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-p17-p18-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-p17-p18-'));
 }
 
 test('P17：夜间自动代谢调度、防重跳过与低风险高置信僵尸分级自治', () => {

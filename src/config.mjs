@@ -1,4 +1,4 @@
-// fishmem/src/config.mjs —— 配置层（M1b 第 1 步）
+// memorycore/src/config.mjs —— 配置层（M1b 第 1 步）
 //
 // 一条规则：**config.json 只覆盖，不发明**。
 //   默认值全部来自各模块导出的 DEFAULTS_*，这里汇总成 DEFAULTS 一处；
@@ -212,7 +212,7 @@ export const DEFAULT_REVIEW = {
  *   它不会报错（多试一个不存在的根就退化成只判库根），但那样"默认值"就是一句假话。
  *
  *   所以：**默认 ['.']，本机需要多根就写进自己的 memory/config.json 覆盖。**
- *   这台机器的真实覆盖在 `fishmem/memory/config.json` 里，不在示例里。
+ *   这台机器的真实覆盖在 `memorycore/memory/config.json` 里，不在示例里。
  */
 export const DEFAULT_SOURCE_ROOTS = ['.'];
 

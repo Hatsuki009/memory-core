@@ -8,7 +8,7 @@ import { createMemoryProxy } from '../src/proxy.mjs';
 import { createStudioServer } from '../src/studio.mjs';
 
 function makeTempRoot() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-session-model-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-session-model-'));
 }
 
 test('3739 反代：/model 指令 0 Token 拦截、会话隔离覆写模型与热同步', async () => {
@@ -22,7 +22,7 @@ test('3739 反代：/model 指令 0 Token 拦截、会话隔离覆写模型与�
         JSON.stringify({
           object: 'list',
           data: [
-            { id: 'fishmem-proxy', owned_by: 'fishmem' },
+            { id: 'memorycore-proxy', owned_by: 'memorycore' },
             { id: 'group/dsh', display_name: 'DSH 路由组', owned_by: 'magpie' },
             { id: 'auto/fast', display_name: '自动快池', owned_by: 'magpie' },
             { id: 'lmuai-kimi/k3.1-pro', display_name: 'Kimi K3.1 Pro', owned_by: 'lmuai-kimi' },
@@ -69,51 +69,51 @@ test('3739 反代：/model 指令 0 Token 拦截、会话隔离覆写模型与�
     const pxAddr = await proxy.start();
     const stAddr = await studio.start();
 
-    // 1. QQ 时间戳格式 /model list：0 Token 拦截且拉取上游模型（过滤 fishmem-proxy）
+    // 1. QQ 时间戳格式 /model list：0 Token 拦截且拉取上游模型（过滤 memorycore-proxy）
     const rList = await fetch(`${pxAddr.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 'sess-a' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 'sess-a' },
       body: JSON.stringify({
         model: 'dsh',
         messages: [{ role: 'user', content: '[12-07 15:00] 【管理员】/model list' }],
       }),
     });
     assert.equal(rList.status, 200);
-    assert.equal(rList.headers.get('x-fishmem-command'), 'model');
+    assert.equal(rList.headers.get('x-memorycore-command'), 'model');
     const jList = await rList.json();
     const txtList = jList.choices[0].message.content;
     assert.match(txtList, /group\/dsh/);
     assert.match(txtList, /lmuai-kimi\/k3\.1-pro/);
-    assert.doesNotMatch(txtList, /fishmem-proxy/);
+    assert.doesNotMatch(txtList, /memorycore-proxy/);
     assert.equal(upstreamCalls.length, 0);
 
     // 2. /model 切换 sess-a 的模型
     const rSet = await fetch(`${pxAddr.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 'sess-a' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 'sess-a' },
       body: JSON.stringify({
         model: 'dsh',
         messages: [{ role: 'user', content: '/model lmuai-kimi/k3.1-pro' }],
       }),
     });
-    assert.equal(rSet.headers.get('x-fishmem-command'), 'model');
+    assert.equal(rSet.headers.get('x-memorycore-command'), 'model');
     assert.equal(upstreamCalls.length, 0);
 
     // 3. sess-a 真实聊天应覆写为 lmuai-kimi/k3.1-pro；sess-b 仍走 modelMap -> group/dsh
     const rChatA = await fetch(`${pxAddr.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 'sess-a' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 'sess-a' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '你好' }] }),
     });
-    assert.equal(rChatA.headers.get('x-fishmem-model'), 'lmuai-kimi/k3.1-pro');
+    assert.equal(rChatA.headers.get('x-memorycore-model'), 'lmuai-kimi/k3.1-pro');
     assert.equal(upstreamCalls.at(-1).model, 'lmuai-kimi/k3.1-pro');
 
     const rChatB = await fetch(`${pxAddr.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 'sess-b' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 'sess-b' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '你好' }] }),
     });
-    assert.equal(rChatB.headers.get('x-fishmem-model'), 'group/dsh');
+    assert.equal(rChatB.headers.get('x-memorycore-model'), 'group/dsh');
     assert.equal(upstreamCalls.at(-1).model, 'group/dsh');
 
     // 4. Studio API 查询与热切 sess-b，免重启即时生效
@@ -135,24 +135,24 @@ test('3739 反代：/model 指令 0 Token 拦截、会话隔离覆写模型与�
 
     const rChatB2 = await fetch(`${pxAddr.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 'sess-b' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 'sess-b' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '再聊一句' }] }),
     });
-    assert.equal(rChatB2.headers.get('x-fishmem-model'), 'auto/fast');
+    assert.equal(rChatB2.headers.get('x-memorycore-model'), 'auto/fast');
     assert.equal(upstreamCalls.at(-1).model, 'auto/fast');
 
     // 5. /model reset 恢复默认 modelMap
     await fetch(`${pxAddr.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 'sess-a' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 'sess-a' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '/model reset' }] }),
     });
     const rChatA2 = await fetch(`${pxAddr.url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fishmem-session': 'sess-a' },
+      headers: { 'content-type': 'application/json', 'x-memorycore-session': 'sess-a' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: '恢复了吗' }] }),
     });
-    assert.equal(rChatA2.headers.get('x-fishmem-model'), 'group/dsh');
+    assert.equal(rChatA2.headers.get('x-memorycore-model'), 'group/dsh');
     assert.equal(upstreamCalls.at(-1).model, 'group/dsh');
   } finally {
     await proxy.stop();

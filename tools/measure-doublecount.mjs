@@ -9,7 +9,7 @@ import { tokenSet } from '../src/text.mjs';
 import { retrieve } from '../src/retrieve.mjs';
 import fs from 'node:fs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 const cfg = mergeConfig(JSON.parse(fs.readFileSync(`${LIB}/config.json`, 'utf8')));
 const { items } = loadLibrary(LIB);
 const li = loadIndex(LIB, cfg, { items });

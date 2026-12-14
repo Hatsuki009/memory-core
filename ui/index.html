@@ -994,12 +994,12 @@ let activeChatId = '';
 function applyTheme(name) {
   const valid = ['amber', 'paper', 'pine'].includes(name) ? name : 'amber';
   document.documentElement.setAttribute('data-theme', valid);
-  try { localStorage.setItem('fishmem_theme', valid); } catch {}
+  try { localStorage.setItem('memorycore_theme', valid); } catch {}
   document.querySelectorAll('[data-theme-pick]').forEach((b) => {
     b.classList.toggle('active', b.dataset.themePick === valid);
   });
 }
-applyTheme((() => { try { return localStorage.getItem('fishmem_theme') || 'amber'; } catch { return 'amber'; } })());
+applyTheme((() => { try { return localStorage.getItem('memorycore_theme') || 'amber'; } catch { return 'amber'; } })());
 document.querySelectorAll('[data-theme-pick]').forEach((b) => {
   b.onclick = () => applyTheme(b.dataset.themePick);
 });

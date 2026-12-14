@@ -11,7 +11,7 @@ import { readProxyUpstreamConfig, writeProxyUpstreamConfig } from '../src/proxy-
 import { createStudioServer } from '../src/studio.mjs';
 
 test('透明反代支持免重启热切上游（ModelHub → Magpie）并按 modelMap 防止 dsh 路由错配/循环', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-up-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-up-'));
   const calls = [];
   const mockFetch = async (url, init) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
@@ -66,7 +66,7 @@ test('透明反代支持免重启热切上游（ModelHub → Magpie）并按 mod
     assert.equal(health.preset, 'magpie');
     assert.equal(health.modelMap.dsh, 'group/dsh');
 
-    // 3. 防套娃守卫：即使模型被设为指向 fishmem 自身的 group/qq-chat，发往 Magpie 时也自动纠偏为 group/dsh
+    // 3. 防套娃守卫：即使模型被设为指向 memorycore 自身的 group/qq-chat，发往 Magpie 时也自动纠偏为 group/dsh
     const r3 = await fetch(`${url}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer k1' },
@@ -75,10 +75,10 @@ test('透明反代支持免重启热切上游（ModelHub → Magpie）并按 mod
     assert.equal(r3.status, 200);
     assert.equal(calls[2].model, 'group/dsh');
 
-    // 4. 跳数防环熔断：携带 x-fishmem-hop >= 1 立刻返回 508 Loop Detected 绝不死锁
+    // 4. 跳数防环熔断：携带 x-memorycore-hop >= 1 立刻返回 508 Loop Detected 绝不死锁
     const rLoop = await fetch(`${url}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer k1', 'x-fishmem-hop': '1' },
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k1', 'x-memorycore-hop': '1' },
       body: JSON.stringify({ model: 'dsh', messages: [{ role: 'user', content: 'loop hop' }] }),
     });
     assert.equal(rLoop.status, 508);
@@ -88,8 +88,8 @@ test('透明反代支持免重启热切上游（ModelHub → Magpie）并按 mod
   }
 });
 
-test('Studio /api/providers/sync-magpie 过滤 fishmem 防套娃 & /api/proxy/upstream 持久化并热切换', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-studio-magpie-'));
+test('Studio /api/providers/sync-magpie 过滤 memorycore 防套娃 & /api/proxy/upstream 持久化并热切换', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-studio-magpie-'));
   let liveUpstream = 'http://127.0.0.1:3738/v1';
   let livePreset = 'modelhub';
   let liveModelMap = {};
@@ -104,7 +104,7 @@ test('Studio /api/providers/sync-magpie 过滤 fishmem 防套娃 & /api/proxy/up
             { id: 'group/dafayu' },
             { id: 'group/qq-chat' },
             { id: 'group/tobs-56775294' },
-            { id: 'fishmem-proxy/dsh' },
+            { id: 'memorycore-proxy/dsh' },
             { id: 'auto/deepseek-v4.1-flash' },
             { id: 'auto/claude-opus-5-5' },
           ],
@@ -138,7 +138,7 @@ test('Studio /api/providers/sync-magpie 过滤 fishmem 防套娃 & /api/proxy/up
     });
     assert.equal(bad.status, 400);
 
-    // 2. 一键同步本机 Magpie，自动剔除 fishmem-* 与 group/dafayu/qq-chat/tobs-* 防套娃
+    // 2. 一键同步本机 Magpie，自动剔除 memorycore-* 与 group/dafayu/qq-chat/tobs-* 防套娃
     const syncRes = await fetch(`${url}/api/providers/sync-magpie`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

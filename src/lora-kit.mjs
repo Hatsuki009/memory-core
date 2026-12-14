@@ -1,4 +1,4 @@
-// fishmem/src/lora-kit.mjs —— 检索 LoRA 标准化方法、多格式训练集转换与云端/本地双端切换（P12）
+// memorycore/src/lora-kit.mjs —— 检索 LoRA 标准化方法、多格式训练集转换与云端/本地双端切换（P12）
 //
 // 设计原则（只提供标准方法、接口与格式转换，绝不绑死特定云厂商或本地硬件）：
 //   1. 数据集导出（exportLoraDataset）：从当前记忆库提炼「二级补缺追问 (followup)」与

@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 export const SUPPORTED_CLIENTS = ['claude', 'cursor', 'windsurf', 'cline', 'claude-code', 'generic'];
 
 /** 配置里那一格的键名。所有客户端都叫这个名字，人换客户端时看到的还是同一个词。 */
-const DEFAULT_SERVER_NAME = 'fishmem';
+const DEFAULT_SERVER_NAME = 'memorycore';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** 包根：src/ 的上一层。MCP 入口与默认库根都从它推，不写死任何盘符。 */
@@ -99,8 +99,8 @@ const CLIENTS = {
     defaultPath: () => join(homedir(), '.cursor', 'mcp.json'),
     guide: [
       '把下面这段并进 Cursor 的 mcp.json（设置 → MCP → 编辑配置）。',
-      '已有内容原样保留，只多一个 fishmem；覆盖前会留一份 .bak。',
-      '存盘后回到 Cursor，MCP 面板里 fishmem 显示为已连接即接通。',
+      '已有内容原样保留，只多一个 memorycore；覆盖前会留一份 .bak。',
+      '存盘后回到 Cursor，MCP 面板里 memorycore 显示为已连接即接通。',
     ],
   },
   windsurf: {
@@ -108,7 +108,7 @@ const CLIENTS = {
     guide: [
       '把下面这段并进 Windsurf 的 mcp_config.json（设置 → Cascade → MCP Servers）。',
       '路径按你的版本核对：新版在 ~/.codeium/windsurf/，较早的在 ~/.windsurf/。',
-      '存盘后重启 Cascade，工具列表里出现 fishmem 即接通。',
+      '存盘后重启 Cascade，工具列表里出现 memorycore 即接通。',
     ],
   },
   cline: {
@@ -116,15 +116,15 @@ const CLIENTS = {
     guide: [
       '把下面这段并进 Cline 的 cline_mcp_settings.json（Cline 面板 → MCP Servers → 配置）。',
       '路径按你的版本核对：VS Code 系在 User/globalStorage/saoudrizwan.claude-dev/settings/ 下。',
-      '存盘即生效，MCP 列表里 fishmem 变成可用就对了。',
+      '存盘即生效，MCP 列表里 memorycore 变成可用就对了。',
     ],
   },
   'claude-code': {
     defaultPath: () => resolve(process.cwd(), '.mcp.json'),
     guide: [
       '在当前项目根目录放一份 .mcp.json（也可以直接加 --write 让这条命令替你写）。',
-      '它是项目级配置：这个目录里起的 claude 会多出 fishmem，别处不受影响。',
-      '起会话后 /mcp 里能看见 fishmem 就通了。',
+      '它是项目级配置：这个目录里起的 claude 会多出 memorycore，别处不受影响。',
+      '起会话后 /mcp 里能看见 memorycore 就通了。',
     ],
   },
   generic: {
@@ -463,7 +463,7 @@ export async function checkMcpConnection(opts = {}) {
         params: {
           protocolVersion: CHECK_PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: 'fishmem-connect-check', version: '1' },
+          clientInfo: { name: 'memorycore-connect-check', version: '1' },
         },
       },
       // notification 不能带 id —— 带了服务端就会回包，宿主会把一次正常握手判成协议违规。

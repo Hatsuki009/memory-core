@@ -1,4 +1,4 @@
-// fishmem/src/score.mjs —— 打分、recency、阈值与置信度
+// memorycore/src/score.mjs —— 打分、recency、阈值与置信度
 // 规格：memory/sub/99b-检索与注入.md §4.3–§4.5
 //
 // 关键：两套权重各自归一到 1.0；去掉 kind 乘子；硬标识加成在归一化之后加、再加 clamp。

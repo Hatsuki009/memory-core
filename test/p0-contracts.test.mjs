@@ -37,7 +37,7 @@ const runNode = (script, args = [], opts = {}) => {
 };
 
 const makeTmpLib = (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'fishmem-p0-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memorycore-p0-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const r = runNode(BIN, ['init', '--dir', dir]);
   assert.equal(r.code, 0, `init 失败：${r.stderr}`);

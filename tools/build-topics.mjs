@@ -22,7 +22,7 @@
 
 import fs from 'node:fs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 const OUT = `${LIB}/topics.json`;
 
 /** 来源标记：不是话题 */

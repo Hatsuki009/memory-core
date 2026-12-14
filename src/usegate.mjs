@@ -1,4 +1,4 @@
-// fishmem/src/usegate.mjs —— 使用证据：被注入的记忆，后来有没有被用上
+// memorycore/src/usegate.mjs —— 使用证据：被注入的记忆，后来有没有被用上
 //
 // 动机（主人 2026-11-28，对标 dsh-flymemory 的 usegate.jsonl）：
 //   「我们的基线测的是『检索对不对』，但检索对了不等于被用上了 —— 模型可能看都没看。

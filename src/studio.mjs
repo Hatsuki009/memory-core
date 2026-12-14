@@ -1,4 +1,4 @@
-// fishmem/src/studio.mjs —— 独立本地可视化工作台服务端（彻底脱离 qq-bridge / DSH）
+// memorycore/src/studio.mjs —— 独立本地可视化工作台服务端（彻底脱离 qq-bridge / DSH）
 //
 // 职责：
 //   ① 直接连接任意 OpenAI 兼容模型接口（DeepSeek / GLM / Gemini 中转 / Ollama 等）
@@ -321,7 +321,7 @@ async function callOpenAiCompat(provider, messages, opts = {}) {
   if (key) headers.authorization = `Bearer ${key}`;
   // 仅向本机网关（如 ModelHub 3738）附带工作区与会话上下文头，绝不向第三方云端外泄本地路径
   if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(base)) {
-    headers['x-modelhub-source'] = String(opts.source || 'fishmem-studio');
+    headers['x-modelhub-source'] = String(opts.source || 'memorycore-studio');
     if (opts.workspace) headers['x-modelhub-workspace'] = encodeURIComponent(String(opts.workspace));
     if (opts.sessionId) headers['x-modelhub-session'] = encodeURIComponent(String(opts.sessionId));
   }
@@ -824,7 +824,7 @@ export function createStudioServer(opts = {}) {
         const actualPort = typeof addr === 'object' && addr ? addr.port : port;
         sendJson(res, 200, {
           ok: true,
-          service: 'fishmem-studio',
+          service: 'memorycore-studio',
           host,
           port: actualPort,
           url: `http://${host}:${actualPort}`,
@@ -982,7 +982,7 @@ export function createStudioServer(opts = {}) {
             name: `ModelHub · ${a.name || a.id}`,
             baseUrl: gatewayUrl,
             model: a.id,
-            apiKey: 'mh-fishmem-studio',
+            apiKey: 'mh-memorycore-studio',
             temperature: prev.temperature ?? 0.7,
             systemPrompt: prev.systemPrompt ?? '',
           };
@@ -1022,8 +1022,8 @@ export function createStudioServer(opts = {}) {
         const allIds = Array.isArray(modelsData?.data)
           ? modelsData.data.map((m) => String(m?.id ?? '').trim()).filter(Boolean)
           : [];
-        // 过滤掉 fishmem-* 自身反代，防止 Studio 直连 Magpie 时套娃；优先收口非 fishmem 路由组与精选 auto/ 池
-        const safeIds = allIds.filter((id) => !/^fishmem[-/]/i.test(id) && !/^group\/(qq-chat|dafayu|tobs-)/i.test(id));
+        // 过滤掉 memorycore-* 自身反代，防止 Studio 直连 Magpie 时套娃；优先收口非 memorycore 路由组与精选 auto/ 池
+        const safeIds = allIds.filter((id) => !/^memorycore[-/]/i.test(id) && !/^group\/(qq-chat|dafayu|tobs-)/i.test(id));
         const groups = safeIds.filter((id) => id.startsWith('group/'));
         const autos = safeIds.filter((id) => id.startsWith('auto/')).slice(0, 8);
         const picked = [...new Set([...groups, ...autos])];
@@ -1142,7 +1142,7 @@ export function createStudioServer(opts = {}) {
             const seen = new Set();
             for (const m of list) {
               const id = String(m?.id ?? '').trim();
-              if (!id || /^fishmem-proxy$/i.test(id) || seen.has(id)) continue;
+              if (!id || /^memorycore-proxy$/i.test(id) || seen.has(id)) continue;
               seen.add(id);
               models.push({
                 id,
@@ -1351,7 +1351,7 @@ export function createStudioServer(opts = {}) {
           if (personaSeg) sysParts.push(personaSeg);
           if (injection.injected && injection.text) {
             sysParts.push(
-              `${injection.text}\n\n（以上来自你的本地记忆核 fishmem，请自然融入对话，不要背诵或解释记忆块本身。）`,
+              `${injection.text}\n\n（以上来自你的本地记忆核 memorycore，请自然融入对话，不要背诵或解释记忆块本身。）`,
             );
           }
           const history = (sess.messages || []).slice(-20).map((m) => ({
@@ -1367,7 +1367,7 @@ export function createStudioServer(opts = {}) {
           const t0 = Date.now();
           const llmRes = await callOpenAiCompat(prov, apiMessages, {
             fetchFn,
-            source: 'fishmem-studio',
+            source: 'memorycore-studio',
             workspace: root,
             sessionId: sid,
           });

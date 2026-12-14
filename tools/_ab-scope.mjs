@@ -9,7 +9,7 @@ import { loadIndex } from '../src/lexicon.mjs';
 import { mergeConfig } from '../src/config.mjs';
 import { retrieve } from '../src/retrieve.mjs';
 
-const LIB = process.env.FISHMEM_ROOT || '/path/to/fishmem/memory';
+const LIB = process.env.MEMORYCORE_ROOT || '/path/to/memorycore/memory';
 const { items } = loadLibrary(LIB);
 const li = loadIndex(LIB, mergeConfig(JSON.parse(fs.readFileSync(`${LIB}/config.json`, 'utf8'), null, 0)), { items });
 const now = Date.parse('2026-11-22T08:00:00+08:00');

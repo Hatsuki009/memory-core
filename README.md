@@ -1,4 +1,4 @@
-# MemoryCore (formerly memorycore-fishmem)
+# MemoryCore (formerly memorycore-memorycore)
 
 [![CI](https://github.com/Hatsuki009/memory-core/actions/workflows/ci.yml/badge.svg)](https://github.com/Hatsuki009/memory-core/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/memory-core)](https://www.npmjs.com/package/memory-core)
@@ -81,7 +81,7 @@ organ.setSalience(res.items[0].id, 'core', { organ: 'amygdala', note: '关键故
 
 五者读写同一份 `<memoryRoot>` 正本，没有第二份状态。`mem-proxy` 与 Studio 均默认仅绑定 `127.0.0.1` 环回口，不对外暴露。
 
-> **Codex Responses API 适配器**：如需在 Codex 中保留 OpenAI Responses API 并支持 `/persona` 零 Token 拦截与一键配置/自检/回滚，参见内置适配器 **[adapters/codex-fishmem-adapter/](./adapters/codex-fishmem-adapter/README.md)**（默认监听 `127.0.0.1:3741`，附带 `setup-codex-config.ps1`、`check-adapter.ps1` 与 `config.example.toml`）。
+> **Codex Responses API 适配器**：如需在 Codex 中保留 OpenAI Responses API 并支持 `/persona` 零 Token 拦截与一键配置/自检/回滚，参见内置适配器 **[adapters/codex-memorycore-adapter/](./adapters/codex-memorycore-adapter/README.md)**（默认监听 `127.0.0.1:3741`，附带 `setup-codex-config.ps1`、`check-adapter.ps1` 与 `config.example.toml`）。
 
 ```bash
 node bin/mem.mjs onboard --src ~/.dsh/sessions --dir ./memory   # 从你的会话建库
@@ -139,7 +139,7 @@ node eval/locomo-adapter.mjs --file eval/datasets/locomo10.json --json
 
 **同模型 4 路端到端 QA 实测**（`eval/e2e-qa-benchmark.mjs`，同一模型 `deepseek-v4.1-flash`，零向量 Top-5 注入 vs 普通滑动窗口 vs 全量硬塞）：
 
-- **中文长对话（CLongEval `≥8K` 字，25 题）**：裸模型 `0%` → 滑动窗口 20 轮 `0%`（1,271 tok）→ **`fishmem-top5` `72.0%`（仅 391 tok，比全量硬塞 9,049 tok 省 95.68%）** → 全量硬塞 `100%`
+- **中文长对话（CLongEval `≥8K` 字，25 题）**：裸模型 `0%` → 滑动窗口 20 轮 `0%`（1,271 tok）→ **`memorycore-top5` `72.0%`（仅 391 tok，比全量硬塞 9,049 tok 省 95.68%）** → 全量硬塞 `100%`
 - **英文跨会话（LoCoMo，25 题，2026-12-07 新版复测）**：裸模型 `4%` → 滑动窗口 20 轮 `8%`（995 tok）→ 旧版单句词法 `40.0%`（310 tok）→ 全量硬塞 `52.0%`（13,365 tok）→ **新版（2-turn + 邻轮原话展开，零向量 18.9 ms）`64.0%`（16/25，995 tok，比旧版 +24.0pt、反超全量硬塞 +12.0pt 且省 92.55% Token）**
 - **超长角色卡（21,800 字）三层拆卡 + `mem-proxy` 反代 A/B 实测（16 题匿名盲评，同模型 `deepseek-v4.1-flash`）**：
   - 总输入 Token 从 `236,241`（均 14,765/轮）降至 `16,096`（均 1,006/轮），**输入直降 93.19%**；即便把 DeepSeek 90% 折扣 Prefix Cache 算满连续 16 轮，仍**净省 63.69%** 费用；
@@ -266,7 +266,7 @@ mem usegate --list   # 注入过、但一次都没被引用过的 id（按注入
 - **「没被引用」≠「没用」**。模型可能读完了、用上了，只是没显式回指。`neverReferenced` 是**嫌疑名单**，不是判决 —— 拿它去 `archive` 之前得人看一眼。
 - 今天注入的还没到被引用的窗口，所以这份名单天然偏向老记忆。判据要配「注入次数」：注入过 8 次还没一次引用，比注入过 1 次有说服力得多（所以排序按次数，不按 id）。
 
-这份日志是**旁路观测**：写失败一律静默（`FISHMEM_USEGATE_DEBUG=1` 时才吐 stderr），日志坏了绝不挡住注入。注入空集的轮次不写 —— 分母只算「真摆到模型眼前的」，否则被引用比例永远上不去。要查「这轮为什么没注入」看 `inject-*.jsonl`，那边每轮一条不少。
+这份日志是**旁路观测**：写失败一律静默（`MEMORYCORE_USEGATE_DEBUG=1` 时才吐 stderr），日志坏了绝不挡住注入。注入空集的轮次不写 —— 分母只算「真摆到模型眼前的」，否则被引用比例永远上不去。要查「这轮为什么没注入」看 `inject-*.jsonl`，那边每轮一条不少。
 
 ## 从你的会话建库（`onboard`）
 
@@ -339,7 +339,7 @@ mem onboard --src ~/.dsh/sessions --dir ./memory --days 30
 - **P10 · 时间绝对化 + 1-hop 实体桥接**（`src/entities.mjs`、`src/entity-bridge.mjs`）：入库自动将「昨天/上周」换算为绝对日期；纯文件 DF 带通实体共现桥接，零向量也能捞起跨条目的第 2 跳关联。
 - **P11 · 双速记忆引擎**（`src/deep-recall.mjs`）：`chat` 态走毫秒级一级快直觉，零多跳噪音；`work`/计划态自动升档二级精确回忆（1-hop 实体桥接 + 原文层交叉补证 + 可选 LLM 二次补缺追问，超时无感降级）。
 - **P12 · LoRA 微调数据套件**（`src/lora-kit.mjs`、`mem lora`）：一键脱敏导出、`openai` / `alpaca` / `sharegpt` 三格式无损互转、云端与本地 LoRA 端点一键切换。
-- **P13 · 单大脑 × 可热插拔专业皮层**（`src/skill-cortex.mjs`、`/skill`、`fishmem_skill`）：日常聊天 0 挂载保持纯个人大脑，工作态或发 `/skill coding+paper` 0 Token 热挂专业规则/知识包并自动路由专长模型；支持角色画像 `defaultSkills` 绑定专属世界观。
+- **P13 · 单大脑 × 可热插拔专业皮层**（`src/skill-cortex.mjs`、`/skill`、`memorycore_skill`）：日常聊天 0 挂载保持纯个人大脑，工作态或发 `/skill coding+paper` 0 Token 热挂专业规则/知识包并自动路由专长模型；支持角色画像 `defaultSkills` 绑定专属世界观。
 - **单角色物理隔离原文通道 + 三档蒸馏粒度**：
   - 非默认角色对话原文独立落盘 `personas/<id>/raw/`，默认检索互不串台，隔离角色二级深回忆可安全反查自己的原文；
   - 每个角色可独立配置 `distillMode`：**`strict`**（严格事实 ≤300 字）/ **`narrative`**（叙事与情绪事件 ≤500 字）/ **`verbatim`**（原话留痕 ≤600 字）。

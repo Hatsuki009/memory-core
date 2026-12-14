@@ -26,7 +26,7 @@ const NOW = Date.parse('2026-11-29T00:30:00+08:00');
 const mk = (id, text, extra = {}) => ({ v: 1, id, text, kind: 'work', created: '2026-11-29T00:00:00+08:00', ...extra });
 
 const freshLib = () => {
-  const root = mkdtempSync(join(tmpdir(), 'fishmem-scope-'));
+  const root = mkdtempSync(join(tmpdir(), 'memorycore-scope-'));
   mkdirSync(join(root, 'nodes'), { recursive: true });
   mkdirSync(join(root, 'index'), { recursive: true });
   return root;

@@ -10,7 +10,7 @@ import { loadLibrary, readWriteLog, writeNode } from '../src/store.mjs';
 import { assembleContext } from '../src/studio.mjs';
 
 function makeTempRoot() {
-  return mkdtempSync(join(tmpdir(), 'fishmem-p16-dual-plane-'));
+  return mkdtempSync(join(tmpdir(), 'memorycore-p16-dual-plane-'));
 }
 
 test('P16-1：EVIDENCE 精确行号锚点、按锚读取、防路径穿越与缺失优雅降级', () => {
