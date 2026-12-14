@@ -133,6 +133,7 @@ node bin/mem.mjs inject --dir ./memory "denoise 调多少"
 |---|---|---|
 | `eval/locomo-adapter.mjs` | **LoCoMo** 公开集上的 **Recall@K**：事实层与原文层各自能不能把证据捞进 Top-K，外加对抗题（本来就无答案的题）的**弃答率** | `node eval/locomo-adapter.mjs --sample --json` |
 | `eval/run-persona-blind.mjs` | **人设盲评**：同一批探针，注入记忆 / 不注入记忆各出一份答案，混洗去标签后交人打分 | `node eval/run-persona-blind.mjs --dry-run --json` |
+| `eval/bench-multidim.mjs` | **多维离线回归**：关键事实 / 显式年份 / 状态变更召回、`stable_prefix` 跨轮字节级一致性、1 基 `cache_breakpoint_at`、Token 近似开销与保真预算优雅降级 | `npm run bench:multidim` |
 
 想看真数就把全量数据集拉下来，自己跑一遍：
 
@@ -156,6 +157,21 @@ node eval/locomo-adapter.mjs --file eval/datasets/locomo10.json --json
 - **超长角色卡（21,800 字）三层拆卡 + `mem-proxy` 反代 A/B 实测（16 题匿名盲评，同模型 `deepseek-v4.1-flash`）**：
   - 总输入 Token 从 `236,241`（均 14,765/轮）降至 `16,096`（均 1,006/轮），**输入直降 93.19%**；即便把 DeepSeek 90% 折扣 Prefix Cache 算满连续 16 轮，仍**净省 63.69%** 费用；
   - 匿名盲评 **11 胜 · 3 平 · 2 负**（专项细则命中 **5.00/5.00** vs 整卡 `4.19/5.00`；破功次数 **0 次** vs 整卡 2 次）。
+
+### 多维离线回归基线（`multidim-v1`，2026-12-14 实测）
+
+合成小样本，只验证确定性回归，不替代 LoCoMo / LongMemEval / CLongEval 公开集结论；Token 为内核 `estimateUnits` 近似口径，不是特定模型 tokenizer 的精确计数。耗时受机器负载影响，准确率、切点、内容哈希与预算降级结果可重复。
+
+| 维度 | 实测值 |
+|---|---:|
+| 合成语料 / 召回用例 | 13 条 / 6 题，**6/6（100%）**（关键事实 3/3、显式年份 2/2、状态变更 1/1） |
+| `stable_prefix` 跨轮一致性与 1 基切点 | 两轮字节级一致，`cache_breakpoint_at = 5`，UTF-8 **310 bytes**，SHA-256 `c8003a…43ab07` |
+| 平均注入开销 | 180 字符 / 89 估算 Token（稳定前缀） |
+| 空结果降级 | `ok: true`、空 `content`、`cache_breakpoint_at: 0`、`decisions: []` |
+| 保真预算降级 | 优雅降级率 `1.0`：`verbatim` 2 条证据锚点 → `balanced` 1 条 → `essence` 0 条 |
+| 本地组装耗时 | 12 样本：中位 `2.0 ms`、P95 `2.6 ms` |
+
+一键复现：`npm run bench:multidim`。
 - *说明*：`--sample` / `--dry-run` 仅作离线功能自检不作基准引用；下载的数据集与结果默认落盘 `.gitignore` 忽略的 `eval/datasets/` 与 `eval/results/`。
 
 ## 1 分钟把超长角色卡省 90% Token（`import-card` + `/persona` 热切）

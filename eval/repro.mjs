@@ -24,9 +24,10 @@ function runJson(scriptRel, args) {
 const t0 = Date.now();
 const locomo = runJson('eval/locomo-adapter.mjs', ['--sample', '--json']);
 const blind = runJson('eval/run-persona-blind.mjs', ['--dry-run', '--json']);
+const multidim = runJson('eval/bench-multidim.mjs', []);
 
 const summary = {
-  ok: Boolean(locomo && blind),
+  ok: Boolean(locomo && blind && multidim && multidim.ok === true),
   elapsedMs: Date.now() - t0,
   offlineChecks: {
     locomoSample: {
@@ -37,6 +38,14 @@ const summary = {
     personaBlindDryRun: {
       ok: blind.ok !== false,
       probes: blind.totalProbes ?? blind.probes?.length ?? blind.count ?? 0,
+    },
+    multidim: {
+      ok: multidim.ok === true,
+      suite: multidim.suite,
+      recallAccuracy: multidim.recall?.accuracy ?? null,
+      stablePrefixIdentical: multidim.assembleRequest?.stablePrefix?.crossTurnIdentical ?? null,
+      cacheBreakpointAt: multidim.assembleRequest?.stablePrefix?.cacheBreakpointAt ?? null,
+      gracefulDegradationRate: multidim.assembleRequest?.fidelityBudgetDegradation?.gracefulDegradationRate ?? null,
     },
   },
   fullDatasetCommands: {

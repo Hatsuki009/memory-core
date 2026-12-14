@@ -44,6 +44,7 @@
     "test:watch": "node --test --watch test/",
     "test:plugin": "node plugin/selftest.mjs",
     "typecheck": "tsc -p tsconfig.typecheck.json",
+    "bench:multidim": "node eval/bench-multidim.mjs",
     "repro": "node eval/repro.mjs"
   },
   "files": [
@@ -64,6 +65,7 @@
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "eval/BENCHMARKS.md",
+    "eval/bench-multidim.mjs",
     "eval/repro.mjs",
     "eval/locomo-adapter.mjs",
     "eval/run-persona-blind.mjs",

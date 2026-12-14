@@ -119,6 +119,7 @@ All commands are reproducible offline via `npm run repro` (full methodology in [
 
 - **Retrieval (full ACL LoCoMo, 1,536 questions, 0 cloud tokens)**: **78.91% Recall@5** using local `bge-m3` + lexical RRF (67.90% pure lexical with 2-turn window + entity bridge).
 - **End-to-End QA (25-question LoCoMo subset, same model)**: **64.0%** at ~995 avg tokens — **92.55% fewer tokens** than full-context (13,365 tokens) while outperforming full-context's 52.0% (+12.0 pt).
+- **Multidim offline regression (synthetic, 2026-12-14)**: 6/6 recall (3/3 key facts, 2/2 explicit years, 1/1 state changes), byte-identical `stable_prefix` across turns with 1-based `cache_breakpoint_at: 5` (310 UTF-8 bytes, SHA-256 `c8003a…43ab07`), ~180 chars / ~89 estimated tokens per stable prefix, graceful budget degradation rate `1.0` (verbatim 2 → balanced 1 → essence 0 evidence refs), and 2.0 ms median / 2.6 ms p95 local assembly latency. Run `npm run bench:multidim`.
 - **Known limitation**: on a paired freeze against Mem0 OSS, E2E QA trails by **−3.7 pt (67.5% vs 71.1%)**; dense narrative detail recall remains our primary gap.
 - **Verification**: 480 unit/contract tests (`npm test`), 294 plugin assertions, 3 static architecture fitness gates (zero import cycles, infra layer boundary, file-line ratchets), `@ts-check` type gate (`npm run typecheck`), and 4-way GitHub Actions CI (Ubuntu/Windows × Node 22/24).
 

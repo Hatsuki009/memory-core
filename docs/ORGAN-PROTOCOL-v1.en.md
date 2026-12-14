@@ -116,3 +116,74 @@ Every **✅ Covered** row is locked by an executable CI contract test:
 | **Audit / debugger**: replay per-step timing & failure attribution by `traceId` | ✅ Covered | `organ.audit.traceById(id)` / `mem explain --trace <id>` | `test/trace.test.mjs` |
 | **Fine-grained cross-persona shared-fact authorization** | ⏳ Planned | Currently persona-level `shareFacts` boolean; audited sharing rules planned for later | — |
 | **Multimodal binary hosting / relationship graph reasoning / autonomous planning** | ⛔ Out of Scope | Stay a foundational memory core; external organs may store text descriptions + `evidenceRefs` pointers | — |
+
+---
+
+## 6. `assemble_request` Contract
+
+### `POST /api/v1/organ/assemble_request`
+
+Assembles one conversation turn into a stable prefix and a mutable suffix so an upper-layer orchestrator can place a KV-cache breakpoint. The SDK equivalent is `organ.assembleRequest(input)`.
+
+#### Frozen Scope and Downstream Handoff
+
+- This endpoint is the frozen handoff surface for downstream request assemblers. Its top-level response always carries `apiVersion`, `ok`, `session_id`, `fidelity_budget`, `trace_id`, `cache_breakpoint_at`, `stable_prefix`, `mutable_suffix`, and `decisions`; existing fields are additive-only.
+- `stable_prefix` carries `items`, `text`, `content`, and `cache_breakpoint_at`. `mutable_suffix` carries `items`, `text`, `content`, and `evidence_refs`. `text` is the compatibility alias of `content` and must remain byte-for-byte identical.
+- `fidelity_budget` is a granularity hint (`essence`, `balanced`, `verbatim`). It may change evidence-anchor count and fidelity only; it may not change top-level field names, breakpoint conventions, or empty-result degradation semantics.
+- `trace_id` is the observability handle and must resolve through the Organ Trace audit API. `mutable_suffix.evidence_refs` contains EVIDENCE anchors, never callback handles to host objects.
+- Empty storage, weak recall, or fully filtered results return `ok: true` with empty `items`, empty `content`, and `cache_breakpoint_at: 0`. Consumers treat this as a valid turn with no stable prefix. Only invalid requests return `ok: false`.
+- Peripheral red line: external organs may use only `memory-core/organ` or `/api/v1/organ/*`; they must not parse `nodes/*.jsonl` or call back into host internals. If a peripheral is unavailable, slow, or returns an unusable payload, the orchestrator must silently fall back to a no-memory prefix and keep the conversation online.
+
+Request body:
+
+```json
+{
+  "session_id": "s1",
+  "turn": "Apollo-9 troubleshooting conclusion",
+  "fidelity_budget": "balanced"
+}
+```
+
+`session_id` must be a non-empty string and is echoed back unchanged. `turn` accepts a finite number or a non-empty string; numbers are normalized to strings. `fidelity_budget` must be one of `essence` / `balanced` / `verbatim`.
+
+Response body:
+
+```json
+{
+  "apiVersion": "1.0",
+  "ok": true,
+  "session_id": "s1",
+  "fidelity_budget": "balanced",
+  "trace_id": "trace-...",
+  "cache_breakpoint_at": 1,
+  "stable_prefix": {
+    "items": [
+      { "id": "n1", "kind": "work", "text": "Apollo-9 fixed troubleshooting flow", "stability": "stable" }
+    ],
+    "text": "- [work] Apollo-9 fixed troubleshooting flow",
+    "content": "- [work] Apollo-9 fixed troubleshooting flow",
+    "cache_breakpoint_at": 1
+  },
+  "mutable_suffix": {
+    "items": [
+      { "id": "n2", "kind": "work", "text": "Apollo-9 temporary troubleshooting note", "stability": "volatile" }
+    ],
+    "text": "- [work] Apollo-9 temporary troubleshooting note",
+    "content": "- [work] Apollo-9 temporary troubleshooting note",
+    "evidence_refs": [
+      { "sessionId": "s1", "rawFile": "raw/202612/s1.jsonl", "line": 12 }
+    ]
+  },
+  "decisions": [
+    { "id": "n1", "decision": "include", "bucket": "stable_prefix", "reason": "stable-essence" },
+    { "id": "n1", "decision": "exclude", "bucket": "mutable_suffix", "reason": "already-in-stable-prefix" },
+    { "id": "n2", "decision": "include", "bucket": "mutable_suffix", "reason": "mutable-recall" }
+  ]
+}
+```
+
+- `stable_prefix` is taken only from ESSENCE-plane recall results; every included item must have `stability: "stable"`. This endpoint never reads `raw/` content, and external organs must not call back into host internals.
+- Top-level `cache_breakpoint_at` and `stable_prefix.cache_breakpoint_at` share 1-based semantics: the first N items are stable and the breakpoint sits at the end of item N. Zero stable items yields `0`.
+- `stable_prefix.content` is ready-to-inject stable text; `text` remains as a compatibility alias. `mutable_suffix.content` is the mutable-suffix text; `mutable_suffix.evidence_refs` are anchor references only, capped by `fidelity_budget`.
+- The `trace_id` audit record includes `savedTokens`; context assembly that adds tokens records a negative value so orchestrators report the true net without clamping to `0`.
+- `decisions` records every `include` / `exclude` with an auditable `reason`. Stable items are included in the stable prefix and excluded from the mutable suffix to prevent duplicate injection.

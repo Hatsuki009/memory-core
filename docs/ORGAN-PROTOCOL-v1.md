@@ -88,6 +88,15 @@
 
 > **契约稳定性原则**：基础核心的接口稳定性是整个上层器官生态稳定的前提。以下受保护契约由 CI 契约测试（`test/organ-contract.test.mjs`、`test/v18-salience-organ-http.test.mjs`）强制阻塞校验，任何破坏性变更必须提升主版本号（`2.0`）。
 
+### 冻结记录（2026-12-14）
+
+`ORGAN-PROTOCOL-v1` 随 `memory-core v2.0.0` 显式冻结为 `apiVersion: "1.0"`：
+
+- 同一主版本内只允许**增量扩展**：新增字段必须是可忽略的可选字段，不得删除、重命名或改变现有字段的类型与语义；
+- 已发布字段保持双向兼容：服务端可增加可选字段，消费方必须忽略未知字段，不得因未知字段拒绝整个响应；
+- 任何删除字段、改变字段含义、改变 HTTP 状态码契约或改变 1 基/0 基口径的变更，都必须升级协议主版本并使用新的版本化入口；
+- `assemble_request` 的 SDK 入口与 HTTP 入口共享同一份语义，不得让两种入口产生不同字段口径。
+
 ### ✅ 可以安全依赖的稳定契约（`1.x` 承诺向后兼容）
 1. **公开入口与版本号**：`import { openMemoryOrgan, ORGAN_API_VERSION } from 'memory-core/organ'`（`ORGAN_API_VERSION === '1.0'`）及本地 HTTP 路由前缀 `/api/v1/organ/*`。
 2. **ESSENCE 写入最小字段集**：必填 `text`（字符串）；可选 `kind`（`work`/`life`/`style`/`skill`）、`tags[]`、`scope`、`stability`（`stable`/`normal`/`volatile`）、`evidence`、`evidenceRefs[]`、`rawRef`、`supersedes`、`personaId`。
@@ -126,6 +135,15 @@
 ### `POST /api/v1/organ/assemble_request`
 
 把一轮对话请求组装成“稳定前缀 + 可变后缀”，供上层编排层直接安排 KV Cache 切点。底层 SDK 入口为 `organ.assembleRequest(input)`。
+
+#### 冻结范围与下游交接
+
+- 本端点是下游“请求组装器”的冻结交接面：顶层固定输出 `apiVersion`、`ok`、`session_id`、`fidelity_budget`、`trace_id`、`cache_breakpoint_at`、`stable_prefix`、`mutable_suffix`、`decisions`；既有字段只增不减。
+- `stable_prefix` 固定输出 `items`、`text`、`content`、`cache_breakpoint_at`；`mutable_suffix` 固定输出 `items`、`text`、`content`、`evidence_refs`。`text` 是 `content` 的兼容别名，两者必须同值。
+- `fidelity_budget` 是调用方给内核的粒度提示：`essence`、`balanced`、`verbatim` 只能影响证据锚点数量与保真粒度，不得改变顶层字段名、断点口径或空结果降级语义。
+- `trace_id` 是观测字段，必须能通过 Organ Trace 审计接口回放；`mutable_suffix.evidence_refs` 是 EVIDENCE 锚点引用，不是宿主内部对象。
+- 空库、弱命中或全部条目被过滤时，返回 `ok: true` 与空 `items` / 空 `content` / `cache_breakpoint_at: 0`，让消费方把这轮视为“没有稳定前缀”继续运行；只有请求字段非法时才返回 `ok: false`。
+- 外设红线：只能调用 `memory-core/organ` 或 `/api/v1/organ/*`，不得直接读取 `nodes/*.jsonl`，不得反向回调宿主内部对象；外设掉线、超时或返回不可用时，编排方应静默降级为无记忆前缀，不得阻断对话主流程。
 
 请求体：
 

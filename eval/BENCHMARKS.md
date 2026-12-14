@@ -61,7 +61,34 @@
 
 ---
 
-## 5. 一键复现命令
+## 5. 多维离线回归基线（`multidim-v1`）
+
+`eval/bench-multidim.mjs` 在 `os.tmpdir()` 隔离目录内写入合成 ESSENCE 语料并调用公开 `openMemoryOrgan` / `assembleRequest` API，结束即清理临时目录；不联网、不调用模型。2026-12-14 实测：
+
+| 维度 | 实测值 |
+|---|---:|
+| 合成语料 / 召回用例 | 13 条 / 6 题，**6/6（100%）** |
+| 关键事实召回 | **3/3（100%）** |
+| 显式年份召回 | **2/2（100%）** |
+| 状态变更召回（旧状态不得上位） | **1/1（100%）** |
+| `stable_prefix` 跨轮一致性 | 两轮字节级完全一致 |
+| 1 基 `cache_breakpoint_at` | `5`，等于 `stable_prefix.items.length` |
+| 稳定前缀体积 | 310 UTF-8 bytes，平均 180 字符 / 89 估算 Token |
+| 稳定前缀 SHA-256 | `c8003ac9fbfa22921feb5343b681863ab1bc7b3b1af5e8a148dd43a25143ab07` |
+| 空结果降级 | `ok: true`、空 `content`、`cache_breakpoint_at: 0`、`decisions: []` |
+| 保真预算优雅降级率 | `1.0`：`verbatim` 2 条证据锚点 → `balanced` 1 条 → `essence` 0 条 |
+| 本地组装耗时 | 12 样本：中位 `2.029 ms`、P95 `2.644 ms`、最大 `2.644 ms` |
+
+复现命令：`npm run bench:multidim`。
+
+测试边界（坦诚声明）：
+- 合成小样本，只验证确定性回归，不替代 LoCoMo / LongMemEval / CLongEval 公开集结论；
+- Token 为内核 `estimateUnits` 近似口径，不是特定模型 tokenizer 的精确计数；
+- 响应耗时受机器负载影响；准确率、切点、内容哈希与预算降级结果可重复。
+
+---
+
+## 6. 一键复现命令
 
 ```bash
 # 1. 下载 LoCoMo 全量数据集到 eval/datasets/（已 gitignore）
