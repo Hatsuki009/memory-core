@@ -15,6 +15,7 @@
   },
   "include": [
     "src/demo.mjs",
+    "src/init.mjs",
     "src/organ.mjs",
     "src/organ-http.mjs",
     "src/organ-host.mjs",

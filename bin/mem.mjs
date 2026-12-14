@@ -3076,7 +3076,7 @@ function cmdSkill(argv) {
 
 switch (cmd) {
     case 'init':
-      return cmdInit(argv.slice(argv.indexOf(cmd) + 1));
+      return (await import('../src/init.mjs')).runInitCli(argv.slice(argv.indexOf(cmd) + 1));
     case 'config':
       return cmdConfig(argv.slice(argv.indexOf(cmd) + 1));
     case 'write':

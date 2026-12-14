@@ -124,7 +124,7 @@ export function runAntiHallucinationDemo(opts = {}) {
       }
     }
 
-    const sleepRes = runSleepConsolidation(root, { now });
+    const sleepRes = runSleepConsolidation(root, { now, promoteStable: false });
     emit(
       isEn
         ? `  -> Nightly sleep audit isolated ${sleepRes.report.isolatedUngrounded} ungrounded auto-extracted node(s) from becoming permanent habits.`
