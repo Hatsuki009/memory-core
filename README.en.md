@@ -70,6 +70,20 @@ organ.setSalience(res.items[0].id, 'core', { organ: 'amygdala', note: 'Critical 
 
 ---
 
+## 🧩 Modular Organ Ecosystem
+
+`memory-core` intentionally stays a lean foundational memory kernel (hippocampus). Upper-layer organs live in separate repositories and interact strictly via the frozen `memory-core/organ` v1.0 contract or `/api/v1/organ/*` HTTP API:
+
+| Organ / Companion | Role | Key Capabilities | Repository |
+| :--- | :--- | :--- | :--- |
+| **`memory-core`** (this repo) | Hippocampus Kernel | Long-term memory, verbatim raw-line audit, append-only `salience`, sleep `stable` promotion, `init` wizard | [Hatsuki009/memory-core](https://github.com/Hatsuki009/memory-core) |
+| **`context-governor`** | Prefrontal Context Layer | Static prefix locking for KV Cache, sliding window, tool-output dedupe/pruning, 3-tier hard token budget, MCP working memory | [Hatsuki009/context-governor](https://github.com/Hatsuki009/context-governor) |
+| **`affect-organ`** | Amygdala Peripheral | Append-only mood & relationship trajectory, automatic `salience` feedback, compact mood prompt block | [Hatsuki009/affect-organ](https://github.com/Hatsuki009/affect-organ) |
+| **`corpus-organ`** | External Corpus Organ | Isolated document index, 3-tier granularity (`exclude`/`summary`/`full`), dormant by default, line-referenced citations | [Hatsuki009/corpus-organ](https://github.com/Hatsuki009/corpus-organ) |
+| **`ModelHub`** | Local Model Router | Multi-upstream alias routing & failover (HTTP-only decoupling) | [Hatsuki009/ModelHub](https://github.com/Hatsuki009/ModelHub) |
+
+---
+
 ## Five Entrypoints (One Shared `memoryRoot`)
 
 | Entrypoint | What it is | How to run |

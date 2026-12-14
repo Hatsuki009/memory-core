@@ -91,6 +91,18 @@ node bin/mem.mjs inject --dir ./memory "denoise 调多少"
 
 `search` 给你带分数的候选；`inject` 给你一段能直接拼进 prompt 的中文记忆块（任务卡在块首），并把这次注入记进日志。
 
+## 🧩 四器官开源生态矩阵（Modular Organ Ecosystem）
+
+`memory-core` 定位为**基础记忆核心（海马体）**，刻意不吞并上层策略；所有独立器官均通过公开冻结契约 `memory-core/organ` v1.0 或 `/api/v1/organ/*` 零耦合协作：
+
+| 器官 / 配套项目 | 角色定位 | 核心能力 | GitHub 仓库 |
+| :--- | :--- | :--- | :--- |
+| **`memory-core`**（本仓库） | 海马体内核 | 长期记忆、原话行号溯源、`salience` 显著性、睡眠 `stable` 晋升、`init` 向导 | [Hatsuki009/memory-core](https://github.com/Hatsuki009/memory-core) |
+| **`context-governor`** | 前额叶治理层 | 静态前缀锁死保 KV Cache、滑动短窗、工具输出去噪去重、硬 Token 预算三级兜底、MCP 工作记忆 | [Hatsuki009/context-governor](https://github.com/Hatsuki009/context-governor) |
+| **`affect-organ`** | 杏仁核外设 | 独立只追加情感与关系轨迹、自动筛选写回 `salience`、输出极简心境块 | [Hatsuki009/affect-organ](https://github.com/Hatsuki009/affect-organ) |
+| **`corpus-organ`** | 外置知识资料库 | 文献物理隔离、三档参与粒度（`exclude`/`summary`/`full`）、默认休眠零污染、带行号引用 | [Hatsuki009/corpus-organ](https://github.com/Hatsuki009/corpus-organ) |
+| **`ModelHub`** | 本地模型统一网关 | 多上游别名路由与故障自动降级（与记忆核仅经标准 HTTP 解耦） | [Hatsuki009/ModelHub](https://github.com/Hatsuki009/ModelHub) |
+
 ## 它解决什么
 
 社区里对「给模型加记忆」的抱怨，翻来覆去就这四条。逐条对着看：
