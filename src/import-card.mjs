@@ -15,9 +15,9 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 
 import { appendExemplar, exemplarFileOf } from './exemplars.mjs';
-import { DEFAULT_PERSONA_ID, normalizePersonaId, personaTagOf, savePersona } from './personas.mjs';
+import { DEFAULT_PERSONA_ID, normalizePersonaId, personaTagOf, readPersona, savePersona } from './personas.mjs';
 import { resolveUpstreamChatUrl } from './proxy.mjs';
-import { writeNode } from './store.mjs';
+import { loadLibrary, markDead, writeNode } from './store.mjs';
 
 const DEFAULT_PINNED_BUDGET = 900;
 const DEFAULT_CHUNK_CHARS = 240;
@@ -341,11 +341,20 @@ export async function importCardToPersona(root, opts = {}) {
 
   if (!split) split = splitCardHeuristic(cardText, { pinnedMaxChars: pinnedMax });
 
-  const name = String(opts.name || guessedName || pid).trim() || pid;
-  const shareFacts = opts.shareFacts === true;
+  const mode = ['create', 'overwrite', 'merge'].includes(String(opts.mode || '').toLowerCase())
+    ? String(opts.mode).toLowerCase()
+    : 'create';
+  const existing = readPersona(root, pid);
+  if ((mode === 'overwrite' || mode === 'merge') && !existing) {
+    return { ok: false, error: `目标角色「${pid}」不存在，无法执行${mode === 'merge' ? '合并' : '覆盖'}` };
+  }
+
+  const name = String(opts.name || (mode === 'merge' ? existing?.name : '') || guessedName || pid).trim() || pid;
+  const shareFacts = opts.shareFacts === true || (mode === 'merge' && existing?.shareFacts === true && opts.shareFacts !== false);
   const result = {
     ok: true,
     dryRun: Boolean(opts.dryRun),
+    mode,
     personaId: pid,
     name,
     shareFacts,
@@ -359,25 +368,38 @@ export async function importCardToPersona(root, opts = {}) {
 
   if (opts.dryRun) return result;
 
+  const finalPinnedText = mode === 'merge' && existing?.pinnedText
+    ? clipChars(`${String(existing.pinnedText).trim()}\n\n${split.pinnedText}`.trim(), Math.min(1800, pinnedMax * 2))
+    : split.pinnedText;
+
   const saved = savePersona(root, {
     id: pid,
     name,
     shareFacts,
-    voicePreset: opts.voicePreset || 'chat-short',
-    ...(opts.distillMode ? { distillMode: opts.distillMode } : {}),
-    ...(opts.userTitle ? { userTitle: opts.userTitle } : {}),
-    ...(opts.assistantTitle ? { assistantTitle: opts.assistantTitle } : {}),
-    pinnedText: split.pinnedText,
+    voicePreset: opts.voicePreset || existing?.voicePreset || 'chat-short',
+    ...(opts.distillMode || existing?.distillMode ? { distillMode: opts.distillMode || existing?.distillMode } : {}),
+    ...(opts.userTitle || existing?.userTitle ? { userTitle: opts.userTitle || existing?.userTitle } : {}),
+    ...(opts.assistantTitle || existing?.assistantTitle ? { assistantTitle: opts.assistantTitle || existing?.assistantTitle } : {}),
+    pinnedText: finalPinnedText,
   });
   if (!saved.ok) return { ok: false, error: `保存角色失败：${saved.error}` };
 
-  // 重写该角色的示范文件，保证重复导入同一角色幂等干净
+  // overwrite/create 重写示范文件；merge 保留原有示范并追加
   const exPath = exemplarFileOf(root, pid);
-  if (existsSync(exPath)) rmSync(exPath, { force: true });
+  if (mode !== 'merge' && existsSync(exPath)) rmSync(exPath, { force: true });
   let exemplarsWritten = 0;
   for (const e of split.exemplars) {
     const r = appendExemplar(root, e, { personaId: pid });
     if (r.ok) exemplarsWritten += 1;
+  }
+
+  // overwrite 时将旧的 import-card:<pid> 节点通过只追加墓碑归档，避免旧拆卡残留
+  if (mode === 'overwrite') {
+    const lib = loadLibrary(root);
+    const oldSource = `import-card:${pid}`;
+    for (const it of lib.live || []) {
+      if (it.source === oldSource) markDead(root, it.id, { by: 'import-card:overwrite' });
+    }
   }
 
   const ptag = personaTagOf(pid);
@@ -390,7 +412,7 @@ export async function importCardToPersona(root, opts = {}) {
       kind: n.kind,
       tags,
       source: `import-card:${pid}`,
-      force: true,
+      ...(mode === 'merge' ? {} : { force: true }),
     });
     if (r.ok) nodesWritten += 1;
   }

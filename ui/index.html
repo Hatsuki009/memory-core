@@ -569,6 +569,7 @@
     <button class="nav-btn" data-page="personas"><span>🎭</span><span>角色与拆卡</span><span class="pill-cnt" id="navPersonaCnt">0</span></button>
     <button class="nav-btn" data-page="immune"><span>🩺</span><span>记忆养护</span><span class="pill-cnt" id="navZombieCnt">0</span></button>
     <button class="nav-btn" data-page="routing"><span>🔌</span><span>接入与网关</span><span class="pill-cnt" id="navTobsCnt">0</span></button>
+    <a class="nav-btn" href="/ext/im-gateway/" style="text-decoration:none;color:inherit"><span>🤖</span><span>Bot 通道</span><span class="pill-cnt">IM</span></a>
 
     <div class="nav-sec">下级工具</div>
     <button class="nav-btn" data-page="chat"><span>💬</span><span>海马体试聊</span></button>
@@ -706,6 +707,10 @@
                 </div>
               </div>
               <textarea id="cardRawText" class="mono" rows="5" style="width:100%;margin-bottom:8px;" placeholder="把一整段角色设定贴到这里，或直接把 .md / .txt / SillyTavern .json 文件拖进绿框…"></textarea>
+              <div class="row-ops" style="margin-bottom:8px;flex-wrap:wrap;">
+                <select id="cardTargetMode" style="max-width:170px;"><option value="create">拆卡后：新建角色</option><option value="overwrite">拆卡后：覆盖已有角色</option><option value="merge">拆卡后：合并到已有角色</option></select>
+                <select id="cardTargetPersona" style="max-width:220px;display:none;"></select>
+              </div>
               <div class="row-ops">
                 <button class="btn btn-sm" id="btnPreviewCard">预览拆分（不写盘）</button>
                 <button class="btn btn-primary btn-sm" id="btnCommitCard">一键本地拆分并建角</button>
@@ -1486,39 +1491,28 @@ $('cardDropZone').ondragover = (e) => { e.preventDefault(); $('cardDropZone').cl
 $('cardDropZone').ondragleave = () => $('cardDropZone').classList.remove('drag');
 $('cardDropZone').ondrop = (e) => { e.preventDefault(); $('cardDropZone').classList.remove('drag'); if (e.dataTransfer?.files?.[0]) readDropFile(e.dataTransfer.files[0]); };
 
+function syncCardTargetUi() {
+  const mode = $('cardTargetMode').value, sel = $('cardTargetPersona');
+  const list = personas().filter((x) => x.id !== 'default');
+  sel.innerHTML = list.length ? list.map((x) => `<option value="${esc(x.id)}">${esc(x.name || x.id)} (${esc(x.id)})</option>`).join('') : '<option value="">（暂无已有非 default 角色）</option>';
+  sel.style.display = mode === 'create' ? 'none' : '';
+  $('btnCommitCard').textContent = mode === 'overwrite' ? '拆分并覆盖目标角色' : mode === 'merge' ? '拆分并合并到目标角色' : '一键本地拆分并建角';
+}
+$('cardTargetMode').onchange = syncCardTargetUi;
 async function runCardSplit(dryRun) {
   try {
     const cardText = $('cardRawText').value.trim();
     if (!cardText) return toast('请先粘贴文本或拖入文件', true);
-    let rawId = $('peIdInput').value.trim();
-    if (!rawId) { rawId = 'card-' + Date.now().toString(36).slice(-5); $('peIdInput').value = rawId; }
+    const mode = $('cardTargetMode').value || 'create';
+    let rawId = mode === 'create' ? $('peIdInput').value.trim() : $('cardTargetPersona').value.trim();
+    if (!rawId && mode === 'create') { rawId = 'card-' + Date.now().toString(36).slice(-5); $('peIdInput').value = rawId; }
     const personaId = rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-    if (!personaId || personaId === 'default') return toast('请填写非 default 英文 ID', true);
-    if (!dryRun && personas().some((x) => x.id === personaId)) {
-      if (!confirm(`角色「${personaId}」已存在，确认覆盖？`)) return;
-    }
-    const r = await api('/api/import-card', {
-      method: 'POST',
-      body: JSON.stringify({
-        personaId,
-        name: $('peName').value.trim(),
-        cardText,
-        shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true',
-        distillMode: $('peDistillMode').value,
-        voicePreset: $('pePreset').value,
-        userTitle: $('peUserTitle').value.trim(),
-        assistantTitle: $('peAssistantTitle').value.trim(),
-        dryRun,
-      }),
-    });
-    if (dryRun) {
-      $('cardSplitMsg').textContent = `预览：${r.sourceChars}字 → 永久档 ${r.pinnedChars}字 + 记忆 ${r.nodeCount}条 + 示范 ${r.exemplarCount}条`;
-      return toast('拆卡预览完成');
-    }
-    await loadAll();
-    editPid = r.personaId;
-    renderPersonasPage();
-    toast(`拆卡建角成功「${r.name}」（记忆 ${r.nodesWritten} 条）`);
+    if (!personaId || personaId === 'default') return toast(mode === 'create' ? '请填写非 default 英文 ID' : '请选择目标角色', true);
+    if (!dryRun && mode === 'overwrite' && !confirm(`确认用新拆卡覆盖角色「${personaId}」的永久档、示范与旧拆卡记忆？`)) return;
+    const r = await api('/api/import-card', { method: 'POST', body: JSON.stringify({ personaId, mode, name: $('peName').value.trim(), cardText, shareFacts: $('peShareFacts').getAttribute('aria-checked') === 'true', distillMode: $('peDistillMode').value, voicePreset: $('pePreset').value, userTitle: $('peUserTitle').value.trim(), assistantTitle: $('peAssistantTitle').value.trim(), dryRun }) });
+    if (dryRun) { $('cardSplitMsg').textContent = `预览：${r.sourceChars}字 → 永久档 ${r.pinnedChars}字 + 记忆 ${r.nodeCount}条 + 示范 ${r.exemplarCount}条`; return toast('拆卡预览完成'); }
+    await loadAll(); editPid = r.personaId; renderPersonasPage(); syncCardTargetUi();
+    toast(`${mode === 'merge' ? '合并' : mode === 'overwrite' ? '覆盖' : '建角'}成功「${r.name}」（记忆 ${r.nodesWritten} 条）`);
   } catch (e) { toast(e.message, true); }
 }
 $('btnPreviewCard').onclick = () => runCardSplit(true);
@@ -1892,17 +1886,22 @@ async function renderRoutingPage() {
   const bots = tobsCache?.bots || [];
   $('navTobsCnt').textContent = bots.length;
   $('tobsListBox').innerHTML = bots.length
-    ? bots.map((b) => `
+    ? bots.map((b) => {
+        const plat = b.platform || 'DSH · tobs';
+        const label = b.displayName || b.name || b.slug;
+        const isTk = Boolean(b.takeover?.enabled ?? b.takenOver);
+        return `
         <div class="row-item">
           <div class="row-main">
-            <div class="row-title">${esc(b.name || b.slug)} <span class="tag ${b.takenOver ? 'live' : ''}">${b.takenOver ? '已接管' : '未接管'}</span></div>
-            <div class="row-sub mono">${esc(b.slug)} · ${esc(b.personaId || '')}</div>
+            <div class="row-title"><span class="tag">${esc(plat)}</span> ${esc(label)} <span class="tag ${isTk ? 'live' : ''}">${isTk ? '已接管' : '未接管'}</span></div>
+            <div class="row-sub mono">唯一 ID：${esc(b.slug)}${b.personaId ? ` · 角色：${esc(b.personaId)}` : ''}</div>
           </div>
           <div class="row-ops">
             <button class="btn btn-sm" data-tobs-sync="${esc(b.slug)}">同步卡</button>
-            <button class="btn ${b.takenOver ? 'btn-danger' : 'btn-primary'} btn-sm" data-tobs-tk="${esc(b.slug)}" data-tk-next="${!b.takenOver}">${b.takenOver ? '关闭接管' : '开启接管'}</button>
+            <button class="btn ${isTk ? 'btn-danger' : 'btn-primary'} btn-sm" data-tobs-tk="${esc(b.slug)}" data-tk-next="${!isTk}">${isTk ? '关闭接管' : '开启接管'}</button>
           </div>
-        </div>`).join('')
+        </div>`;
+      }).join('')
     : '<div class="muted">未扫描到本机 tobs Bot。</div>';
 
   $('tobsListBox').querySelectorAll('[data-tobs-sync]').forEach((b) => {

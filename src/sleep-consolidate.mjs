@@ -305,6 +305,8 @@ export function runSleepConsolidation(root, opts = {}) {
 
     for (const it of scoped) {
       if (it.stability === 'stable' || it.stability === 'volatile') continue;
+      const itTags = Array.isArray(it.tags) ? it.tags : [];
+      if (it.noPromote === true || itTags.includes('no-promote')) continue; // 隔离会话/禁晋升条目绝不自动晋升为全局稳定前缀
       const sal = Number(it.salience ?? 0);
       if (sal < 0) continue; // 忽略/错误节点绝不晋升
       const t = String(it.text || '').trim();

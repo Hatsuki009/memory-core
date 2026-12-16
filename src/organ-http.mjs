@@ -87,6 +87,11 @@ export async function handleOrganHttp(req, res, ctx) {
       return true;
     }
 
+    if (method === 'GET' && sub === 'personas') {
+      sendJson(res, 200, organ.listPersonas());
+      return true;
+    }
+
     if (method === 'POST' && sub === 'remember') {
       const body = (await readJsonBody(req)) || {};
       if (!body.text || typeof body.text !== 'string') {
@@ -95,6 +100,9 @@ export async function handleOrganHttp(req, res, ctx) {
       }
       const out = /** @type {Record<string, any>} */ (organ.remember(body, {
         personaId: body.personaId,
+        shareFacts: body.shareFacts,
+        noPromote: body.noPromote,
+        sessionTag: body.sessionTag,
         organ: body.organ,
         force: Boolean(body.force),
         forceMerge: Boolean(body.forceMerge),
@@ -107,6 +115,7 @@ export async function handleOrganHttp(req, res, ctx) {
       const body = (await readJsonBody(req)) || {};
       const out = organ.recall(String(body.query ?? ''), {
         personaId: body.personaId,
+        shareFactsOverride: body.shareFactsOverride,
         kind: body.kind,
         scope: body.scope,
         since: body.since,
@@ -131,6 +140,7 @@ export async function handleOrganHttp(req, res, ctx) {
       const out = organ.assemble(body, {
         query: q,
         personaId: body.personaId,
+        shareFactsOverride: body.shareFactsOverride,
         organ: body.organ,
         kind: body.kind,
         scope: body.scope,

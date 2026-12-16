@@ -11,6 +11,7 @@ import { readCfg } from './context.mjs';
 import {
   DEFAULT_PERSONA_ID,
   filterByPersonaScope,
+  listPersonas as listPersonaProfiles,
   normalizePersonaId,
   personaTagOf,
   readPersona,
@@ -160,6 +161,19 @@ export function openMemoryOrgan(root, defaults = {}) {
   }
 
   /**
+   * 仅允许收紧隔离策略：当请求侧显式传入 `shareFactsOverride === false` 时强制隔离全局事实；
+   * 严禁请求侧反向放宽原本 `shareFacts === false` 的隔离角色。
+   * @param {Record<string, any> | null | undefined} persona
+   * @param {unknown} shareFactsOverride
+   */
+  function resolveEffectivePersona(persona, shareFactsOverride) {
+    if (shareFactsOverride === false) {
+      return { ...(persona || {}), shareFacts: false };
+    }
+    return persona || undefined;
+  }
+
+  /**
    * 写入原语：经唯一正本 `writeNode`（校验 + 三道闸 + 锁 + 审计 + Trace）落盘。
    * @param {Record<string, any>} input
    * @param {Record<string, any>} [opts]
@@ -167,9 +181,19 @@ export function openMemoryOrgan(root, defaults = {}) {
   function remember(input, opts = {}) {
     const pid = normalizePersonaId(opts.personaId ?? input?.personaId) || defaultPersonaId;
     const tags = Array.isArray(input?.tags) ? [...input.tags] : [];
-    if (pid !== DEFAULT_PERSONA_ID) {
+    const isolateWrite =
+      opts.shareFacts === false ||
+      input?.shareFacts === false ||
+      opts.noPromote === true ||
+      input?.noPromote === true;
+    if (pid !== DEFAULT_PERSONA_ID || isolateWrite) {
       const pTag = personaTagOf(pid);
       if (pTag && !tags.includes(pTag)) tags.push(pTag);
+    }
+    if (isolateWrite) {
+      if (!tags.includes('no-promote')) tags.push('no-promote');
+      const sessionTag = String(opts.sessionTag ?? input?.sessionTag ?? '').trim();
+      if (sessionTag && !tags.includes(sessionTag)) tags.push(sessionTag);
     }
     const payload = {
       ...input,
@@ -201,6 +225,7 @@ export function openMemoryOrgan(root, defaults = {}) {
    * @param {string} query
    * @param {{
    *   personaId?: string,
+   *   shareFactsOverride?: boolean,
    *   kind?: string | string[],
    *   scope?: string,
    *   since?: Date | number | string,
@@ -220,6 +245,7 @@ export function openMemoryOrgan(root, defaults = {}) {
     const nowMs = nowDate.getTime();
     const personaId = normalizePersonaId(opts.personaId) || defaultPersonaId;
     const persona = readPersona(memoryRoot, personaId) || readPersona(memoryRoot, DEFAULT_PERSONA_ID);
+    const effectivePersona = resolveEffectivePersona(persona, opts.shareFactsOverride);
     const fidelity = normalizeFidelity(opts.fidelity || defaultFidelity);
     const orderBy = normalizeOrderBy(opts.orderBy || 'relevance');
     const limit = Math.max(1, Math.min(100, Number(opts.limit ?? opts.k) || 8));
@@ -245,7 +271,7 @@ export function openMemoryOrgan(root, defaults = {}) {
 
     const cfg = readCfg(memoryRoot);
     const lib = loadLibrary(memoryRoot);
-    const pool = filterByPersonaScope(lib.items, personaId, persona);
+    const pool = filterByPersonaScope(lib.items, personaId, effectivePersona);
 
     // 扩大内部候选集再应用时间窗 / kind / minScore / orderBy，避免先截断 topK 漏掉时间窗内条目
     const internalK = Math.max(limit * 4, 40);
@@ -257,7 +283,7 @@ export function openMemoryOrgan(root, defaults = {}) {
     tr?.step('retrieve', { pool: pool.length, rawHits: r.items.length, confidence: r.confidence });
 
     /** @type {Array<Record<string, any>>} */
-    let filtered = /** @type {any} */ (filterByPersonaScope(r.items, personaId, persona));
+    let filtered = /** @type {any} */ (filterByPersonaScope(r.items, personaId, effectivePersona));
     if (allowedKinds && allowedKinds.size > 0) {
       filtered = filtered.filter((it) => allowedKinds.has(it.kind));
     }
@@ -479,6 +505,7 @@ export function openMemoryOrgan(root, defaults = {}) {
    * @param {{
    *   query?: string | string[],
    *   personaId?: string,
+   *   shareFactsOverride?: boolean,
    *   organ?: string,
    *   kind?: string,
    *   scope?: string,
@@ -525,6 +552,7 @@ export function openMemoryOrgan(root, defaults = {}) {
     for (const q of queries) {
       const r = /** @type {any} */ (recall(q, {
         personaId: opts.personaId ?? input?.personaId,
+        shareFactsOverride: opts.shareFactsOverride ?? input?.shareFactsOverride,
         kind: opts.kind ?? input?.kind,
         scope: opts.scope ?? input?.scope,
         since: opts.since ?? input?.since,
@@ -646,6 +674,7 @@ export function openMemoryOrgan(root, defaults = {}) {
    *   turn?: number | string | Record<string, any>,
    *   fidelity_budget?: 'essence' | 'balanced' | 'verbatim',
    *   personaId?: string,
+   *   shareFactsOverride?: boolean,
    * }} [opts]
    */
   function assembleRequest(input = {}, opts = {}) {
@@ -656,6 +685,7 @@ export function openMemoryOrgan(root, defaults = {}) {
     const rawFidelityBudget = opts.fidelity_budget ?? input?.fidelity_budget ?? input?.fidelityBudget;
     const fidelityBudget = typeof rawFidelityBudget === 'string' ? rawFidelityBudget.trim().toLowerCase() : '';
     const personaId = normalizePersonaId(opts.personaId ?? input?.personaId) || defaultPersonaId;
+    const shareFactsOverride = opts.shareFactsOverride ?? input?.shareFactsOverride;
     if (!sessionId) {
       return { apiVersion: ORGAN_API_VERSION, ok: false, error: 'assemble_request 需要非空 session_id' };
     }
@@ -679,6 +709,7 @@ export function openMemoryOrgan(root, defaults = {}) {
     });
     const recalled = /** @type {Record<string, any>} */ (recall(turn, {
       personaId,
+      shareFactsOverride,
       orderBy: 'relevance',
       limit: 20,
       fidelity: 'essence',
@@ -690,8 +721,9 @@ export function openMemoryOrgan(root, defaults = {}) {
     if (numericTurn && stableItems.length === 0) {
       const lib = loadLibrary(memoryRoot);
       const persona = readPersona(memoryRoot, personaId) || readPersona(memoryRoot, DEFAULT_PERSONA_ID);
+      const effectivePersona = resolveEffectivePersona(persona, shareFactsOverride);
       /** @type {Record<string, any>[]} */
-      const stablePool = filterByPersonaScope(lib.items, personaId, persona);
+      const stablePool = filterByPersonaScope(lib.items, personaId, effectivePersona);
       stableItems = stablePool
         .filter((/** @type {Record<string, any>} */ it) => it?.stability === 'stable')
         .slice(0, 20)
@@ -799,6 +831,21 @@ export function openMemoryOrgan(root, defaults = {}) {
     };
   }
 
+  function listPersonas() {
+    const raw = listPersonaProfiles(memoryRoot);
+    const items = (Array.isArray(raw) ? raw : []).map((/** @type {Record<string, any>} */ p) => ({
+      id: String(p.id || DEFAULT_PERSONA_ID),
+      name: String(p.name || p.id || DEFAULT_PERSONA_ID),
+      shareFacts: p.shareFacts !== false,
+      voicePreset: String(p.voicePreset || 'chat-short'),
+    }));
+    return {
+      apiVersion: ORGAN_API_VERSION,
+      ok: true,
+      items,
+    };
+  }
+
   const audit = Object.freeze({
     traces: (opts = {}) => ({ apiVersion: ORGAN_API_VERSION, ok: true, items: listTraces(memoryRoot, opts) }),
     traceById: (traceId) => ({ apiVersion: ORGAN_API_VERSION, ok: true, trace: getTraceById(memoryRoot, traceId) }),
@@ -820,6 +867,7 @@ export function openMemoryOrgan(root, defaults = {}) {
     subscribe,
     registerType,
     listRegisteredTypes,
+    listPersonas,
     audit,
   });
 }

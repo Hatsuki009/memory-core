@@ -29,6 +29,7 @@ import { assembleContext, assembleContextAsync, buildPersonaSegment, readCfg } f
 export { assembleContext, assembleContextAsync };
 import { KINDS, loadLibrary, markDead, writeNode } from './store.mjs';
 import { handleOrganHttp } from './organ-http.mjs';
+import { handleExtensionHub } from './extension-hub.mjs';
 import { listEcosystem, planGithubAction } from './ecosystem.mjs';
 import { mergeMcpConfigFile, renderClientConfig } from './connect.mjs';
 import { getTraceById, listTraces } from './trace.mjs';
@@ -1819,6 +1820,7 @@ export function createStudioServer(opts = {}) {
           userTitle: typeof body?.userTitle === 'string' ? body.userTitle : undefined,
           assistantTitle: typeof body?.assistantTitle === 'string' ? body.assistantTitle : undefined,
           pinnedMaxChars: body?.pinnedMaxChars,
+          mode: typeof body?.mode === 'string' ? body.mode : undefined,
           dryRun: Boolean(body?.dryRun),
         });
         if (!out?.ok) {
@@ -2141,6 +2143,7 @@ export function createStudioServer(opts = {}) {
       }
 
       if (await handleOrganHttp(req, res, { root, method, pathname, url, readJsonBody, sendJson })) return;
+      if (await handleExtensionHub(req, res, { method, pathname, url, sendJson })) return;
       if (method === 'GET' && pathname === '/api/traces') {
         const limit = Number(url.searchParams.get('limit') || 30);
         const op = url.searchParams.get('op') || '';
